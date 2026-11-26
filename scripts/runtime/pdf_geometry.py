@@ -24,8 +24,8 @@ class PageGeometry:
     rotation: int
     width: int
     height: int
-    # 216 是默认栅格精度：A4 纸约 1800 像素宽，够识别又不至于太大。
-    dpi: float = 216
+    # 300 是默认栅格精度：A4 纸约 2480 像素宽，密集谱面的符头才分得清。
+    dpi: float = 300
 
     # 像素→点的横纵比例：72 点/英寸 ÷ 每英寸像素数。
     @property
@@ -109,7 +109,7 @@ def read_page(path):
 
 # 用页面物理尺寸和 DPI 反推“这张图本来应该多大”，再和识别图实际尺寸比对。
 # 对不上说明图片被缩放或换过，立即报错。
-def geometry_for(path: Path, image_size: tuple[int, int], dpi: float = 216) -> PageGeometry:
+def geometry_for(path: Path, image_size: tuple[int, int], dpi: float = 300) -> PageGeometry:
     _,page = read_page(path)
     # 页面宽（点）÷ 72 × DPI 再向上取整，就是应有的像素宽；高度同理。
     expected = (math.ceil(float(page.cropbox.width)*dpi/72), math.ceil(float(page.cropbox.height)*dpi/72))
@@ -125,8 +125,8 @@ def geometry_for(path: Path, image_size: tuple[int, int], dpi: float = 216) -> P
 # 从高到低挑 DPI，让整页像素数不超过 2000 万；
 # 2000 万是识别引擎和内存都能稳住的像素上限。
 def choose_pdf_dpi(page):
-    # 优先 216 DPI；页面太大就逐级降到 180/144/108/72。
-    for dpi in (216, 180, 144, 108, 72):
+    # 优先 300 DPI；页面太大就逐级降到 240/180/144/108/72。
+    for dpi in (300, 240, 180, 144, 108, 72):
         if math.ceil(float(page.cropbox.width)*dpi/72) * math.ceil(float(page.cropbox.height)*dpi/72) <= 20_000_000:
             return dpi
     # 72 DPI 仍超限说明页面实在太大，只能拒绝。

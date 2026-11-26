@@ -567,8 +567,8 @@ def main():
     # --style 是修订级样式（颜色、字号），由用户在校对界面选择。
     parser.add_argument("--style", type=Path, help="Revision annotation color and font size in PDF points")
     parser.add_argument("--preprocessing", type=Path)
-    # 216 是识别图默认 DPI，与 pdf_geometry 的默认值保持一致。
-    parser.add_argument("--dpi", type=float, default=216)
+    # 300 是识别图默认 DPI，与 pdf_geometry 的默认值保持一致。
+    parser.add_argument("--dpi", type=float, default=300)
     args = parser.parse_args()
     # 这个入口只接受单页 JPG/PNG；多页 PDF 由上层先拆页。
     if args.image.suffix.lower() not in (".jpg", ".jpeg", ".png"):

@@ -32,7 +32,7 @@ flowchart TD
 
 C# 生成 `NumberedLabel(Degree, Alteration, OctaveDots)`。Python 正式适配路径必须收到完整的 C# labels 映射；缺失 ID 会失败。Python 仅负责空白布局、字形测量、原 PDF 叠加，P0 单独复跑仍保留原有固定 C 路径。导出 JSON 的 `sourcePitch` 表示引擎原始音高，`pitch` 表示本修订权威音高；旧版 P0 顶层 step/alter/octave 仍为原始来源数据。
 
-坐标为正向 CropBox 栅格左上角像素，PDF 栅格固定 216 DPI。PDF 未旋转用户坐标：`X=CropLeft+x/3`、`Y=CropTop-y/3`；不能用整数栅格宽高反推缩放。`/Rotate`、CropBox 与 MediaBox 保留在原件及导出。输出 JSON 提供 PDF 几何信息。黑色字形、PDF 5 pt（扫描图按谱线间距等比例设置），沿用 P0 扩大后的字号。
+坐标为正向 CropBox 栅格左上角像素，PDF 栅格固定 300 DPI。PDF 未旋转用户坐标：`X=CropLeft+x*72/300`、`Y=CropTop-y*72/300`；不能用整数栅格宽高反推缩放。`/Rotate`、CropBox 与 MediaBox 保留在原件及导出。输出 JSON 提供 PDF 几何信息。黑色字形、PDF 5 pt（扫描图按谱线间距等比例设置），沿用 P0 扩大后的字号。
 
 ## 持久任务与修订
 

@@ -103,7 +103,7 @@ notes.write_text(json.dumps(apply_to_notes(json.loads(notes.read_text(encoding='
         }
         foreach ($name in @('original','annotated')) {
             if ($InputPdf) {
-                & pdftoppm -png -singlefile -cropbox -r 216 "$output/$name.pdf" "$output/$name-render"
+                & pdftoppm -png -singlefile -cropbox -r 300 "$output/$name.pdf" "$output/$name-render"
             } else {
                 & pdftoppm -png -singlefile -cropbox -scale-to-x $displayWidth -scale-to-y $displayHeight "$output/$name.pdf" "$output/$name-render"
             }

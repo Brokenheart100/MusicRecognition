@@ -37,7 +37,7 @@ pwsh -File tests/acceptance/run-pdf-matrix.ps1 -Python .tools/poc-python/Scripts
 pwsh -File tests/acceptance/run-pdf-matrix.ps1 -Python .tools/poc-python/Scripts/python.exe -ReuseRecognition
 ```
 
-支持条件：单页、未加密、UserUnit=1、CropBox 在 MediaBox 内、页面 `/Rotate` 为 90 度的整数倍。这里验证的是页面元数据旋转，不是自动纠正内容流里画歪的乐谱。渲染固定 216 DPI，不将补齐后的整数像素尺寸当成实际页面尺寸。
+支持条件：单页、未加密、UserUnit=1、CropBox 在 MediaBox 内、页面 `/Rotate` 为 90 度的整数倍。这里验证的是页面元数据旋转，不是自动纠正内容流里画歪的乐谱。渲染固定 300 DPI，不将补齐后的整数像素尺寸当成实际页面尺寸。
 
 每个不同 CropBox 运行一次 OMR。其余旋转与平移变体只有在临时正向识别图像素完全一致时复用结果。独立对照从已标注的 0 度 PDF 经 PDF 页面操作旋转 / 平移后渲染，避免用同一个坐标函数生成预期图。
 

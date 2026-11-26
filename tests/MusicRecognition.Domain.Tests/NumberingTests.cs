@@ -50,7 +50,8 @@ public class NumberingTests
     [InlineData(0,12,18)] [InlineData(90,581.55,12)] [InlineData(180,287.25,581.55)] [InlineData(270,18,287.25)]
     public void Fractional_crop_rotation_uses_physical_extent(int rotation,double dx,double dy)
     {
-        var geometry=new PdfGeometry(10.25,20.5,110,220.35,rotation);
+        // 这里固定用 216 DPI，让期望值保持整数比值；生产默认已改为 300。
+        var geometry=new PdfGeometry(10.25,20.5,110,220.35,rotation,216);
         var pdf=geometry.ImageToPdf(12,18);
         Assert.Equal(14.25,pdf.X,8); Assert.Equal(214.35,pdf.Y,8);
         var display=geometry.ImageToDisplay(12,18);

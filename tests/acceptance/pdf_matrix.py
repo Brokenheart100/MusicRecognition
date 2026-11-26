@@ -62,7 +62,7 @@ def run(command,log):
 
 
 def render(pdf,prefix,size,log):
-    run(["pdftoppm","-png","-singlefile","-cropbox","-r",216,pdf,prefix],log)
+    run(["pdftoppm","-png","-singlefile","-cropbox","-r",300,pdf,prefix],log)
     with Image.open(str(prefix)+".png") as image:
         if image.size != tuple(size):
             raise ValueError(f"Unexpected fixed-DPI raster dimensions: {image.size} != {size}")
