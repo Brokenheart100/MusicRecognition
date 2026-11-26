@@ -104,7 +104,18 @@ var api = builder.AddProject<Projects.MusicRecognition_Api>("api")
     // 识别产物落到 output/backend，开发时方便直接查看。
     .WithEnvironment("Recognition__DataRoot", Path.Combine(root, "output", "backend"))
     // 指定 Python 解释器，识别脚本用它运行。
-    .WithEnvironment("Recognition__Python", python);
+    .WithEnvironment("Recognition__Python", python)
+    // 本地迁移由 api-migrations 资源负责，API 不再重复执行启动迁移。
+    .WithEnvironment("Recognition__ApplyMigrationsOnStart", "false");
+
+// EF Core 迁移由 Aspire 的独立资源执行：API 作为启动项目，迁移文件在 Infrastructure。
+// 本地运行时先等 dotnet ef 把数据库升到最新版本，API 再开始接请求。
+var apiMigrations = api.AddEFMigrations("api-migrations", "MusicRecognition.Infrastructure.ScoreDb")
+    .WithMigrationsProject(Path.Combine(root, "MusicRecognition.Infrastructure", "MusicRecognition.Infrastructure.csproj"))
+    .WithMigrationOutputDirectory("Persistence/Migrations")
+    .WithMigrationNamespace("MusicRecognition.Infrastructure.Migrations")
+    .RunDatabaseUpdateOnStart();
+api = api.WaitFor(apiMigrations);
 
 // Worker 项目：同样本机运行，与 API 共用数据库和文件。
 builder.AddProject<Projects.MusicRecognition_Worker>("worker")
@@ -117,7 +128,9 @@ builder.AddProject<Projects.MusicRecognition_Worker>("worker")
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName)
     .WithEnvironment("Recognition__DataRoot", Path.Combine(root, "output", "backend"))
     // Python 路径也一致，Worker 真正调用识别脚本。
-    .WithEnvironment("Recognition__Python", python);
+    .WithEnvironment("Recognition__Python", python)
+    // 本地迁移由 api-migrations 资源负责，Worker 不再重复执行启动迁移。
+    .WithEnvironment("Recognition__ApplyMigrationsOnStart", "false");
 
 // 前端 Vite/Nuxt 开发服务器：由 Aspire 一起启动并分配端口。
 builder.AddViteApp("web", "../MusicRecognition.Web")

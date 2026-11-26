@@ -14,6 +14,7 @@ var app = builder.Build();
 // 启动自检：Python、Audiveris 等识别工具是否就位；缺失就让进程报错退出。
 await app.Services.GetRequiredService<RecognitionRuntime>().ValidateAsync(app.Lifetime.ApplicationStopping);
 app.MapDefaultEndpoints();
-// 启动前跑数据库迁移，与 API 使用同一版表结构。
-await app.Services.MigrateRecognitionAsync();
+// 本地 Aspire 由 api-migrations 资源迁移；容器部署时 Worker 仍可启动时兜底。
+if (app.Configuration.GetValue("Recognition:ApplyMigrationsOnStart", true))
+    await app.Services.MigrateRecognitionAsync();
 app.Run();

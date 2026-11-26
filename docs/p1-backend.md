@@ -112,7 +112,7 @@ aspire wait worker --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.c
 aspire describe --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.csproj --non-interactive
 ```
 
-从 describe 获取动态 API URL。API 启动应用 EF migrations，Worker 等待 API 就绪后启动。`output/backend/{jobId:N}/` 与数据库卷需要一起保留。重新生成项目之前停止本 AppHost，避免 Windows 文件锁；不要停止其他项目的 AppHost。
+从 describe 获取动态 API URL。本机 Aspire 先由 `api-migrations` 资源执行 EF migrations，API 和 Worker 等迁移完成后启动；独立运行 API/Worker 或容器部署时，启动迁移仍作为兜底执行。`output/backend/{jobId:N}/` 与数据库卷需要一起保留。重新生成项目之前停止本 AppHost，避免 Windows 文件锁；不要停止其他项目的 AppHost。
 
 ```powershell
 # 用不同证据文件创建新任务，不同测试目录内保存各版下载件。

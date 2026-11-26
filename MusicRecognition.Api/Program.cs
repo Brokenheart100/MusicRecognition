@@ -51,7 +51,8 @@ app.MapDefaultEndpoints();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 // 挂上 /api/scores 下的全部乐谱接口。
 app.MapScoreEndpoints();
-// 启动前先跑数据库迁移，保证表结构是最新版本。
-await app.Services.MigrateRecognitionAsync();
+// 本地 Aspire 由 api-migrations 资源迁移；独立运行或容器部署时仍可启动时兜底。
+if (app.Configuration.GetValue("Recognition:ApplyMigrationsOnStart", true))
+    await app.Services.MigrateRecognitionAsync();
 // 开始接收请求，进程会一直运行到被停止。
 app.Run();
