@@ -1,19 +1,13 @@
 <script setup lang="ts">
 // 首页的欢迎面板：用户还没打开乐谱时看到的"上传入口 + 示例 + 产品介绍"。
-// 左栏负责上传（选择文件、拖拽文件、选识别引擎、增强扫描），右栏是效果示意图。
+// 左栏负责上传（选择文件、拖拽文件、增强扫描），右栏是效果示意图。
 // 底部三条横幅说明"识别 → 校对 → 导出"的完整流程。
 // 向父页面发出"请打开文件选择框"的请求；真正选文件由外层负责。
 const emit = defineEmits<{ requestImport: [] }>()
-// 工作台状态仓库：上传、识别引擎、扫描增强等操作都调它。
+// 工作台状态仓库：上传、扫描增强等操作都调它。
 const store = useWorkspaceStore()
-const { t } = useI18n()
 // 文件是否正被拖到页面上，用来显示高亮边框。
 const dragOver = ref(false)
-// 识别引擎（engine）下拉选项：Audiveris 和 Homr，用户可按谱面类型选择。
-const engineItems = computed(() => [
-  { label: t('welcome.engineAudiveris'), value: 'Audiveris' as const },
-  { label: t('welcome.engineHomr'), value: 'Homr' as const },
-])
 // 用户把文件拖进页面后：先取消高亮，再取第一个文件交给状态仓库上传。
 async function drop(event: DragEvent) {
   dragOver.value = false
@@ -52,16 +46,6 @@ async function drop(event: DragEvent) {
         <UButton icon="i-lucide-upload" :label="$t('welcome.chooseScore')" size="xl" class="upload-cta"
           :loading="store.uploading" @click="emit('requestImport')" />
         <span class="upload-formats">PDF · JPG · PNG <i /> {{ $t('welcome.formatHint') }}</span>
-<!-- 识别引擎选择：不同引擎的识别效果和速度不同。 -->
-        <div class="scan-enhancement scan-engine">
-          <span>{{ $t('welcome.engine') }}</span>
-<!-- 引擎下拉框：小尺寸、无边框，嵌在卡片里不抢视觉；上传期间不可改。 -->
-          <USelect v-model="store.recognitionEngine" :items="engineItems" :disabled="store.uploading"
-            :aria-label="$t('welcome.engine')" size="xs" variant="ghost" class="scan-engine-select"
-            :ui="{ base: 'text-[12px]/4 px-1.5 pe-7 py-0.5' }" />
-        </div>
-<!-- 只有选了 Homr 才显示这行说明，提醒用户它的使用特点。 -->
-        <p v-if="store.recognitionEngine === 'Homr'" class="upload-formats">{{ $t('welcome.homrHint') }}</p>
 <!-- "扫描增强"开关：先对拍照/扫描的图片做处理再识别，目前标为实验性功能。 -->
         <UCheckbox v-model="store.enhanceScan" :disabled="store.uploading" size="sm" class="scan-enhancement"
           :ui="{ root: 'gap-2.5', label: 'text-[12px] font-normal', description: 'mt-1 text-[11px] leading-[1.55] text-muted' }">

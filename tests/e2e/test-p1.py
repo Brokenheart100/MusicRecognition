@@ -8,8 +8,8 @@ import json
 from pathlib import Path
 import secrets
 import time
-import urllib.error
-import urllib.request
+
+import httpx
 
 parser=argparse.ArgumentParser()
 parser.add_argument("command",choices=["flow","submit","resume","cancel","wait","check-queued","wait-processing","negative","keys","active-cancel","retry"])
@@ -23,10 +23,8 @@ def save(): args.evidence.write_text(json.dumps(state,indent=2),encoding="utf-8"
 def call(method,path,body=None,headers=None,expected=200):
     h={"X-Score-Token":state["token"],**(headers or {})}
     if isinstance(body,dict): body=json.dumps(body).encode();h["Content-Type"]="application/json"
-    request=urllib.request.Request(args.url+path,data=body,headers=h,method=method)
-    try:
-        with urllib.request.urlopen(request,timeout=30) as response: code=response.status;data=response.read()
-    except urllib.error.HTTPError as error:code=error.code;data=error.read()
+    response=httpx.request(method,args.url+path,content=body,headers=h,timeout=30,follow_redirects=True)
+    code=response.status_code;data=response.content
     assert code==expected,(method,path,code,data[:1000])
     return json.loads(data) if data.startswith(b"{") else data
 def upload(payload,name,key,expected=202):
@@ -106,10 +104,10 @@ if args.command=="keys":
     request={"expectedRevision":expected,"corrections":[],"numbering":{"mode":"MovableDo","keys":[{"startMeasure":1,"tonic":{"step":"G","alter":0,"octave":4},"scale":"Major"},{"startMeasure":5,"tonic":{"step":"D","alter":0,"octave":4},"scale":"Major"}]}}
     def concurrent_save(_):
         encoded=json.dumps(request).encode()
-        req=urllib.request.Request(args.url+f'/api/scores/{state["id"]}/revisions',data=encoded,headers={"X-Score-Token":state["token"],"Content-Type":"application/json"},method="POST")
-        try:
-            with urllib.request.urlopen(req) as response:return response.status
-        except urllib.error.HTTPError as error:return error.code
+        response=httpx.post(args.url+f'/api/scores/{state["id"]}/revisions',content=encoded,
+                            headers={"X-Score-Token":state["token"],"Content-Type":"application/json"},
+                            timeout=30,follow_redirects=True)
+        return response.status_code
     with ThreadPoolExecutor(2) as pool: codes=sorted(pool.map(concurrent_save,range(2)))
     assert codes==[202,409],codes
     result=wait_export(expected+1)

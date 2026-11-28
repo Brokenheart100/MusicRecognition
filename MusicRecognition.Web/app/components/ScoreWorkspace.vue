@@ -141,13 +141,14 @@ const failed = computed(() => store.job?.state === 'Failed' || store.revision?.s
 // 这两类错误重试也没用（页数超限、PDF 加密），界面应引导用户换文件。
 const unsupportedInput = computed(() => ['unsupported-page-count', 'encrypted-pdf'].includes(store.job?.errorCode ?? ''))
 // 这几类是乐谱本身无法可靠识别的确定性失败，同样不建议原地重试。
-const deterministicFailure = computed(() => ['unsupported-notation', 'invalid-note-count', 'pitch-consistency-failed'].includes(store.job?.errorCode ?? ''))
+const deterministicFailure = computed(() => ['unsupported-notation', 'invalid-note-count', 'pitch-consistency-failed', 'clef-missing'].includes(store.job?.errorCode ?? ''))
 // 把后端错误码翻译成具体的人话说明；未知错误走通用文案。
 // 每个分支对应一种后端约定好的错误码，新增错误码时在这里补一行。
 const failureDescription = computed(() => {
   if (store.job?.errorCode === 'unsupported-page-count') return t('failure.unsupportedPageCount')
   if (store.job?.errorCode === 'encrypted-pdf') return t('failure.encryptedPdf')
   if (store.job?.errorCode === 'pitch-consistency-failed') return t('failure.pitchConsistency')
+  if (store.job?.errorCode === 'clef-missing') return t('failure.clefMissing')
   if (store.job?.errorCode === 'unsupported-notation') return t('failure.unsupportedNotation')
   if (store.job?.errorCode === 'invalid-note-count') return t('failure.invalidNoteCount')
   return t('failure.generic')
@@ -169,10 +170,9 @@ const failureDescription = computed(() => {
             }}<span v-if="store.annotations" class="note-count">{{ $t('score.noteCount', { count:
               store.notes.length }) }}</span><span v-if="store.multiPage" class="note-count">{{
                 $t('score.pageOf', { page: store.pageNumber, total: store.documentJob?.pageCount }) }}</span></p>
-<!-- 识别时用了图像增强（Adaptive）或 homr 引擎，额外标注一句 -->
+<!-- 识别时用了图像增强（Adaptive），额外标注一句 -->
         <p v-if="store.job?.preprocessing === 'Adaptive'" class="enhancement-status">{{
           $t('score.enhancementUsed') }}</p>
-        <p v-if="store.job?.engine === 'Homr'" class="enhancement-status">{{ $t('score.homrUsed') }}</p>
       </div>
 <!-- 右侧操作区：保存、导出当前页或整份 PDF、打开或关闭检查器 -->
       <div class="document-actions">

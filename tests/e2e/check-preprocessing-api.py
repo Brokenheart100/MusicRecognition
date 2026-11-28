@@ -4,7 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 import time
-import urllib.request
+
+import httpx
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--url", required=True)
@@ -18,10 +19,11 @@ for case in summary["cases"]:
     access = json.loads((folder / "access.json").read_text())
     base = args.url + "/api/scores/" + case["id"]
     def call(method="GET", suffix=""):
-        request = urllib.request.Request(base + suffix, method=method, data=b"" if method == "POST" else None, headers={"X-Score-Token": access["token"]})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            data = response.read()
-            return json.loads(data) if data.startswith(b"{") else data
+        response = httpx.request(method, base + suffix, content=b"" if method == "POST" else None,
+                                 headers={"X-Score-Token": access["token"]}, timeout=30, follow_redirects=True)
+        response.raise_for_status()
+        data = response.content
+        return response.json() if data.startswith(b"{") else data
     job = call()
     assert job["preprocessing"] == case["mode"] and job["state"] == case["state"]
     record = {"id": case["id"], "mode": job["preprocessing"], "state": job["state"], "persisted": True}

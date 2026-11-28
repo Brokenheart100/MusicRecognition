@@ -11,7 +11,7 @@ public sealed class RecognitionEngineTests
     private const string Token = "0123456789abcdef0123456789abcdef";
 
     [Fact]
-    public async Task Default_remains_audiveris_and_engine_is_part_of_idempotency()
+    public async Task Default_remains_audiveris_and_repeat_request_is_idempotent()
     {
         var repo = new MemoryRepository(); var files = new SourceStorage();
         var service = new ScoreService(repo, files);
@@ -19,12 +19,16 @@ public sealed class RecognitionEngineTests
         Assert.Equal(RecognitionEngineKind.Audiveris, first.Engine);
         var same = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "request-one", CancellationToken.None);
         Assert.Equal(first.Id, same.Id);
-        var conflict = await Assert.ThrowsAsync<RequestFailure>(() => service.ImportAsync(Stream.Null, "piano.pdf", Token, "request-one", CancellationToken.None, engine: RecognitionEngineKind.Homr));
+        var conflict = await Assert.ThrowsAsync<RequestFailure>(() => service.ImportAsync(Stream.Null, "piano.pdf", Token, "request-one", CancellationToken.None, preprocessing: PreprocessingMode.Adaptive));
         Assert.Equal(409, conflict.Status);
-        var homr = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "request-two", CancellationToken.None, engine: RecognitionEngineKind.Homr);
-        Assert.Equal(RecognitionEngineKind.Homr, homr.Engine);
-        Assert.Equal(RecognitionEngineKind.Homr, repo.Jobs.Single(j => j.Id == homr.Id).Engine);
+        var adaptive = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "request-two", CancellationToken.None, preprocessing: PreprocessingMode.Adaptive);
+        Assert.Equal(RecognitionEngineKind.Audiveris, adaptive.Engine);
+        Assert.Equal(PreprocessingMode.Adaptive, repo.Jobs.Single(j => j.Id == adaptive.Id).Preprocessing);
     }
+
+    [Fact]
+    public void Only_audiveris_is_a_defined_engine() =>
+        Assert.Equal(new[] { RecognitionEngineKind.Audiveris }, Enum.GetValues<RecognitionEngineKind>());
 
     [Fact]
     public async Task Undefined_engine_is_rejected_before_source_storage()

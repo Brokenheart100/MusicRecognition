@@ -136,7 +136,7 @@ builder.AddProject<Projects.MusicRecognition_Worker>("worker")
 builder.AddViteApp("web", "../MusicRecognition.Web")
     // 网页健康检查，确认前端已经能响应。
     .WithHttpHealthCheck("/health")
-    .WithHttpEndpoint(3000)
+    .WithHttpEndpoint(3005)
     // 把本机 API 地址传给前端，浏览器才能调到接口。
     .WithEnvironment("NUXT_API_BASE", api.GetEndpoint("http"))
     // 等 API 就绪后再启动网页，打开页面就能用。

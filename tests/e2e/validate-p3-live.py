@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 import secrets
 import time
-import urllib.request
 import uuid
+
+import httpx
 from pypdf import PdfReader
 
 parser = argparse.ArgumentParser()
@@ -31,10 +32,11 @@ def call(path, method='GET', data=None, content_type=None):
     headers = {'X-Score-Token': access['token'], 'Idempotency-Key': access['key']}
     if content_type:
         headers['Content-Type'] = content_type
-    request = urllib.request.Request(args.url + '/api/scores/' + path, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=60) as response:
-        body = response.read()
-        return json.loads(body) if response.headers.get_content_type() == 'application/json' else body
+    response = httpx.request(method, args.url + '/api/scores/' + path, content=data, headers=headers,
+                             timeout=60, follow_redirects=True)
+    response.raise_for_status()
+    body = response.content
+    return response.json() if response.headers.get('content-type', '').split(';')[0].strip() == 'application/json' else body
 
 if not args.resume:
     boundary = uuid.uuid4().hex

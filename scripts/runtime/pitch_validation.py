@@ -39,10 +39,6 @@ def musicxml_pitches(path):
 # 校验主入口，返回一份对账报告；bindings 可选，用来把 XML 元素和符头配对；
 # xml_root 允许调用方传入已解析的 XML，避免重复读盘。
 def validate_pitches(data, mxl, bindings=None, xml_root=None):
-    # homr 引擎的音符结构不同，交给它自己的校验函数。
-    if data.get('engineKind') == 'homr':
-        from homr_adapter import validate_snapshot
-        return validate_snapshot(data, xml_root if xml_root is not None else musicxml_root(mxl), bindings)
     notes = data["notes"]
     # 有八度候选却没做过线证据恢复，说明流程顺序不对，拒绝。
     if data.get("octaveShifts") and "octaveRepair" not in data:
@@ -97,11 +93,21 @@ def validate_pitches(data, mxl, bindings=None, xml_root=None):
         unique_heads = sorted(indexed[key], key=lambda n: (n["voice"] == 0, n["interId"]))
         # 一个引擎符头可能被导出多次（跨声部重复），按次数展开。
         heads = [note for note in unique_heads for _ in range(max(1, note.get("xmlExportOccurrences", 1)))]
+        # 谱号被视觉修正过的音符，step/alter/octave 已经是重算后的音高；
+        # 和 MusicXML 对账时要用修正前的引擎原值，否则会误报“两边不一致”。
+        def written_pitch(note):
+            if note.get("clefOverride") == 1:
+                return note.get("sourceStep"), note.get("engineAlter", note["alter"]), note.get("sourceOctave")
+            return note["step"], note["alter"], note["writtenOctave"]
         # 候选边：音名、升降、八度对得上，且声部兼容（引擎 0 表示通配）。
-        edges = [[index for index, n in enumerate(heads)
-            if n["step"] == step and n["alter"] == alter and n["voice"] in (0, voice)
-            and octave in {n["writtenOctave"], n["writtenOctave"] + n.get("nativeOctaveShift", n["octaveShift"])}]
-            for step, alter, octave, voice, _, _ in xml_notes]
+        edges = []
+        for step, alter, octave, voice, _, _ in xml_notes:
+            row = []
+            for index, n in enumerate(heads):
+                base_step, base_alter, base_octave = written_pitch(n)
+                if base_step == step and base_alter == alter and n["voice"] in (0, voice) and octave in {base_octave, base_octave + n.get("nativeOctaveShift", n["octaveShift"])}:
+                    row.append(index)
+            edges.append(row)
         # A chord may contain the same pitch class in different octaves. Find a
         # one-to-one assignment rather than greedily accepting the first head.
         # 用二分图匹配给每个 XML 音找唯一符头，避免两个同音被配到同一个头。
@@ -127,7 +133,7 @@ def validate_pitches(data, mxl, bindings=None, xml_root=None):
             note = heads[head_index]
             matched.add(note["interId"])
             # 八度被修正过的音符单独计数，报告里能看到恢复量。
-            normalized += xml_notes[xml_index][2] != note["writtenOctave"]
+            normalized += xml_notes[xml_index][2] != written_pitch(note)[2]
             occurrences[note["interId"]].append(xml_notes[xml_index][4])
             if bindings is not None:
                 # 需要时把 XML 元素与符头的配对结果交给调用方。

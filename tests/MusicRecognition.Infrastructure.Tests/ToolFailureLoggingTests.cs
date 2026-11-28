@@ -39,7 +39,7 @@ public sealed class ToolFailureLoggingTests
             var logger = new RecordingLogger<ToolEngine>();
             var parent = new ScoreJob { Id = Guid.NewGuid(), FileName = "测试钢琴谱.pdf", PageCount = 6 };
             var child = new ScoreJob { Id = id, ParentId = parent.Id, PageNumber = 2, FileName = "Page 2.pdf", PagesPrepared = true };
-            var engine = new ToolEngine(options, files, logger, new DiagnosticScoreRepository(parent, child));
+            var engine = new ToolEngine(options, files, logger, new DiagnosticScoreRepository(parent, child), new NullRecognitionSettingsStore());
             var error = await Assert.ThrowsAsync<ToolFailure>(() => engine.PrepareDocumentAsync(id, ".pdf", CancellationToken.None));
             Assert.Equal(scenario == "report" ? "pitch-consistency-failed" : "tool-failed", error.Code);
             Assert.Contains(scenario == "report" ? "interId=42" : "ModuleNotFoundError", error.DiagnosticReason!);

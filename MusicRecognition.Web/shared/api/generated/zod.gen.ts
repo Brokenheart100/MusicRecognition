@@ -143,7 +143,7 @@ export const zProblemDetails = z.object({
     instance: z.string().nullish()
 });
 
-export const zRecognitionEngineKind = z.enum(['Audiveris', 'Homr']).default('Audiveris');
+export const zRecognitionEngineKind = z.enum(['Audiveris']).default('Audiveris');
 
 export const zJobView = z.object({
     id: z.uuid(),
@@ -175,6 +175,24 @@ export const zRecognitionRegion = z.object({
     y: z.number(),
     width: z.number(),
     height: z.number()
+});
+
+export const zRecognitionSettingsUpdate = z.object({
+    enabled: z.boolean(),
+    baseUrl: z.string().nullish(),
+    model: z.string().nullish(),
+    apiKey: z.string().nullish(),
+    clearApiKey: z.boolean().optional().default(false),
+    session: z.string().nullish()
+});
+
+export const zRecognitionSettingsView = z.object({
+    enabled: z.boolean(),
+    baseUrl: z.string(),
+    model: z.string(),
+    hasApiKey: z.boolean(),
+    session: z.string(),
+    localOnly: z.boolean()
 });
 
 export const zRect = z.object({
@@ -307,9 +325,7 @@ export const zImportScoreBody = z.object({
     engine: z.enum([
         '',
         'Audiveris',
-        'Homr',
-        'audiveris',
-        'homr'
+        'audiveris'
     ]).optional()
 }));
 
@@ -501,3 +517,15 @@ export const zGetScoreMusicXmlPath = z.object({
  * Artifact bytes.
  */
 export const zGetScoreMusicXmlResponse = z.string();
+
+/**
+ * OK
+ */
+export const zGetRecognitionSettingsResponse = zRecognitionSettingsView;
+
+export const zUpdateRecognitionSettingsBody = zRecognitionSettingsUpdate;
+
+/**
+ * OK
+ */
+export const zUpdateRecognitionSettingsResponse = zRecognitionSettingsView;

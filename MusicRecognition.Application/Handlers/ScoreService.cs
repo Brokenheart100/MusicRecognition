@@ -41,7 +41,7 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files) : ISc
     {
         // 先挡掉枚举范围外的值，避免脏参数进入后台。
         if (!Enum.IsDefined(preprocessing)) throw new RequestFailure(400, "invalid-preprocessing", "Choose None or Adaptive preprocessing.");
-        if (!Enum.IsDefined(engine)) throw new RequestFailure(400, "invalid-engine", "Choose Audiveris or Homr recognition.");
+        if (!Enum.IsDefined(engine)) throw new RequestFailure(400, "invalid-engine", "Choose Audiveris recognition.");
         // 令牌只存哈希（SHA-256），数据库里不保留明文。
         var hash = ScoreAccess.TokenHash(token);
         // 幂等键长度限制 8~100：太短容易撞、太长没必要。

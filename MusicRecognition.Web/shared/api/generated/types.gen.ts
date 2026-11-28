@@ -199,13 +199,31 @@ export type ProblemDetails = {
     instance?: null | string;
 };
 
-export type RecognitionEngineKind = 'Audiveris' | 'Homr';
+export type RecognitionEngineKind = 'Audiveris';
 
 export type RecognitionRegion = {
     x: number;
     y: number;
     width: number;
     height: number;
+};
+
+export type RecognitionSettingsUpdate = {
+    enabled: boolean;
+    baseUrl?: null | string;
+    model?: null | string;
+    apiKey?: null | string;
+    clearApiKey?: boolean;
+    session?: null | string;
+};
+
+export type RecognitionSettingsView = {
+    enabled: boolean;
+    baseUrl: string;
+    model: string;
+    hasApiKey: boolean;
+    session: string;
+    localOnly: boolean;
 };
 
 export type Rect = {
@@ -263,7 +281,7 @@ export type ImportScoreData = {
     } & {
         preprocessing?: '' | 'None' | 'Adaptive' | 'none' | 'adaptive';
     } & {
-        engine?: '' | 'Audiveris' | 'Homr' | 'audiveris' | 'homr';
+        engine?: '' | 'Audiveris' | 'audiveris';
     };
     headers: {
         'X-Score-Token': string;
@@ -1087,3 +1105,69 @@ export type GetScoreMusicXmlResponses = {
 };
 
 export type GetScoreMusicXmlResponse = GetScoreMusicXmlResponses[keyof GetScoreMusicXmlResponses];
+
+export type GetRecognitionSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/recognition';
+};
+
+export type GetRecognitionSettingsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type GetRecognitionSettingsError = GetRecognitionSettingsErrors[keyof GetRecognitionSettingsErrors];
+
+export type GetRecognitionSettingsResponses = {
+    /**
+     * OK
+     */
+    200: RecognitionSettingsView;
+};
+
+export type GetRecognitionSettingsResponse = GetRecognitionSettingsResponses[keyof GetRecognitionSettingsResponses];
+
+export type UpdateRecognitionSettingsData = {
+    body: RecognitionSettingsUpdate;
+    path?: never;
+    query?: never;
+    url: '/api/settings/recognition';
+};
+
+export type UpdateRecognitionSettingsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateRecognitionSettingsError = UpdateRecognitionSettingsErrors[keyof UpdateRecognitionSettingsErrors];
+
+export type UpdateRecognitionSettingsResponses = {
+    /**
+     * OK
+     */
+    200: RecognitionSettingsView;
+};
+
+export type UpdateRecognitionSettingsResponse = UpdateRecognitionSettingsResponses[keyof UpdateRecognitionSettingsResponses];

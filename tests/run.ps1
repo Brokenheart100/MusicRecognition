@@ -6,7 +6,7 @@ if (!$Python) { $Python = Join-Path $repo $(if ($IsWindows) { '.tools/poc-python
 if (!(Test-Path -LiteralPath $Python)) { throw '请先运行 scripts/setup/setup.ps1，或通过 -Python 指定项目解释器。' }
 Push-Location $repo
 try {
-    & $Python -m unittest discover -s tests/python -p 'test_*.py'
+    & $Python -m pytest
     if ($LASTEXITCODE) { throw 'Python 测试失败。' }
     dotnet test tests/MusicRecognition.Domain.Tests/MusicRecognition.Domain.Tests.csproj
     if ($LASTEXITCODE) { throw '领域测试失败。' }

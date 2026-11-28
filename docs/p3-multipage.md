@@ -59,7 +59,7 @@ SHA-256：`0313799683358aea53c55bfeaa18f75d046432a678b524e0e0098fbfd4063da9`。
 - Aspire API、worker、web 健康，以上上传、逐页任务、修订导出、合并和下载均使用真实运行栈。
 
 ```powershell
-.tools/poc-python/Scripts/python.exe -m unittest discover -s tests/python
+.tools/poc-python/Scripts/python.exe -m pytest tests/python
 # URL 从 aspire describe 获取；下列命令会创建真实识别任务。
 .tools/poc-python/Scripts/python.exe tests/e2e/validate-p3-live.py --url http://localhost:<api-port> --source output/backend/bf1b0214d36046e0b95d62992e71ee4c/source.pdf
 .tools/poc-python/Scripts/python.exe tests/acceptance/verify-p3-export.py --source output/backend/bf1b0214d36046e0b95d62992e71ee4c/source.pdf

@@ -78,9 +78,7 @@
                         "enum": [
                           "",
                           "Audiveris",
-                          "Homr",
-                          "audiveris",
-                          "homr"
+                          "audiveris"
                         ],
                         "type": "string"
                       }
@@ -1911,6 +1909,114 @@
           }
         }
       }
+    },
+    "/api/settings/recognition": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "GetRecognitionSettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecognitionSettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "UpdateRecognitionSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecognitionSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecognitionSettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2734,8 +2840,7 @@
       },
       "RecognitionEngineKind": {
         "enum": [
-          "Audiveris",
-          "Homr"
+          "Audiveris"
         ],
         "default": "Audiveris"
       },
@@ -2763,6 +2868,76 @@
           "height": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "RecognitionSettingsUpdate": {
+        "required": [
+          "enabled"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "baseUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apiKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearApiKey": {
+            "type": "boolean",
+            "default": false
+          },
+          "session": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RecognitionSettingsView": {
+        "required": [
+          "enabled",
+          "baseUrl",
+          "model",
+          "hasApiKey",
+          "session",
+          "localOnly"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "hasApiKey": {
+            "type": "boolean"
+          },
+          "session": {
+            "type": "string"
+          },
+          "localOnly": {
+            "type": "boolean"
           }
         }
       },
@@ -3021,6 +3196,9 @@
   "tags": [
     {
       "name": "Scores"
+    },
+    {
+      "name": "Settings"
     }
   ]
 }

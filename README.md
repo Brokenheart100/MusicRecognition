@@ -12,7 +12,6 @@
 - [P3 OpenAPI、SDK 与 Query 验证](docs/p3-api-query.md)
 - [Aspire AI 代理支持与运行检查](docs/aspire-agent-support.md)
 - [Python 修复与 OpenCV A/B 验证](docs/opencv-validation.md)
-- [homr 可选引擎与真实样本 A/B 验证](docs/homr-validation.md)
 - [Poppler 路径、启动依赖检查与两页真实谱验证](docs/poppler-runtime-validation.md)
 - [音高一致性失败修复与三页真实谱验证](docs/pitch-consistency-fix.md)
 - [MusicXML 网页渲染试用](docs/musicxml-preview.md)

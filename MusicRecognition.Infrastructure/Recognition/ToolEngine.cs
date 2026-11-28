@@ -19,10 +19,20 @@ namespace MusicRecognition.Infrastructure.Recognition;
 
 // 识别引擎适配器：把“识谱/导出”翻译成一次 Python 脚本调用，再把结果读回 C# 对象。
 // 上层只认 IRecognitionEngine 接口，不关心脚本怎么跑、参数怎么拼、失败怎么包装。
-// 它把 Audiveris、homr 这些外部工具的脏活挡在基础设施层，Domain 只处理音高与乐理。
+// 它把 Audiveris 等外部工具的脏活挡在基础设施层，Domain 只处理音高与乐理。
 // 每次调用都留一份日志文件，任务失败时能追溯到具体哪一行输出。
-public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, ILogger<ToolEngine> logger, IScoreRepository repository) : IRecognitionEngine
+public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, ILogger<ToolEngine> logger, IScoreRepository repository, IRecognitionSettingsStore settingsStore) : IRecognitionEngine
 {
+    // 谱号抽查的可选环境变量；未设置开关时 Python 侧直接跳过，不影响正常识别。
+    private static readonly string[] ReviewEnvironment =
+    [
+        "MUSICRECOGNITION_CLEF_REVIEW",
+        "MUSICRECOGNITION_CLEF_REVIEW_BASE_URL",
+        "MUSICRECOGNITION_CLEF_REVIEW_API_KEY",
+        "MUSICRECOGNITION_CLEF_REVIEW_MODEL",
+        "MUSICRECOGNITION_CLEF_REVIEW_SESSION",
+    ];
+
     // 所有识谱操作的公共执行器：拼参数、起 Python 进程、写日志、处理超时和失败。
     // operation 是动作名（prepare/recognize/render/merge），其余参数由调用方追加。
     internal async Task Run(string operation, Guid id, string[] args, CancellationToken ct, string script = "pipeline.py", string? jobDirectory = null)
@@ -63,13 +73,35 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
             try { await log.WriteLineAsync(bounded); } finally { logGate.Release(); }
         }
         // 启动 Python 并把三个工具路径通过环境变量传给脚本，脚本不必自己猜位置。
+        // 谱号模型设置优先读本机设置文件；没有文件时才回退到 Worker 的环境变量，兼容旧部署。
+        var stored = await settingsStore.ReadAsync(ct);
         var command = Cli.Wrap(options.Python)
             .WithArguments(arguments)
             .WithWorkingDirectory(options.RepositoryRoot)
-            .WithEnvironmentVariables(env => env
-                .Set("PYTHONIOENCODING", "utf-8")
-                .Set("MUSICRECOGNITION_HOMR_PYTHON", options.HomrPythonPath)
-                .Set("MUSICRECOGNITION_PDFTOPPM", options.PdftoppmPath))
+            .WithEnvironmentVariables(env =>
+            {
+                env.Set("PYTHONIOENCODING", "utf-8")
+                    .Set("MUSICRECOGNITION_PDFTOPPM", options.PdftoppmPath);
+                if (stored is null)
+                {
+                    // 旧部署路径：把 Worker 上显式配置的抽查参数转给 Python；没有配置时保持关闭。
+                    foreach (var name in ReviewEnvironment)
+                    {
+                        var value = Environment.GetEnvironmentVariable(name);
+                        if (!string.IsNullOrWhiteSpace(value)) env.Set(name, value);
+                    }
+                }
+                else
+                {
+                    // 设置文件存在时以它为准：显式写入 0，避免父进程残留的旧变量把功能重新打开。
+                    var complete = stored.IsComplete;
+                    env.Set("MUSICRECOGNITION_CLEF_REVIEW", complete ? "1" : "0")
+                        .Set("MUSICRECOGNITION_CLEF_REVIEW_BASE_URL", complete ? stored.BaseUrl : "")
+                        .Set("MUSICRECOGNITION_CLEF_REVIEW_API_KEY", complete ? stored.ApiKey : "")
+                        .Set("MUSICRECOGNITION_CLEF_REVIEW_MODEL", complete ? stored.Model : "")
+                        .Set("MUSICRECOGNITION_CLEF_REVIEW_SESSION", complete ? stored.Session : "");
+                }
+            })
             .WithStandardOutputPipe(PipeTarget.ToDelegate(line => WriteLine(line), Encoding.UTF8))
             .WithStandardErrorPipe(PipeTarget.ToDelegate(line => WriteLine(line, isError: true), Encoding.UTF8))
             // Nonzero exits are translated below using the protected diagnostic report.
@@ -155,11 +187,9 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
                     "unsupported-page-count" => "PDF 页数必须为 1 至 30 页。",
                     "encrypted-pdf" => "暂不支持加密 PDF，请上传未加密的文件。",
                     "pdf-renderer-unavailable" => "服务器 PDF 渲染工具不可用，请向管理员提供任务 ID。",
-                    // homr 是另一套识别引擎，需要独立的 Python 环境和模型。
-                    "homr-not-provisioned" => "homr 独立环境或模型尚未准备，请运行 scripts/setup/setup-homr.ps1，或选择 Audiveris。",
-                    "homr-coordinate-unavailable" => "homr 未能提供可对应原图的音符坐标，已保留诊断结果；请使用 Audiveris 或提供更完整的谱面。",
                     "pitch-consistency-failed" => "识谱结果的音高、声部或符头坐标一致性校验未通过，尚未生成标注。请使用任务 ID 查看具体诊断日志。",
                     "octave-evidence-ambiguous" => "无法可靠确定八度线的范围或所属谱表，尚未生成标注。请使用任务 ID 查看八度线诊断记录。",
+                    "clef-missing" => "识别时发现印刷谱号可能被漏认，且证据不足以安全修正，尚未生成标注。请使用任务 ID 查看具体小节和谱表。",
                     _ => $"{operationName}失败，请使用任务 ID {id} 查看服务器诊断日志。"
                 };
                 logger.LogWarning("❌ {ScoreName}：{OperationName}失败，退出码 {ExitCode}，错误码 {ErrorCode}，原因 {FailureReason}；诊断日志 {DiagnosticLog}；标准错误末尾 {StderrTail}；诊断报告问题 {DiagnosticReportIssue}（任务 {ScoreId}，操作 {Operation}）",

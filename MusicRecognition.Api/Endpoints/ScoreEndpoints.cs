@@ -36,12 +36,11 @@ internal static class ScoreEndpoints
                 "Adaptive" or "adaptive" => PreprocessingMode.Adaptive,
                 _ => throw new RequestFailure(400, "invalid-preprocessing", "Choose None or Adaptive preprocessing.")
             };
-            // engine 选择识别引擎：默认 Audiveris，可选 Homr；同样兼容大小写与空值。
+            // engine 选择识别引擎：当前只有 Audiveris；同样兼容大小写与空值。
             var selectedEngine = engine switch
             {
                 null or "" or "Audiveris" or "audiveris" => RecognitionEngineKind.Audiveris,
-                "Homr" or "homr" => RecognitionEngineKind.Homr,
-                _ => throw new RequestFailure(400, "invalid-engine", "Choose Audiveris or Homr recognition.")
+                _ => throw new RequestFailure(400, "invalid-engine", "Choose Audiveris recognition.")
             };
             // 打开上传文件流交给业务层保存并排队；结果里带新乐谱 id 和初始修订号。
             // 202 表示“已接受、还在处理”，Location 头指向可以轮询的任务地址。

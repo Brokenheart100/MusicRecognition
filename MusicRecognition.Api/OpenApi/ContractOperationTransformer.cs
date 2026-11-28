@@ -44,7 +44,7 @@ internal sealed class ContractOperationTransformer : IOpenApiOperationTransforme
                 if (media.Schema is OpenApiSchema form)
                     foreach (var part in (form.AllOf ?? []).Append(form))
                         if (part.Properties?.TryGetValue("engine", out var property) == true && property is OpenApiSchema engine)
-                            engine.Enum = new[] { "", "Audiveris", "Homr", "audiveris", "homr" }.Select(x => (JsonNode)JsonValue.Create(x)!).ToList();
+                            engine.Enum = new[] { "", "Audiveris", "audiveris" }.Select(x => (JsonNode)JsonValue.Create(x)!).ToList();
         // 原谱和成品 PDF 是二进制下载，200 是完整文件，206 表示按范围返回（断点续传）。
         if (operation.OperationId is "GetScoreSource" or "GetAnnotatedPdf")
             SetBinaryResponse(operation, ["200", "206"], operation.OperationId == "GetAnnotatedPdf" ? "application/pdf" : "application/octet-stream");

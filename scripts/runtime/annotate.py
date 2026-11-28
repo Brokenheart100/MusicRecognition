@@ -378,7 +378,7 @@ def layout(notes: list[dict[str, Any]], mask: Any, interline: float, font_path: 
                     reserve({index: rectangle})
                     break
             result[index] = entry(index, chosen, 'manual')
-        # 锚点只是近似的音（homr 常见）不自动放，留给用户确认。
+        # 近似锚点无法保证音高，不自动放，留给用户确认。
         elif note.get('anchorStatus') == 'approximate':
             result[index] = entry(index, None, 'anchor-review')
         else:

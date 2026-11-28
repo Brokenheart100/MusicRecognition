@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import urllib.request
 
+import httpx
 from pypdf import PdfReader, PdfWriter
 
 root = Path(__file__).resolve().parents[2]
@@ -45,9 +45,11 @@ def run(command, log):
 for case, access_file in enumerate(a.access_file, 1):
     # utf-8-sig 兼容带 BOM 的访问文件。
     access = json.loads(access_file.read_text(encoding='utf-8-sig'))
-    request = urllib.request.Request(a.url + '/api/scores/' + access['id'], headers={'X-Score-Token': access['token']})
+    response = httpx.get(a.url + '/api/scores/' + access['id'], headers={'X-Score-Token': access['token']},
+                         timeout=60, follow_redirects=True)
+    response.raise_for_status()
     # 带访问令牌请求整份乐谱的页面列表。
-    document = json.load(urllib.request.urlopen(request, timeout=60))
+    document = response.json()
     # 单页文档没有 pages 字段，用当前修订拼一个等价的页面记录。
     pages = document.get('pages') or [{'id': document['id'], 'number': 1, 'currentRevision': document['currentRevision']}]
     # 逐页重新渲染标注，全部在输出目录的副本上完成。

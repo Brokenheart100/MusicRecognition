@@ -101,8 +101,8 @@ export function useScoreServer(active: Ref<RecentScore | null>, pageNumber: Ref<
   }))
 // 上传并创建识别任务；Idempotency-Key 让网络重试不会重复建任务。
   const importMutation = useMutation({
-    mutationFn: async (input: { file: File; token: string; key: string; preprocessing: 'None' | 'Adaptive'; engine: 'Audiveris' | 'Homr' }) =>
-      (await sdk.importScore({ client, body: { file: input.file, preprocessing: input.preprocessing, engine: input.engine }, headers: { 'X-Score-Token': input.token, 'Idempotency-Key': input.key }, throwOnError: true })).data
+    mutationFn: async (input: { file: File; token: string; key: string; preprocessing: 'None' | 'Adaptive' }) =>
+      (await sdk.importScore({ client, body: { file: input.file, preprocessing: input.preprocessing }, headers: { 'X-Score-Token': input.token, 'Idempotency-Key': input.key }, throwOnError: true })).data
   })
 // 保存草稿：先按后端契约做 Zod 校验，再把相对上一版的修改提交成新修订。
   const revisionMutation = useMutation({ mutationFn: async (input: { id: string; body: RevisionRequest }) => (await sdk.createRevision({ ...access(input.id), body: zRevisionRequest.parse(input.body) })).data })

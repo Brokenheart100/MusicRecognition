@@ -9,7 +9,7 @@
 | 检查 | 环境 | 内容 |
 | --- | --- | --- |
 | Backend | Ubuntu 24.04 / Windows 2025 | 还原并 Release 构建完整解决方案；领域、基础设施单元测试及真实 Python 进程夹具；Linux 另外验证 API / Worker 发布 |
-| Python algorithms | Ubuntu 24.04 / Python 3.14 | 安装固定版本的基础 / OpenCV 依赖，`pip check`，运行 Python 算法、PDF 合并与导出规则测试 |
+| Python algorithms | Ubuntu 24.04 / Python 3.14 | 安装固定版本的基础 / OpenCV / 测试依赖，`pip check`，用 pytest 运行 Python 算法、PDF 合并与导出规则测试 |
 | Nuxt checks and build | Ubuntu 24.04 / Node.js 24 | 按 packageManager 安装 npm，`npm ci`，SDK 生成漂移、API 契约、布局规则、类型检查、ESLint 和生产 Node 服务构建 |
 | All checks | Ubuntu 24.04 | 只有所有前置检查成功才通过；失败或跳过的检查不能误报通过 |
 

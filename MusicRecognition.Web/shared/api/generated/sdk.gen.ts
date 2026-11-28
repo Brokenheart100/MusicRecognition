@@ -2,8 +2,8 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateCancellationData, CreateCancellationErrors, CreateCancellationResponses, CreateDocumentExportData, CreateDocumentExportErrors, CreateDocumentExportResponses, CreateRetryData, CreateRetryErrors, CreateRetryResponses, CreateRevisionData, CreateRevisionErrors, CreateRevisionResponses, GetAnnotatedPdfData, GetAnnotatedPdfErrors, GetAnnotatedPdfResponses, GetDocumentExportData, GetDocumentExportErrors, GetDocumentExportResponses, GetRevisionAnnotationsData, GetRevisionAnnotationsErrors, GetRevisionAnnotationsResponses, GetRevisionData, GetRevisionErrors, GetRevisionLayoutData, GetRevisionLayoutErrors, GetRevisionLayoutResponses, GetRevisionMetricsData, GetRevisionMetricsErrors, GetRevisionMetricsResponses, GetRevisionResponses, GetScoreData, GetScoreErrors, GetScoreMusicXmlData, GetScoreMusicXmlErrors, GetScoreMusicXmlResponses, GetScoreResponses, GetScoreSourceData, GetScoreSourceErrors, GetScoreSourceResponses, ImportScoreData, ImportScoreErrors, ImportScoreResponses } from './types.gen';
-import { zCreateCancellationResponse, zCreateDocumentExportResponse, zCreateRetryResponse, zCreateRevisionResponse, zGetAnnotatedPdfResponse, zGetDocumentExportResponse, zGetRevisionAnnotationsResponse, zGetRevisionLayoutResponse, zGetRevisionMetricsResponse, zGetRevisionResponse, zGetScoreMusicXmlResponse, zGetScoreResponse, zGetScoreSourceResponse, zImportScoreResponse } from './zod.gen';
+import type { CreateCancellationData, CreateCancellationErrors, CreateCancellationResponses, CreateDocumentExportData, CreateDocumentExportErrors, CreateDocumentExportResponses, CreateRetryData, CreateRetryErrors, CreateRetryResponses, CreateRevisionData, CreateRevisionErrors, CreateRevisionResponses, GetAnnotatedPdfData, GetAnnotatedPdfErrors, GetAnnotatedPdfResponses, GetDocumentExportData, GetDocumentExportErrors, GetDocumentExportResponses, GetRecognitionSettingsData, GetRecognitionSettingsErrors, GetRecognitionSettingsResponses, GetRevisionAnnotationsData, GetRevisionAnnotationsErrors, GetRevisionAnnotationsResponses, GetRevisionData, GetRevisionErrors, GetRevisionLayoutData, GetRevisionLayoutErrors, GetRevisionLayoutResponses, GetRevisionMetricsData, GetRevisionMetricsErrors, GetRevisionMetricsResponses, GetRevisionResponses, GetScoreData, GetScoreErrors, GetScoreMusicXmlData, GetScoreMusicXmlErrors, GetScoreMusicXmlResponses, GetScoreResponses, GetScoreSourceData, GetScoreSourceErrors, GetScoreSourceResponses, ImportScoreData, ImportScoreErrors, ImportScoreResponses, UpdateRecognitionSettingsData, UpdateRecognitionSettingsErrors, UpdateRecognitionSettingsResponses } from './types.gen';
+import { zCreateCancellationResponse, zCreateDocumentExportResponse, zCreateRetryResponse, zCreateRevisionResponse, zGetAnnotatedPdfResponse, zGetDocumentExportResponse, zGetRecognitionSettingsResponse, zGetRevisionAnnotationsResponse, zGetRevisionLayoutResponse, zGetRevisionMetricsResponse, zGetRevisionResponse, zGetScoreMusicXmlResponse, zGetScoreResponse, zGetScoreSourceResponse, zImportScoreResponse, zUpdateRecognitionSettingsResponse } from './zod.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -120,4 +120,20 @@ export const getScoreMusicXml = <ThrowOnError extends boolean = false>(options: 
     responseValidator: async (data) => await zGetScoreMusicXmlResponse.parseAsync(data),
     url: '/api/scores/{id}/musicxml',
     ...options
+});
+
+export const getRecognitionSettings = <ThrowOnError extends boolean = false>(options?: Options<GetRecognitionSettingsData, ThrowOnError>): RequestResult<GetRecognitionSettingsResponses, GetRecognitionSettingsErrors, ThrowOnError> => (options?.client ?? client).get<GetRecognitionSettingsResponses, GetRecognitionSettingsErrors, ThrowOnError>({
+    responseValidator: async (data) => await zGetRecognitionSettingsResponse.parseAsync(data),
+    url: '/api/settings/recognition',
+    ...options
+});
+
+export const updateRecognitionSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateRecognitionSettingsData, ThrowOnError>): RequestResult<UpdateRecognitionSettingsResponses, UpdateRecognitionSettingsErrors, ThrowOnError> => (options.client ?? client).put<UpdateRecognitionSettingsResponses, UpdateRecognitionSettingsErrors, ThrowOnError>({
+    responseValidator: async (data) => await zUpdateRecognitionSettingsResponse.parseAsync(data),
+    url: '/api/settings/recognition',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });

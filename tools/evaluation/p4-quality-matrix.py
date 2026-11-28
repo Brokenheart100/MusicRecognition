@@ -4,7 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-import urllib.request
+
+import httpx
 
 # 离线评估脚本：对三个真实样本逐页调用线上 API 的 reflow 接口，检查简谱数字能否变成可排版的乐谱。
 # 分开统计识别一致性、渲染覆盖情况；准确率字段留空，等独立人工真值填写。
@@ -25,8 +26,10 @@ for case, access_file in cases:
 
     # 带访问令牌请求接口，返回 JSON；超时 90 秒。
     def call(path):
-        request = urllib.request.Request(a.url + '/api/scores/' + path, headers={'X-Score-Token': access['token']})
-        return json.load(urllib.request.urlopen(request, timeout=90))
+        response = httpx.get(a.url + '/api/scores/' + path, headers={'X-Score-Token': access['token']},
+                            timeout=90, follow_redirects=True)
+        response.raise_for_status()
+        return response.json()
 
     # 取整份乐谱信息；单页文档没有 pages 字段。
     document = call(access['id'])

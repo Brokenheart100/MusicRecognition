@@ -482,6 +482,19 @@ html.dark .review-summary>p {
   color: #8d96ab;
 }
 
+/* AI 谱号抽查：暗色下用低对比灰，避免抢过原谱。 */
+html.dark .review-summary>.clef-review {
+  border-color: #2a3346;
+}
+
+html.dark .review-summary>.clef-review summary {
+  color: #c8d2e4;
+}
+
+html.dark .review-summary>.clef-review li {
+  color: #8d96ab;
+}
+
 /* 调号标题用中灰。 */
 html.dark .key-title {
   color: #8d96ab;
@@ -521,6 +534,27 @@ html.dark .preview-error {
 /* 快捷键说明弹窗：近黑底，正文用浅灰。 */
 html.dark .guide-modal {
   background: #161a24;
+}
+
+/* 谱号模型设置弹窗沿用同一套暗色底。 */
+html.dark .settings-modal {
+  background: #161a24;
+}
+
+/* 暗色下字段标题提亮，说明文字保持中灰。 */
+html.dark .settings-label,
+html.dark .settings-field > span {
+  color: #c3c9da;
+}
+
+html.dark .settings-hint,
+html.dark .settings-field small,
+html.dark .settings-local {
+  color: #9ca5b9;
+}
+
+html.dark .settings-key-state {
+  color: #aab4d2;
 }
 
 html.dark .guide-body {

@@ -28,7 +28,7 @@ public static class DependencyInjection
         if (string.IsNullOrWhiteSpace(options.DataRoot) || string.IsNullOrWhiteSpace(options.RepositoryRoot) || options.TimeoutSeconds is < 10 or > 1800 || options.WorkerCount is < 1 or > 4 || options.MinimumFreeSpaceMiB is < 0 or > 1048576)
             throw new InvalidOperationException("Configure Recognition RepositoryRoot, DataRoot and TimeoutSeconds (10..1800).");
         // 配置和文件存储整个进程只放一份；其余按请求或任务创建，避免共享数据库上下文。
-        services.AddSingleton(options); services.AddSingleton<IScoreStorage, FileStorage>();
+        services.AddSingleton(options); services.AddSingleton<IScoreStorage, FileStorage>(); services.AddSingleton<IRecognitionSettingsStore, FileRecognitionSettingsStore>();
         // 连接串缺失就直接启动失败，不要等第一次请求才发现连不上数据库。
         var connection = config.GetConnectionString("recognitiondb") ?? throw new InvalidOperationException("Missing recognitiondb connection string.");
         services.AddDbContext<ScoreDb>(o => o.UseNpgsql(connection));

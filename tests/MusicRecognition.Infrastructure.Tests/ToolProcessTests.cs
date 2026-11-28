@@ -172,7 +172,7 @@ public sealed class ToolProcessTests
             };
             var files = new FileStorage(Options, NullLogger<FileStorage>.Instance);
             Job = files.JobDirectory(Id); Directory.CreateDirectory(Job);
-            Engine = new ToolEngine(Options, files, NullLogger<ToolEngine>.Instance, new DiagnosticScoreRepository());
+            Engine = new ToolEngine(Options, files, NullLogger<ToolEngine>.Instance, new DiagnosticScoreRepository(), new NullRecognitionSettingsStore());
         }
         public Task Script(string name, string content) => File.WriteAllTextAsync(Path.Combine(Root, "scripts", "runtime", name), content);
         public void Dispose() => Directory.Delete(Root, recursive: true);

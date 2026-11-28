@@ -94,12 +94,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       write: JSON.stringify,
     },
   })
-// 上传、增强扫描、识别引擎、保存等动作的开关和选项，用来禁用按钮、显示加载动画。
+// 上传、增强扫描、保存等动作的开关和选项，用来禁用按钮、显示加载动画。
   const uploading = ref(false)
 // 是否对图片扫描件做自适应增强（Adaptive）；对拍照质量差的谱子有帮助。
   const enhanceScan = ref(false)
-// 识别引擎：默认 Audiveris；homr 用于部分乐谱，识别效果不同。
-  const recognitionEngine = ref<'Audiveris' | 'Homr'>('Audiveris')
   const saving = ref(false)
 // ready 表示浏览器存储已初始化完成，避免在恢复完成前写回存储。
   const ready = ref(false)
@@ -151,6 +149,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function toggle(id: string) { select(selection.value.includes(id) ? selection.value.filter(value => value !== id) : [...selection.value, id]) }
 // 框选：additive 为真时把新选中的并进原选择，否则替换。
   function selectRegion(ids: string[], additive = false) { select(additive ? [...selection.value, ...ids] : ids) }
+// 选中某一小节某一谱表的全部音符：用于整段核对换谱号或可疑谱号的提示。
+  function selectStaffMeasure(measure: number, staffInPart: number) {
+    const ids = notes.value.filter(note => note.measure === measure && note.staffInPart === staffInPart).map(note => note.id)
+    if (ids.length) selectRegion(ids)
+    return ids.length
+  }
   function clearSelection() { select([]) }
 // 当前修订号落后于任务最新修订号，说明正在看历史版本（只读）。
   const historical = computed(() => !!revision.value && revision.value.version !== job.value?.currentRevision)
@@ -278,8 +282,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     try {
 // 身份相同说明是同一份文件的重试，可以复用上次生成的凭证。
       // Retrying the same interrupted upload reuses its capability and idempotency key.
-// 文件身份由文件名、大小、修改时间、预处理和识别引擎组成。
-      const identity = `${file.name}:${file.size}:${file.lastModified}:${preprocessing}:${recognitionEngine.value}`
+// 文件身份由文件名、大小、修改时间和预处理组成。
+      const identity = `${file.name}:${file.size}:${file.lastModified}:${preprocessing}`
       let pending = pendingUpload.value
       if (!pending || pending.identity !== identity) {
 // 生成 32 字节随机访问令牌和幂等键：令牌证明这份文件是我的，
@@ -289,7 +293,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         pendingUpload.value = pending
       }
 // 真正调用上传接口，得到任务 id 和文件名。
-      const value = await server.importMutation.mutateAsync({ file, preprocessing, engine: recognitionEngine.value, token: pending.token, key: pending.key })
+      const value = await server.importMutation.mutateAsync({ file, preprocessing, token: pending.token, key: pending.key })
       if (ticket !== epoch) return
       const item = { id: value.id, name: value.fileName, token: pending.token, date: new Date().toISOString() }
 // 把新任务插到最近列表最前面，同 id 去重，最多保留 40 条。
@@ -543,10 +547,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function dispose() { ++epoch }
   return {
 // 对组件公开的全部状态和动作；未列出的内部变量只在 store 内部使用。
-    recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, draft, canUndo, canRedo, uploading, enhanceScan, recognitionEngine, saving, error, ready,
+    recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, draft, canUndo, canRedo, uploading, enhanceScan, saving, error, ready,
     currentJobId, musicXml: server.musicXml,
     notes, selected, selectedNotes, selection, selectionRegion, historical, dirty, processing, exporting, editable, pending, hiddenCount,
-    init, open, upload, select, toggle, selectRegion, clearSelection, styleOf, styleOverridden, styleTargets, setStyle, resetStyle, example, selectPage, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, undo, redo, save, addManualNote, removeManualNote, showVersion, download, exportDocument, downloadDocument, command, rerecognizePage, rerecognizeSelection, home, forget, dispose, poll
+    init, open, upload, select, toggle, selectRegion, selectStaffMeasure, clearSelection, styleOf, styleOverridden, styleTargets, setStyle, resetStyle, example, selectPage, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, undo, redo, save, addManualNote, removeManualNote, showVersion, download, exportDocument, downloadDocument, command, rerecognizePage, rerecognizeSelection, home, forget, dispose, poll
   }
 })
 

@@ -4,10 +4,15 @@ import { zAnnotationStyle, zJobView, zPitch, zAnnotationsView, zRevisionRequest,
 import { getScore } from '../../shared/api/generated/sdk.gen'
 import { createClient } from '../../shared/api/generated/client'
 const spec = JSON.parse(await readFile(new URL('../../openapi/score-api.json', import.meta.url), 'utf8'))
-const operations = Object.values(spec.paths).flatMap((path: unknown) => Object.values(path as Record<string, { operationId: string; responses: Record<string, { headers?: Record<string, unknown> }>; parameters: { in: string; name: string }[] }>))
-assert.equal(operations.length, 14)
-assert.equal(new Set(operations.map(op => op.operationId)).size, 14)
-for (const op of operations) {
+const scoreOperations = Object.entries(spec.paths)
+  .filter(([path]) => path === '/api/scores' || path.startsWith('/api/scores/'))
+  .flatMap(([, path]) => Object.values(path as Record<string, { operationId: string; responses: Record<string, { headers?: Record<string, unknown> }>; parameters: { in: string; name: string }[] }>))
+assert.equal(scoreOperations.length, 14)
+const settingsOperations = Object.values(spec.paths['/api/settings/recognition'] as Record<string, { operationId: string; parameters?: { in: string; name: string }[] }>)
+assert.equal(settingsOperations.length, 2)
+assert.ok(settingsOperations.every(op => !op.parameters?.some(p => p.in === 'header' && p.name === 'X-Score-Token')))
+assert.equal(new Set(scoreOperations.map(op => op.operationId)).size, 14)
+for (const op of scoreOperations) {
   assert.ok(op.parameters.some(p => p.in === 'header' && p.name === 'X-Score-Token'))
   assert.ok(op.responses['400'] && op.responses['401'] && op.responses['404'] && op.responses['409'] && op.responses['500'])
   const expectedStatus = op.operationId.startsWith('Create') || op.operationId.startsWith('Import') ? '202' : '200'
@@ -31,7 +36,7 @@ assert.equal(zPitch.safeParse({ step: 'C', alter: 3, octave: 4 }).success, false
 assert.equal(zPitch.safeParse({ step: 'C', alter: 0, octave: '4' }).success, false)
 assert.equal(zJobView.safeParse({ state: 'invented' }).success, false)
 assert.equal(zRecognitionEngineKind.parse(undefined), 'Audiveris')
-assert.equal(zRecognitionEngineKind.parse('Homr'), 'Homr')
+assert.equal(zRecognitionEngineKind.parse('Audiveris'), 'Audiveris')
 assert.equal(zRecognitionEngineKind.safeParse('invented').success, false)
 assert.equal(zAnnotationsView.safeParse({ annotations: [] }).success, false)
 assert.equal(zRevisionRequest.safeParse({ expectedRevision: 0 }).success, false)

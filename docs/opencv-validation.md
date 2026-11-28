@@ -91,7 +91,7 @@ aspire describe --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.cspr
 .tools/poc-python/Scripts/python.exe tools/evaluation/validate-opencv.py --url $apiUrl
 .tools/poc-python/Scripts/python.exe tools/evaluation/analyze-opencv.py
 .tools/poc-python/Scripts/python.exe tests/e2e/check-preprocessing-api.py --url $apiUrl
-.tools/poc-python/Scripts/python.exe -m unittest discover -s tests/python -v
+.tools/poc-python/Scripts/python.exe -m pytest tests/python -v
 ```
 
 `validate-opencv.py` 会在忽略的 output 下保存任务凭据，以便断线后继续；要创建全新对照应传新的 `--output` 目录。复用任务时标记 resumedEvidence，不把立即返回的耗时当成新识别耗时。`--retry` 的检查脚本只重试 A/B 创建的失败任务，不操作用户任务。

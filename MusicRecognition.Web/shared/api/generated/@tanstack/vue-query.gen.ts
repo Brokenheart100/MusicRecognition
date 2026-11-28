@@ -3,8 +3,8 @@
 import { queryOptions, type UseMutationOptions } from '@tanstack/vue-query';
 
 import { client } from '../client.gen';
-import { createCancellation, createDocumentExport, createRetry, createRevision, getAnnotatedPdf, getDocumentExport, getRevision, getRevisionAnnotations, getRevisionLayout, getRevisionMetrics, getScore, getScoreMusicXml, getScoreSource, importScore, type Options } from '../sdk.gen';
-import type { CreateCancellationData, CreateCancellationError, CreateCancellationResponse, CreateDocumentExportData, CreateDocumentExportError, CreateDocumentExportResponse, CreateRetryData, CreateRetryError, CreateRetryResponse, CreateRevisionData, CreateRevisionError, CreateRevisionResponse, GetAnnotatedPdfData, GetAnnotatedPdfError, GetAnnotatedPdfResponse, GetDocumentExportData, GetDocumentExportError, GetDocumentExportResponse, GetRevisionAnnotationsData, GetRevisionAnnotationsError, GetRevisionAnnotationsResponse, GetRevisionData, GetRevisionError, GetRevisionLayoutData, GetRevisionLayoutError, GetRevisionLayoutResponse, GetRevisionMetricsData, GetRevisionMetricsError, GetRevisionMetricsResponse, GetRevisionResponse, GetScoreData, GetScoreError, GetScoreMusicXmlData, GetScoreMusicXmlError, GetScoreMusicXmlResponse, GetScoreResponse, GetScoreSourceData, GetScoreSourceError, GetScoreSourceResponse, ImportScoreData, ImportScoreError, ImportScoreResponse } from '../types.gen';
+import { createCancellation, createDocumentExport, createRetry, createRevision, getAnnotatedPdf, getDocumentExport, getRecognitionSettings, getRevision, getRevisionAnnotations, getRevisionLayout, getRevisionMetrics, getScore, getScoreMusicXml, getScoreSource, importScore, type Options, updateRecognitionSettings } from '../sdk.gen';
+import type { CreateCancellationData, CreateCancellationError, CreateCancellationResponse, CreateDocumentExportData, CreateDocumentExportError, CreateDocumentExportResponse, CreateRetryData, CreateRetryError, CreateRetryResponse, CreateRevisionData, CreateRevisionError, CreateRevisionResponse, GetAnnotatedPdfData, GetAnnotatedPdfError, GetAnnotatedPdfResponse, GetDocumentExportData, GetDocumentExportError, GetDocumentExportResponse, GetRecognitionSettingsData, GetRecognitionSettingsError, GetRecognitionSettingsResponse, GetRevisionAnnotationsData, GetRevisionAnnotationsError, GetRevisionAnnotationsResponse, GetRevisionData, GetRevisionError, GetRevisionLayoutData, GetRevisionLayoutError, GetRevisionLayoutResponse, GetRevisionMetricsData, GetRevisionMetricsError, GetRevisionMetricsResponse, GetRevisionResponse, GetScoreData, GetScoreError, GetScoreMusicXmlData, GetScoreMusicXmlError, GetScoreMusicXmlResponse, GetScoreResponse, GetScoreSourceData, GetScoreSourceError, GetScoreSourceResponse, ImportScoreData, ImportScoreError, ImportScoreResponse, UpdateRecognitionSettingsData, UpdateRecognitionSettingsError, UpdateRecognitionSettingsResponse } from '../types.gen';
 
 /**
  * Upload a PDF (1–30 pages) or image; enqueue recognition.
@@ -249,3 +249,32 @@ export const getScoreMusicXmlOptions = (options: Options<GetScoreMusicXmlData>) 
     },
     queryKey: getScoreMusicXmlQueryKey(options)
 });
+
+export const getRecognitionSettingsQueryKey = (options?: Options<GetRecognitionSettingsData>) => createQueryKey('getRecognitionSettings', options);
+
+export const getRecognitionSettingsOptions = (options?: Options<GetRecognitionSettingsData>) => queryOptions<GetRecognitionSettingsResponse, GetRecognitionSettingsError, GetRecognitionSettingsResponse, ReturnType<typeof getRecognitionSettingsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getRecognitionSettings({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getRecognitionSettingsQueryKey(options)
+});
+
+export const updateRecognitionSettingsMutation = (options?: Partial<Options<UpdateRecognitionSettingsData>>): UseMutationOptions<UpdateRecognitionSettingsResponse, UpdateRecognitionSettingsError, Options<UpdateRecognitionSettingsData>> => {
+    const mutationOptions: UseMutationOptions<UpdateRecognitionSettingsResponse, UpdateRecognitionSettingsError, Options<UpdateRecognitionSettingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateRecognitionSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};

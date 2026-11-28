@@ -12,9 +12,8 @@ import secrets
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 
+import httpx
 import numpy as np
 from PIL import Image
 
@@ -51,11 +50,9 @@ summary = {"date": "2026-10-22", "pipeline": "real HTTP API -> PostgreSQL -> Han
 
 # 统一发 HTTP 请求：令牌放进 X-Score-Token 请求头，并断言返回码符合预期。
 def request(method, path, token, data=None, headers=None, expected=200):
-    req = urllib.request.Request(args.url.rstrip("/") + path, data=data, method=method,
-                                 headers={"X-Score-Token": token, **(headers or {})})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as response: status, body = response.status, response.read()
-    except urllib.error.HTTPError as error: status, body = error.code, error.read()
+    response = httpx.request(method, args.url.rstrip("/") + path, content=data,
+                             headers={"X-Score-Token": token, **(headers or {})}, timeout=30, follow_redirects=True)
+    status, body = response.status_code, response.content
     assert status == expected, (method, path, status, body[:400])
     return json.loads(body) if body.startswith(b"{") else body
 

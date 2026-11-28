@@ -51,6 +51,8 @@ app.MapDefaultEndpoints();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 // 挂上 /api/scores 下的全部乐谱接口。
 app.MapScoreEndpoints();
+// 挂上本机管理设置接口；只允许回环地址访问，密钥不会回传。
+app.MapSettingsEndpoints();
 // 本地 Aspire 由 api-migrations 资源迁移；独立运行或容器部署时仍可启动时兜底。
 if (app.Configuration.GetValue("Recognition:ApplyMigrationsOnStart", true))
     await app.Services.MigrateRecognitionAsync();

@@ -19,7 +19,7 @@
 ## SDK 与工具
 
 - [global.json](../global.json) 的 `msbuild-sdks` 集中固定 Aspire.AppHost.Sdk；AppHost 的 Project Sdk 只保留名称。SDK 在项目求值早期解析，不放进 PackageVersion。
-- Aspire SDK 和 Aspire integration 包目前都为 13.6.2，升级时同时核对这两个位置。
+- Aspire SDK 和 Aspire integration 包目前都为 13.6.5，升级时同时核对这两个位置。13.6.5 修复 CVE-2026-120006（GHSA-f7vh-h5g3-7jrh）；低于该版本的 `Aspire.Hosting.AppHost` / `Aspire.Hosting` 受影响。
 - [dotnet-tools.json](../dotnet-tools.json) 是 .NET 官方本地工具清单。dotnet-ef 继续固定 10.0.13，与集中声明的 EF Core 10.0.13 一起核对，使用 `dotnet tool restore`，不另造工具版本解析机制。
 - Python / Audiveris 工具仍按 [P0 说明](../tests/acceptance/README.md) 准备；NuGet CPM 不负责其他生态的依赖。P2 的 Nuxt 依赖集中在 MusicRecognition.Web/package.json，并提交 package-lock.json；用 npm ci 还原。Python 新增 FontTools 也在既有 requirements.txt 固定版本。
 
@@ -45,8 +45,11 @@ dotnet list MusicRecognition.slnx package --vulnerable --include-transitive
 
 ## P3 前端生成与查询依赖
 
-2026-10-31：可选 homr 使用单独的 `.tools/homr/venv`，完整依赖固定在 `scripts/setup/requirements-homr.txt`，源码提交、Python / uv 和三个 ONNX 模型摘要集中在 `scripts/setup/homr.lock.json`。不合并进主识谱 Python 环境，避免 NumPy 等版本冲突；不新增 NuGet / npm 推理包。准备脚本显式恢复，任务执行期间只检查已安装模型。详见 [homr A/B 报告](homr-validation.md)。
 
 前端统一在 `MusicRecognition.Web/package.json` 固定直接依赖，`package-lock.json` 锁定完整依赖树；使用 npm ci 还原。新增 hey-api 0.99.0（开发时生成）、TanStack Vue Query 5.104.5、显式 Vue 3.5.44、tsx 4.23.15；Zod 4.6.7 和 @nuxt/eslint 1.17.0 沿用。使用官方 Fetch 客户端，不采用面向 Nuxt 3 的 beta 客户端。`overrides.js-yaml = 4.3.2` 修复生成器传递依赖审计问题，不屏蔽漏洞。剩余 11 个 high 来自现有 Nuxt 依赖链，详见 [P3 集成报告](p3-api-query.md)。
 
 后端 OpenAPI 是 API 类型来源；`api:pull` 更新快照，`api:generate` 生成 SDK / 类型 / Zod，`api:check` 检查生成漂移，`test:contract` 检查关键契约和运行时校验。生成产物应纳入版本控制，不手工修改，也不重复维护另一套 API 类型。
+
+## 测试与评估依赖
+
+2026-11-27：Python 测试运行器固定为 `pytest==9.2.0`，测试与评估脚本的 HTTP 调用从标准库 `urllib` 迁移到 `httpx==0.28.1`，两者都固定在新增加的 [requirements-test.txt](../scripts/setup/requirements-test.txt)，它引用基础清单；运行 `setup.ps1 -WithTestTools` 安装。API / Worker 运行时镜像不安装该清单。现有 `unittest.TestCase` 用例由 pytest 直接收集，不需要改写；`tests/run.ps1` 与 CI 的 Python 测试入口已切换到 `python -m pytest`。构建期 `deploy/install-toolchain.py`、容器内 `verify-p5-restore.py`、`validate-p5.py` 的非法 `Content-Length` 413 用例，以及被 `pipeline.py` 无条件 import 的可选谱号抽查 `scripts/runtime/clef_review.py` 保留标准库：前者避免安装器自举依赖或改变原始 HTTP 语义，后者避免让 Worker 必须安装 HTTP 客户端依赖。

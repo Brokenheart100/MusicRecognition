@@ -6,7 +6,9 @@
 pwsh -File tests/run.ps1
 ```
 
-默认运行 Python 测试、.NET 领域 / 基础设施非集成测试、前端契约与布局规则、SDK 可复现检查、类型检查和 ESLint；不启动服务或修改真实任务。
+需要运行 Python 测试、`tests/e2e` 或 `tools/evaluation` 的 HTTP 验收脚本时，先执行 `pwsh -File scripts/setup/setup.ps1 -WithTestTools`，安装固定版本的 `pytest` 和 `httpx`；该清单不进入运行时镜像。
+
+默认运行 Python 测试（pytest 收集现有 unittest 用例）、.NET 领域 / 基础设施非集成测试、前端契约与布局规则、SDK 可复现检查、类型检查和 ESLint；不启动服务或修改真实任务。
 
 `-Integration` 另外运行真实 Python 失败诊断、缺失依赖和超时终止测试，需要完整识谱依赖，以及 `output/poc-pdf/input/Minuet-xpose-a4.pdf` 样本。测试只操作专用目录，不替代真实业务验收。
 
@@ -16,7 +18,7 @@ pwsh -File tests/run.ps1
 | --- | --- |
 | `MusicRecognition.Domain.Tests/` | .NET 领域测试，`dotnet test` |
 | `MusicRecognition.Infrastructure.Tests/` | 诊断、依赖和工具进程测试，`dotnet test` |
-| `python/` | `python -m unittest discover -s tests/python` |
+| `python/` | `python -m pytest tests/python` |
 | `e2e/*.py` | HTTP 上传、识谱、逐页校对及导出流程，先 `aspire wait api` 和 `aspire wait worker`，各脚本支持 `--help` |
 | `e2e/*.js` | 现有 Playwright CLI 回归片段，在指定会话 / 起始修订运行，`playwright-cli run-code --filename tests/e2e/文件名.js` |
 | `acceptance/` | 真实 PDF 栅格、几何、音高适配器和导出验收，见 [运行说明](acceptance/README.md) |
@@ -27,7 +29,6 @@ pwsh -File tests/run.ps1
 
 常用示例：
 
-homr 适配器的无模型测试包含在默认 Python 套件中。真实 A/B 使用 `e2e/validate-homr-ab.py --url <API> --samples <JSON清单> --output output/homr-ab/live`，清单格式为 `[{"name":"样本标识","path":"原文件路径"}]`，分别创建 Audiveris / Homr 专用任务，等待逐页导出及整份 PDF 合并；凭据和结果只写入忽略的输出目录。同目录再次执行可恢复等待，不能修改源样本。真实结果见 [专项报告](../docs/homr-validation.md)。
 
 ```powershell
 .tools/poc-python/Scripts/python.exe tests/acceptance/verify-p3-export.py --source <原PDF> --pdf <整份标注PDF> --evidence <验收输出目录>

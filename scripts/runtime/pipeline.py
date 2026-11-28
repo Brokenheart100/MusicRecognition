@@ -6,7 +6,6 @@ Each attempt uses a fresh directory. Only validated output is atomically publish
 import argparse
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import shutil
@@ -14,7 +13,6 @@ import subprocess
 import sys
 import time
 import uuid
-import zipfile
 
 parser = argparse.ArgumentParser()
 parser.add_argument("operation", choices=["recognize", "render"])
@@ -26,7 +24,7 @@ parser.add_argument("--labels", type=Path)
 parser.add_argument("--style", type=Path)
 parser.add_argument("--font", type=Path)
 parser.add_argument("--preprocess", choices=["none", "adaptive"], default="none")
-parser.add_argument("--engine", choices=["audiveris", "homr"], default="audiveris")
+parser.add_argument("--engine", choices=["audiveris"], default="audiveris")
 # 区域重识别把整页 OCR 强制跑到临时 raw，避免覆盖 canonical raw；普通识别不传。
 parser.add_argument("--raw", type=Path)
 # 区域重识别替换掉的旧 raw 符头编号，渲染时跳过它们。
@@ -38,6 +36,8 @@ from pdf_geometry import prepare_pdf, read_page, PdfInputError
 from pitch_validation import validate_pitches
 from preprocess import prepare as preprocess, PreprocessingUnavailable, IDENTITY
 from octaves import recover as recover_octaves, apply_to_notes, OctaveRecoveryUnavailable, OctaveEvidenceError
+from clef_review import review_file as review_clefs
+from clef_scan import scan_file as scan_clefs, should_fail as clefs_should_fail, uncorrectable as uncorrectable_clefs, should_correct as clefs_should_correct, override_spec as clef_override_spec, warnings as clef_warnings, describe as describe_clefs
 # 这个文件是 Worker 调用的流水线（pipeline）入口：一次任务要么识谱，要么按修订渲染标注。
 # 它只负责跑外部工具、搬运和校验文件；音高、简谱等乐理判断全在 C# 领域层。
 # 生活类比：后厨传菜窗口——按单取菜、装盘、验菜，自己不发明菜谱。
@@ -134,33 +134,7 @@ try:
                     image.convert("RGB").save(attempt / "recognition.png")
             # 可选预处理只改颜色（如去底色），不改几何；none 表示原样输入。
             preprocess(attempt / "recognition.png", attempt / "engine-input.png", args.preprocess)
-            # 引擎二选一：homr 走独立环境，Audiveris 走项目自带的 .tools。
-            if args.engine == 'homr':
-                # homr 有自己的 Python 解释器（或环境变量指定），缺失就直接报错。
-                python = Path(os.environ.get('MUSICRECOGNITION_HOMR_PYTHON', str(args.root / '.tools/homr/venv' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python'))))
-                # 解释器旁边的 runtime.json 是安装清单；两者都在才算装好。
-                if not python.is_file() or not (python.parent.parent.parent / 'runtime.json').is_file():
-                    raise PipelineError('homr-not-provisioned', 'homr independent Python/manifest is missing')
-                # 调 homr 独立进程识别，产物写进同一个 attempt 目录。
-                run([python, args.root / 'scripts/runtime/homr_runner.py', '--image', attempt / 'engine-input.png', '--output', attempt])
-                from homr_adapter import adapt
-                try:
-                    # 把 homr 的坐标和音符结构适配成与 Audiveris 相同的格式。
-                    adapt(attempt)
-                except ValueError as error:
-                    raise PipelineError('homr-coordinate-unavailable', str(error)) from error
-                # 适配完再走同一套校验，不因为换了引擎就放松标准。
-                validate(attempt)
-                # manifest 记下源哈希、引擎种类和预处理方式，供下次判断能否复用。
-                (attempt / 'manifest.json').write_text(json.dumps({'sourceSha256':hashlib.sha256(source.read_bytes()).hexdigest(),
-                    'engineKind':'homr', 'engine':'homr', 'preprocessing':args.preprocess, 'adapterRevision':2,
-                    'elapsedSeconds':time.monotonic()-started}), encoding='utf-8')
-                # 全部成功才把临时目录改名 raw，正式发布。
-                attempt.rename(raw)
-                print('homr recognition and coordinate adaptation completed', flush=True)
-                # homr 分支到此结束，不再执行下面的 Audiveris 流程。
-                sys.exit(0)
-            # Audiveris 是默认引擎，程序和运行库都随项目放在 .tools 下。
+            # Audiveris 是当前唯一引擎，程序和运行库都随项目放在 .tools 下。
             app = args.root / ".tools" / "audiveris" / "Audiveris"
             classes = args.root / ".tools" / "poc-classes"
             compiled = classes / "musicrecognition" / "poc" / "ExportNotes.class"
@@ -186,15 +160,30 @@ try:
             # 保留一份引擎原始音符 JSON，后面恢复八度时对照用。
             notes_path = attempt / "notes-1.json"
             shutil.copyfile(notes_path, attempt / "engine-notes-1.json")
+            # 视觉补检：Audiveris 会漏掉行中间的小号换谱号，漏掉后整段音高都会错。
+            # 先找候选；证据不足的候选直接拦下，绝不让错音高流到简谱里。
+            clef_candidates = scan_clefs(json.loads(notes_path.read_text(encoding="utf-8")), attempt / "recognition.png")
+            if clefs_should_fail(clef_candidates):
+                raise PipelineError("clef-missing", describe_clefs(uncorrectable_clefs(clef_candidates)))
+            # 证据够的候选交给 Java 适配器，用谱号覆盖表按同一套音高规则重算，而不是事后 ±12 移调。
+            clef_notices = []
+            if clefs_should_correct(clef_candidates):
+                spec = clef_override_spec(clef_candidates)
+                print(f"clef override: {spec}", flush=True)
+                # JVM 的 -D 参数必须放在主类 Audiveris 之前，否则会被当成 CLI 选项。
+                run(common[:-2] + [f"-Dmusicrecognition.clefOverrides={spec}"] + common[-2:] + ["-run", "musicrecognition.poc.ExportNotes", "--", attempt / "export-work.omr"])
+                clef_notices = clef_warnings(clef_candidates)
             # 从图像里找八度虚线证据，恢复 Audiveris 漏掉的高低八度。
             evidence = recover_octaves(notes_path, attempt / "recognition.png", attempt / "octave-repairs.json")
             # 把有证据的八度修复写回音符；没证据的音保持不变。
             notes = apply_to_notes(json.loads(notes_path.read_text(encoding="utf-8")), evidence)
+            # 可选的大模型谱号抽查：只往 warnings 里加提示，不改音高；默认关闭。
+            notes["warnings"] = list(notes.get("warnings", [])) + clef_notices + review_clefs(notes, attempt / "recognition.png")
             notes_path.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
             # 修复后再整体校验一次，确认数据仍然自洽。
             validate(attempt)
             # 记录 Audiveris 版本、预处理方式和耗时，写进 manifest。
-            (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"adapterRevision":4,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
+            (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"adapterRevision":6,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
             attempt.rename(raw)
     else:
         # 渲染模式：必须有修订号（version）、C# 算好的简谱标注（label）和字体。

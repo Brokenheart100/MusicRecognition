@@ -1,16 +1,19 @@
 package musicrecognition.poc;
 
 import java.awt.Rectangle;
+import java.awt.geom.Point2D;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.SortedSet;
 import java.util.IdentityHashMap;
 import java.util.HashMap;
 import java.util.Map;
+import org.audiveris.omr.glyph.Shape;
 import org.audiveris.omr.score.Score;
 import org.audiveris.omr.score.ScoreExporter;
 import org.audiveris.omr.sheet.rhythm.MeasureStack;
@@ -21,6 +24,8 @@ import org.audiveris.omr.sheet.Staff;
 import org.audiveris.omr.sheet.SystemInfo;
 import org.audiveris.omr.sheet.rhythm.Measure;
 import org.audiveris.omr.sheet.rhythm.SlotVoice;
+import org.audiveris.omr.sig.inter.AlterInter;
+import org.audiveris.omr.sig.inter.ClefInter;
 import org.audiveris.omr.sig.inter.HeadInter;
 import org.audiveris.omr.sig.inter.Inter;
 import org.audiveris.omr.sig.inter.KeyInter;
@@ -141,14 +146,156 @@ public final class ExportNotes extends RunClass {
             }
         }
         // 如果官方导出已经生成过 score.mxl，先复制一份留底，方便对比。
+        // 带谱号覆盖的第二次导出会再次走进这里，而首次可能已经留过原版；
+        // 此时不能再用已经修复过的 score.mxl 覆盖原版备份，也不能重复复制。
         Path target = output.resolve("score.mxl");
-        if (Files.exists(target)) Files.copy(target, output.resolve("engine-original-score.mxl"));
+        Path original = output.resolve("engine-original-score.mxl");
+        if (Files.exists(target) && !Files.exists(original)) Files.copy(target, original);
         // 用官方导出器重新导出；坏记号已摘除，这次不会再触发异常。
         try { new ScoreExporter(scores.get(0)).export(target, "score", false, true); }
         catch (Exception e) { throw new IOException("MusicXML compatibility export failed", e); }
         // 用固定前缀把修补清单打到标准输出，供 Worker 解析。
         System.out.println("MUSICRECOGNITION_EXPORT_COMPATIBILITY=" + String.join(",", repairs));
         return repairs;
+    }
+
+
+    // 谱号覆盖表由 Python 扫描器生成，格式 "staff:x:kind;..."，kind 为 treble/bass。
+    // 只传本页候选；没有这个属性时整段逻辑完全不启用，保持原有输出。
+    private static final class ClefOverride {
+        final int staff;
+        final double x;
+        final String kind;
+        ClefOverride(int staff, double x, String kind) {
+            this.staff = staff;
+            this.x = x;
+            this.kind = kind;
+        }
+    }
+
+    // 谱号事件：已知谱号（kind 为 null，表示回到引擎自己的谱号）或视觉补检候选。
+    private static final class ClefEvent {
+        final double x;
+        final String kind;
+        ClefEvent(double x, String kind) {
+            this.x = x;
+            this.kind = kind;
+        }
+    }
+
+    private static List<ClefOverride> readClefOverrides() {
+        String raw = System.getProperty("musicrecognition.clefOverrides", "").trim();
+        var result = new ArrayList<ClefOverride>();
+        if (raw.isEmpty()) return result;
+        for (String token : raw.split(";")) {
+            String[] parts = token.trim().split(":");
+            if (parts.length != 3) {
+                System.err.println("clef-override ignored (expected staff:x:kind): " + token);
+                continue;
+            }
+            try {
+                int staff = Integer.parseInt(parts[0].trim());
+                double x = Double.parseDouble(parts[1].trim());
+                String kind = parts[2].trim().toLowerCase(Locale.ROOT);
+                if (!kind.equals("treble") && !kind.equals("bass")) {
+                    System.err.println("clef-override ignored (unknown kind): " + token);
+                    continue;
+                }
+                result.add(new ClefOverride(staff, x, kind));
+            } catch (NumberFormatException error) {
+                System.err.println("clef-override ignored (bad number): " + token);
+            }
+        }
+        result.sort(Comparator.comparingDouble(item -> item.x));
+        return result;
+    }
+
+    // 把引擎已认出的谱号和视觉候选放在同一条时间线上；候选只覆盖到下一个已知谱号为止。
+    private static Map<Integer, List<ClefEvent>> clefEvents(Sheet sheet, List<ClefOverride> overrides) {
+        var result = new HashMap<Integer, List<ClefEvent>>();
+        for (SystemInfo system : sheet.getSystems()) {
+            for (Inter inter : system.getSig().inters(ClefInter.class)) {
+                if (inter.isRemoved()) continue;
+                ClefInter clef = (ClefInter) inter;
+                if (clef.getStaff() == null || clef.getBounds() == null) continue;
+                result.computeIfAbsent(clef.getStaff().getId(), ignored -> new ArrayList<>())
+                    .add(new ClefEvent(clef.getBounds().getCenterX(), null));
+            }
+        }
+        for (ClefOverride override : overrides) {
+            result.computeIfAbsent(override.staff, ignored -> new ArrayList<>())
+                .add(new ClefEvent(override.x, override.kind));
+        }
+        for (List<ClefEvent> events : result.values()) {
+            events.sort(Comparator.comparingDouble((ClefEvent item) -> item.x)
+                .thenComparing(item -> item.kind == null ? 0 : 1));
+        }
+        return result;
+    }
+
+    // 取本页同形状的任意一个谱号当“音高尺子”；absolutePitchOf 只依赖谱号种类。
+    private static Map<String, ClefInter> clefTemplates(Sheet sheet) {
+        var result = new HashMap<String, ClefInter>();
+        for (SystemInfo system : sheet.getSystems()) {
+            for (Inter inter : system.getSig().inters(ClefInter.class)) {
+                if (inter.isRemoved()) continue;
+                ClefInter clef = (ClefInter) inter;
+                String shape = clef.getShapeString();
+                if (shape == null) continue;
+                // 谱号形状串可能是 "G_CLEF"，也可能是 "TREBLE G_CLEF" 或 "BASS F_CLEF"。
+                if (shape.contains("G_CLEF")) result.putIfAbsent("treble", clef);
+                if (shape.contains("F_CLEF")) result.putIfAbsent("bass", clef);
+            }
+        }
+        return result;
+    }
+
+    private static ClefInter fallbackClef(String kind) {
+        try {
+            // 直接 new 出来的 ClefInter 没有 pitch，absolutePitchOf 会拆箱 NPE。
+            // 用 ClefKind 自带的 shape/pitch 初始化，保证即使本页缺少另一种谱号也能算音高。
+            ClefInter.ClefKind clefKind = kind.equals("treble")
+                ? ClefInter.ClefKind.TREBLE : ClefInter.ClefKind.BASS;
+            ClefInter clef = new ClefInter(clefKind.shape, 1.0);
+            clef.setPitch((double) clefKind.pitch);
+            return clef;
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    // 返回当前横坐标真正生效的覆盖谱号；遇到后面的已知谱号就恢复为 null。
+    private static String activeOverride(List<ClefEvent> events, double x) {
+        String active = null;
+        for (ClefEvent event : events) {
+            if (event.x > x + 0.5) break;
+            active = event.kind;
+        }
+        return active;
+    }
+
+    // 调号里某个音名该升/降多少：升号顺序 F C G D A E B，降号顺序反过来。
+    private static int keyAlteration(Integer fifths, String step) {
+        if (fifths == null || fifths == 0) return 0;
+        String[] sharps = {"F", "C", "G", "D", "A", "E", "B"};
+        String[] flats = {"B", "E", "A", "D", "G", "C", "F"};
+        if (fifths > 0) {
+            for (int index = 0; index < Math.min(fifths, 7); index++)
+                if (sharps[index].equals(step)) return 1;
+        } else {
+            for (int index = 0; index < Math.min(-fifths, 7); index++)
+                if (flats[index].equals(step)) return -1;
+        }
+        return 0;
+    }
+
+    // 换谱号后音名会变，必须按新音名重新套调号和临时升降号。
+    private static int alterationFor(HeadInter head, Integer fifths, String step) {
+        int alter = keyAlteration(fifths, step);
+        AlterInter accidental = head.getAccidental();
+        if (accidental == null) accidental = head.getMeasureAccidental();
+        if (accidental != null) alter += AlterInter.alterationOf(accidental);
+        return alter;
     }
 
     // Audiveris 在整本书识别完成后会调用这里。
@@ -170,6 +317,7 @@ public final class ExportNotes extends RunClass {
                 warnings.addAll(exportRepairs);
                 List<String> shifts = new ArrayList<>();
                 List<String> staves = new ArrayList<>();
+                List<String> clefs = new ArrayList<>();
                 // headCount 记录这页一共遇到多少符头，包括后面算作不支持的那些。
                 int headCount = 0;
                 // 给本页每个谱行编一个从 1 开始的显示小节号：从上到下、从左到右。
@@ -180,7 +328,40 @@ public final class ExportNotes extends RunClass {
                     // 先给本页所有谱行编号，后面取号就不用再算。
                     for (MeasureStack stack : system.getStacks()) measureNumbers.put(stack, nextMeasure++);
                 }
-                // ③ 导出五线谱位置和音符。
+                // 视觉补检的候选只覆盖本页；没有候选时这些表都是空的，行为与旧版完全一致。
+                List<ClefOverride> clefOverrides = readClefOverrides();
+                Map<Integer, List<ClefEvent>> clefEventMap = clefEvents(sheet, clefOverrides);
+                Map<String, ClefInter> clefTemplates = clefTemplates(sheet);
+                // ③ 导出谱号的位置和引擎把握度；大模型抽查只读这些坐标，这里不改任何音高。
+                for (SystemInfo system : sheet.getSystems()) {
+                    for (Inter inter : system.getSig().inters(ClefInter.class)) {
+                        if (inter.isRemoved()) continue;
+                        ClefInter clef = (ClefInter) inter;
+                        Staff staff = clef.getStaff();
+                        Double grade = clef.getGrade();
+                        if (staff == null || clef.getBounds() == null || grade == null) continue;
+                        Rectangle b = clef.getBounds();
+                        double x = b.getCenterX(), y = b.getCenterY();
+                        // 在同一个声部组里找消极谱号中心最近的小节：换行处谱号可能压在小节线上。
+                        Measure measure = null;
+                        double distance = Double.MAX_VALUE;
+                        for (var systemPart : system.getParts()) {
+                            for (Measure candidate : systemPart.getMeasures()) {
+                                if (candidate.getPart() != staff.getPart()) continue;
+                                int left = candidate.getAbscissa(HorizontalSide.LEFT, staff);
+                                int right = candidate.getAbscissa(HorizontalSide.RIGHT, staff);
+                                double xDistance = x < left ? left - x : x > right ? x - right : 0;
+                                if (xDistance < distance) { distance = xDistance; measure = candidate; }
+                            }
+                        }
+                        Integer number = measure == null ? null : measureNumbers.get(measure.getStack());
+                        if (number == null) continue;
+                        clefs.add(String.format(Locale.ROOT,
+                            "{\"measure\":%d,\"part\":%d,\"staffInPart\":%d,\"shape\":\"%s\",\"grade\":%.6f,\"x\":%.1f,\"y\":%.1f,\"w\":%d,\"h\":%d}",
+                            number, staff.getPart().getId(), staff.getIndexInPart(), clef.getShapeString(), grade, x, y, b.width, b.height));
+                    }
+                }
+                // ④ 导出五线谱位置和音符。
                 for (SystemInfo system : sheet.getSystems()) {
                     // 每条五线谱记左右两端的横坐标，以及上下两条谱线在这两端的纵坐标，
                     // 这样倾斜的谱面也能画准。
@@ -247,6 +428,29 @@ public final class ExportNotes extends RunClass {
                                 octaveShift = os.getShift();
                             }
                         }
+                        // 先保存引擎原本的音高，作为和 MusicXML 对账的证据；没有覆盖时两者相同。
+                        String step = head.getStep().name();
+                        int alter = head.getAlteration(fifths);
+                        int writtenOctave = head.getOctave();
+                        int clefOverride = 0;
+                        String sourceStep = step;
+                        int sourceOctave = writtenOctave;
+                        int engineAlter = alter;
+                        // 如果视觉扫描确认这里漏了一个谱号，就用谱表位置 + 正确的谱号重算音高。
+                        // 换谱号只改变音名和八度，不改符头位置；调号/临时升降号按新音名重新套。
+                        String overrideKind = activeOverride(clefEventMap.getOrDefault(staff.getId(), List.of()), head.getChord().getCenter().x);
+                        if (overrideKind != null) {
+                            ClefInter overrideClef = clefTemplates.get(overrideKind);
+                            if (overrideClef == null) overrideClef = fallbackClef(overrideKind);
+                            if (overrideClef != null) {
+                                int position = (int) Math.rint(staff.pitchPositionOf(head.getCenter()));
+                                int absolute = ClefInter.absolutePitchOf(overrideClef, position);
+                                step = ClefInter.noteStepOf(overrideClef, position).name();
+                                writtenOctave = Math.floorDiv(absolute, 7);
+                                alter = alterationFor(head, fifths, step);
+                                clefOverride = 1;
+                            }
+                        }
                         // 音符没解析出节奏声部，说明这小节的节奏识别不完整，记警告。
                         if (head.getChord().getVoice() == null) warnings.add("\"unresolved-rhythm:" + head.getId() + "\"");
                         // 统计这个和弦在 MusicXML 里会被写出几次：引擎可能把同一和弦塞进多个声部。
@@ -274,26 +478,28 @@ public final class ExportNotes extends RunClass {
                         notes.add(String.format(Locale.ROOT,
                             "{\"interId\":%d,\"system\":%d,\"staff\":%d,\"staffInPart\":%d,"
                             + "\"measure\":%d,\"part\":%d,\"voice\":%d,\"chordId\":%d,\"step\":\"%s\",\"alter\":%d,\"octave\":%d,"
-                            + "\"writtenOctave\":%d,\"octaveShift\":%d,\"chordX\":%d,\"xmlMeasure\":\"%s\",\"xmlX\":%d,\"xmlExportOccurrences\":%d,\"fifths\":%s,\"sourceFifths\":%s,\"sourceAlter\":%d,\"grade\":%.6f,\"bounds\":[%d,%d,%d,%d]}",
+                            + "\"writtenOctave\":%d,\"octaveShift\":%d,\"chordX\":%d,\"xmlMeasure\":\"%s\",\"xmlX\":%d,\"xmlExportOccurrences\":%d,\"fifths\":%s,\"sourceFifths\":%s,\"sourceAlter\":%d,"
+                            + "\"clefOverride\":%d,\"sourceStep\":\"%s\",\"sourceOctave\":%d,\"engineAlter\":%d,\"grade\":%.6f,\"bounds\":[%d,%d,%d,%d]}",
                             head.getId(), system.getId(), staff.getId(), staff.getIndexInPart(),
                             measureNumbers.get(measure.getStack()), measure.getPart().getId(),
                             head.getChord().getVoice() == null ? 0 : head.getChord().getVoice().getId(),
                             // getAlteration(fifths) 按调号算出这个音实际该升还是降。
-                            head.getChord().getId(), head.getStep().name(), head.getAlteration(fifths),
-                            head.getOctave() + octaveShift, head.getOctave(), octaveShift, head.getChord().getCenter().x, measure.getStack().getScoreId(0),
+                            head.getChord().getId(), step, alter,
+                            writtenOctave + octaveShift, writtenOctave, octaveShift, head.getChord().getCenter().x, measure.getStack().getScoreId(0),
                             // xmlX 以「十分之一行距」为单位：用整数传输，前端再换算成像素。
                             (int) Math.rint((10f * (head.getCenterLeft().x - measure.getAbscissa(HorizontalSide.LEFT, staff))) / sheet.getInterline()), xmlOccurrences, fifths == null ? "null" : fifths.toString(),
                             sourceFifths == null ? "null" : sourceFifths.toString(), head.getAlteration(sourceFifths),
+                            clefOverride, sourceStep, sourceOctave, engineAlter,
                             head.getGrade(), b.x, b.y, b.width, b.height));
                     }
                 }
-                // ④ 把这一页的符头、警告、五线谱、八度记号汇总成一个 JSON。
+                // ⑤ 把这一页的符头、警告、五线谱、八度记号和谱号汇总成一个 JSON。
                 String json = String.format(Locale.ROOT,
                     // 字符串模板里字段顺序固定，前端可以直接解析。
                     "{\"engine\":\"Audiveris 5.11.0\",\"sheet\":%d,\"width\":%d,\"height\":%d,"
-                    + "\"interline\":%d,\"headCount\":%d,\"unsupported\":[%s],\"warnings\":[%s],\"octaveShifts\":[%s],\"staves\":[%s],\"notes\":[%s]}%n",
+                    + "\"interline\":%d,\"headCount\":%d,\"unsupported\":[%s],\"warnings\":[%s],\"octaveShifts\":[%s],\"clefs\":[%s],\"staves\":[%s],\"notes\":[%s]}%n",
                     stub.getNumber(), sheet.getWidth(), sheet.getHeight(), sheet.getInterline(),
-                    headCount, String.join(",", unsupported), String.join(",", warnings), String.join(",", shifts), String.join(",", staves), String.join(",\n", notes));
+                    headCount, String.join(",", unsupported), String.join(",", warnings), String.join(",", shifts), String.join(",", clefs), String.join(",", staves), String.join(",\n", notes));
                 // 文件名按页号：notes-1.json、notes-2.json……下游按页读取。
                 Path target = output.resolve("notes-" + stub.getNumber() + ".json");
                 Files.writeString(target, json);

@@ -4,7 +4,7 @@ using MusicRecognition.Domain.ValueObjects;
 
 namespace MusicRecognition.Application.Interfaces;
 
-// 识别引擎的接口（port）：应用层只认识这组能力，具体用 Audiveris 还是 Homr 由基础设施层决定。
+// 识别引擎的接口（port）：应用层只认识这组能力，具体用哪种引擎由基础设施层决定。
 // 所有方法都是异步的：背后要启动外部进程读谱或排版，耗时从几秒到几分钟。
 // 产物都写在任务自己的目录里，应用层拿到的只是谱面快照、页数这类小结果。
 public interface IRecognitionEngine

@@ -1,0 +1,4 @@
+# Test runner and validation/evaluation HTTP client; not installed in runtime images.
+-r requirements.txt
+httpx==0.28.1
+pytest==9.2.0

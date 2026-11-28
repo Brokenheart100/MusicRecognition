@@ -2,7 +2,7 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled>
-    <AspireIntegrationVersion>13.6.2</AspireIntegrationVersion>
+    <AspireIntegrationVersion>13.6.5</AspireIntegrationVersion>
     <EntityFrameworkCoreVersion>10.0.13</EntityFrameworkCoreVersion>
     <OpenTelemetryVersion>1.20.1</OpenTelemetryVersion>
   </PropertyGroup>
@@ -11,8 +11,8 @@
     <PackageVersion Include="Aspire.Hosting.Docker" Version="$(AspireIntegrationVersion)" />
     <PackageVersion Include="Aspire.Hosting.JavaScript" Version="$(AspireIntegrationVersion)" />
     <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="$(AspireIntegrationVersion)" />
-    <!-- AddEFMigrations is currently shipped as a preview package aligned with Aspire 13.6.2. -->
-    <PackageVersion Include="Aspire.Hosting.EntityFrameworkCore" Version="13.6.2-preview.1.26519.11" />
+    <!-- AddEFMigrations is currently shipped as a preview package aligned with Aspire 13.6.5. -->
+    <PackageVersion Include="Aspire.Hosting.EntityFrameworkCore" Version="13.6.5-preview.1.26559.7" />
   </ItemGroup>
   <ItemGroup Label="API and persistence">
     <PackageVersion Include="CliWrap" Version="3.10.5" />

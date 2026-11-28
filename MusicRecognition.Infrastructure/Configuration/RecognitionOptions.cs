@@ -10,12 +10,6 @@ public sealed class RecognitionOptions
     // 上传原谱、拆出的页面图片和导出结果的存放根目录，运行时必须可写。
     public string DataRoot { get; set; } = "";
     public string Python { get; set; } = "python";
-    // homr 需要独立的 Python 环境；留空就从仓库的 .tools/homr/venv 取默认解释器。
-    public string HomrPython { get; set; } = "";
-    // 上面留空时按操作系统拼解释器路径：Windows 在 Scripts 下，其它系统在 bin 下。
-    public string HomrPythonPath => string.IsNullOrWhiteSpace(HomrPython)
-        ? Path.Combine(RepositoryRoot, ".tools", "homr", "venv", OperatingSystem.IsWindows() ? "Scripts/python.exe" : "bin/python")
-        : Path.GetFullPath(HomrPython, RepositoryRoot);
     // PDF 转图片工具；留空就用仓库 .tools/poppler 目录里自带的那一份。
     public string Pdftoppm { get; set; } = "";
     // 上面留空时同理，按操作系统拼出可执行文件的位置。

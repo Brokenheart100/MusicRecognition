@@ -29,8 +29,10 @@ const sidebar = ref(false)
 const collapsed = ref(false)
 const inspector = ref(true)
 const help = ref(false)
+const settings = ref(false)
 // Keep the guide eager-free: load once on first open, then retain it for close transitions.
 const guideMounted = ref(false)
+const settingsMounted = ref(false)
 const toast = useToast()
 // 记住哪些页已经弹过节奏未解决提醒，避免每次刷新都重复打扰。
 const promptedPages = new Set<string>()
@@ -69,7 +71,7 @@ function keyboard(event: KeyboardEvent) {
     event.preventDefault(); if (!event.repeat) help.value = !help.value; return
   }
 // 有弹窗或下拉菜单打开时，键盘交给它们自己处理，页面不再抢。
-  if (help.value || activeElement.value?.closest('[role="dialog"],[role="listbox"],[role="menu"]')) return
+  if (help.value || settings.value || activeElement.value?.closest('[role="dialog"],[role="listbox"],[role="menu"]')) return
 // Ctrl/⌘+S 保存；输入框里也允许，方便随时保存。
   if (mod && !event.altKey && !event.shiftKey && key === 's') { event.preventDefault(); if (!event.repeat) void store.save(); return }
 // 光标在输入控件里或按着 Alt 时不处理单键，避免和输入法、浏览器冲突。
@@ -147,6 +149,8 @@ onBeforeUnmount(() => { store.dispose() })
 watch(() => store.selectedId, value => { if (value) inspector.value = true })
 // 帮助面板第一次打开才挂载，之后保留，关闭动画才完整。
 watch(help, value => { if (value) guideMounted.value = true })
+// 设置弹窗同理：第一次打开才加载组件，避免首页多下载一份表单代码。
+watch(settings, value => { if (value) settingsMounted.value = true })
 // Prompt once per recognized page; refetches and draft saves must not repeat it.
 // 每页识别完成后，若存在节奏无法确定的警告，只提醒一次，
 // 并在提示条上提供跳转检查器的按钮，避免反复打扰。
@@ -188,7 +192,7 @@ watch(
     <div class="main-shell">
 <!-- 顶栏：折叠或打开侧栏、打开帮助 -->
       <WorkspaceTopbar @toggle-collapse="collapsed = !collapsed" @open-sidebar="sidebar = true"
-        @open-help="help = true" />
+        @open-help="help = true" @open-settings="settings = true" />
 
 <!-- 全局错误条：显示上传、保存、连接错误，重试连接会重新轮询服务器 -->
       <UAlert v-if="store.error" class="error-banner" color="error" variant="soft" icon="i-lucide-circle-alert"
@@ -205,5 +209,7 @@ watch(
 
 <!-- 快捷键帮助面板：按需加载，第一次打开后保留 -->
     <LazyKeyboardGuide v-if="guideMounted" v-model="help" />
+<!-- 谱号模型设置：同样按需加载，频繁校对的人不会为它付首屏成本。 -->
+    <LazyAppSettings v-if="settingsMounted" v-model="settings" />
   </div>
 </template>

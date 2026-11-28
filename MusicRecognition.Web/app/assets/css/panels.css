@@ -169,6 +169,51 @@
     margin: 11px 0;
 }
 
+/* AI 谱号抽查：折叠列表，每条提示旁有“选中这段”。 */
+.review-summary>.clef-review {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line-soft);
+}
+
+.review-summary>.clef-review summary {
+    cursor: pointer;
+    color: var(--ink-soft);
+    font-size: var(--fs-sm);
+}
+
+.review-summary>.clef-review .clef-review-hint {
+    margin: 8px 0;
+    font-size: var(--fs-sm);
+}
+
+.review-summary>.clef-review ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.review-summary>.clef-review li {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    justify-content: space-between;
+    color: var(--ink-soft);
+    font-size: var(--fs-sm);
+    line-height: 1.6;
+}
+
+.review-summary>.clef-review li span {
+    flex: 1;
+}
+
+.review-summary>.clef-review li button {
+    flex: none;
+}
+
 /* 调号修改区：标题下方一行三个按钮。 */
 .key-change {
     padding: 12px 0;
@@ -289,6 +334,69 @@
 .guide-modal {
     border-radius: 24px;
     background: #fafbfe;
+}
+
+/* 谱号模型设置弹窗：与指南弹窗同一套圆角和底色。 */
+.settings-modal {
+    border-radius: 24px;
+    background: #fafbfe;
+}
+
+/* 表单纵向排列，字段之间留 18px；弹窗内容不贴边。 */
+.settings-form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 2px 1px;
+}
+
+/* 总开关一行：左边说明文字，右边开关。 */
+.settings-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+}
+
+/* 字段标题和总开关标题用近灰蓝色，比输入框内容更醒目。 */
+.settings-label,
+.settings-field > span {
+    color: #687691;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+/* 字段说明用更浅的小字，避免和输入框里的值抢注意力。 */
+.settings-hint,
+.settings-field small,
+.settings-local {
+    color: #9aa3b8;
+    font-size: 11px;
+    line-height: 1.7;
+}
+
+.settings-hint {
+    margin-top: 4px;
+}
+
+/* 每个输入框由“标题、输入框、说明”三行组成。 */
+.settings-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* 已保存密钥的提示用稍深的蓝灰，和普通说明区分。 */
+.settings-key-state {
+    color: #7d8aaa;
+}
+
+/* 底部按钮靠右排列。 */
+.settings-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 2px;
 }
 
 /* 说明正文：16px 近灰文字、1.9 倍行高。 */

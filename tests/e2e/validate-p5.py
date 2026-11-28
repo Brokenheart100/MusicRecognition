@@ -8,10 +8,10 @@ from pathlib import Path
 import statistics
 import subprocess
 import time
-import urllib.error
-import urllib.request
 from urllib.parse import urlsplit
 import uuid
+
+import httpx
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--url',required=True);p.add_argument('--source',type=Path,required=True)
@@ -24,10 +24,8 @@ token=uuid.uuid4().hex+uuid.uuid4().hex;key=uuid.uuid4().hex
 
 def request(path,method='GET',data=None,headers=None,access=token):
     h={'X-Score-Token':access,**(headers or {})}
-    r=urllib.request.Request(a.url.rstrip('/')+path,data=data,headers=h,method=method)
-    try:
-        with urllib.request.urlopen(r,timeout=60) as response: return response.status,response.read(),dict(response.headers)
-    except urllib.error.HTTPError as e: return e.code,e.read(),dict(e.headers)
+    response=httpx.request(method,a.url.rstrip('/')+path,content=data,headers=h,timeout=60,follow_redirects=True)
+    return response.status_code,response.content,dict(response.headers)
 
 def get(path):
     status,body,_=request(path);assert status==200,(status,body[:200]);return json.loads(body)
@@ -66,6 +64,7 @@ unauthorized=request(path,access='x'*64)[0];assert unauthorized==404
 traversal=request(path+'/revisions/999/annotations')[0];assert traversal==404
 replay, replay_body,_=request('/api/scores/','POST',body,{'Content-Type':f'multipart/form-data; boundary={boundary}','Idempotency-Key':key})
 assert replay==202 and json.loads(replay_body)['id']==id,'Idempotency replay created a different task'
+# Keep the stdlib client here: this case intentionally sends a malformed Content-Length for 413.
 origin=urlsplit(a.url);connection=http.client.HTTPConnection(origin.hostname,origin.port,timeout=10)
 connection.putrequest('POST','/api/scores/')
 connection.putheader('Content-Length',str(21*1024*1024+1));connection.endheaders()
