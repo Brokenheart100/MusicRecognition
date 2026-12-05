@@ -1,0 +1,213 @@
+name: Deploy production
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and publish images
+    if: |
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      owner: ${{ steps.meta.outputs.owner }}
+      prefix: ${{ steps.meta.outputs.prefix }}
+      sha: ${{ steps.meta.outputs.sha }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Resolve source revision and image names
+        id: meta
+        shell: bash
+        env:
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
+            sha="${WORKFLOW_RUN_SHA}"
+          else
+            sha="${GITHUB_SHA}"
+          fi
+          owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          test -n "${sha}"
+          test -n "${owner}"
+          printf 'sha=%s\n' "${sha}" >> "${GITHUB_OUTPUT}"
+          printf 'tag=sha-%s\n' "${sha}" >> "${GITHUB_OUTPUT}"
+          printf 'owner=%s\n' "${owner}" >> "${GITHUB_OUTPUT}"
+          printf 'prefix=ghcr.io/%s\n' "${owner}" >> "${GITHUB_OUTPUT}"
+      - name: Check out exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.meta.outputs.sha }}
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push API
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: deploy/backend.Dockerfile
+          target: api
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.prefix }}/musicrecognition-api:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Build and push worker
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: deploy/backend.Dockerfile
+          target: worker
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.prefix }}/musicrecognition-worker:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Build and push web
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: deploy/web.Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.prefix }}/musicrecognition-web:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Summarize image tag
+        env:
+          PREFIX: ${{ steps.meta.outputs.prefix }}
+          SHA: ${{ steps.meta.outputs.sha }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          {
+            echo "### Production images"
+            echo
+            echo "- Commit: ${SHA}"
+            echo "- API: ${PREFIX}/musicrecognition-api:${TAG}"
+            echo "- Worker: ${PREFIX}/musicrecognition-worker:${TAG}"
+            echo "- Web: ${PREFIX}/musicrecognition-web:${TAG}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  deploy:
+    name: Deploy to 2C2G server
+    needs: build
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://betweenstaves.site
+    permissions:
+      contents: read
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      GHCR_USER: ${{ vars.GHCR_USER || github.repository_owner }}
+      IMAGE_PREFIX: ${{ needs.build.outputs.prefix }}
+      IMAGE_TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - name: Validate deployment settings
+        run: |
+          set -euo pipefail
+          test -n "${DEPLOY_HOST}" || { echo "::error::DEPLOY_HOST is not set in the production environment"; exit 1; }
+          test -n "${DEPLOY_USER}" || { echo "::error::DEPLOY_USER is not set in the production environment"; exit 1; }
+          test -n "${DEPLOY_PATH}" || { echo "::error::DEPLOY_PATH is not set in the production environment"; exit 1; }
+          test -n "${IMAGE_PREFIX}" || { echo "::error::image prefix is missing"; exit 1; }
+          test -n "${IMAGE_TAG}" || { echo "::error::image tag is missing"; exit 1; }
+      - name: Check out deployment files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          persist-credentials: false
+      - name: Configure SSH
+        env:
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${DEPLOY_SSH_KEY}" || { echo "::error::DEPLOY_SSH_KEY is not set"; exit 1; }
+          test -n "${DEPLOY_KNOWN_HOSTS}" || { echo "::error::DEPLOY_KNOWN_HOSTS is not set"; exit 1; }
+          install -m 700 -d "${HOME}/.ssh"
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > "${HOME}/.ssh/deploy_key"
+          chmod 600 "${HOME}/.ssh/deploy_key"
+          printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > "${HOME}/.ssh/known_hosts"
+          chmod 600 "${HOME}/.ssh/known_hosts"
+          ssh-keygen -y -f "${HOME}/.ssh/deploy_key" > /dev/null
+      - name: Upload compose and deploy script
+        run: |
+          set -euo pipefail
+          scp -i "${HOME}/.ssh/deploy_key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="${HOME}/.ssh/known_hosts" \
+            deploy/docker-compose.server.yaml deploy/remote-deploy.sh \
+            "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
+      - name: Log in to GHCR on the server if private
+        env:
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GHCR_READ_TOKEN:-}" ]; then
+            echo "GHCR_READ_TOKEN is not set; expecting public GHCR packages."
+            exit 0
+          fi
+          printf '%s' "${GHCR_READ_TOKEN}" | \
+            ssh -i "${HOME}/.ssh/deploy_key" \
+              -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="${HOME}/.ssh/known_hosts" \
+              "${DEPLOY_USER}@${DEPLOY_HOST}" \
+              "docker login ghcr.io --username '${GHCR_USER}' --password-stdin"
+      - name: Pull images and restart services
+        run: |
+          set -euo pipefail
+          ssh -i "${HOME}/.ssh/deploy_key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="${HOME}/.ssh/known_hosts" \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "cd '${DEPLOY_PATH}' && chmod +x remote-deploy.sh && \
+             API_IMAGE='${IMAGE_PREFIX}/musicrecognition-api:${IMAGE_TAG}' \
+             WORKER_IMAGE='${IMAGE_PREFIX}/musicrecognition-worker:${IMAGE_TAG}' \
+             WEB_IMAGE='${IMAGE_PREFIX}/musicrecognition-web:${IMAGE_TAG}' \
+             IMAGE_PREFIX='${IMAGE_PREFIX}' \
+             IMAGE_TAG='${IMAGE_TAG}' \
+             bash remote-deploy.sh"
+      - name: Verify public endpoint
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-delay 5 --max-time 20 https://betweenstaves.site/health > /dev/null
+          echo "Public endpoint is healthy."
+      - name: Summarize deployment
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          {
+            echo "### Deployed ${TAG}"
+            echo
+            echo "- https://betweenstaves.site"
+            echo "- Server health check passed."
+          } >> "${GITHUB_STEP_SUMMARY}"

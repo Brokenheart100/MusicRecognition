@@ -1,0 +1,212 @@
+# 2C2G production runtime: no Aspire dashboard; images come from GHCR with immutable sha-<commit> tags.
+# Keep the explicit project name: the running server project is "musicrecognition".
+name: musicrecognition
+
+services:
+  recognition-postgres:
+    image: "postgres:18.3"
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: "scram-sha-256"
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "${RECOGNITION_POSTGRES_PASSWORD}"
+    expose:
+      - "5432"
+    volumes:
+      - type: "volume"
+        target: "/var/lib/postgresql"
+        source: "musicrecognition-deployed-postgres"
+        read_only: false
+    networks:
+      - "aspire"
+    restart: "unless-stopped"
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: "512m"
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "pg_isready -U postgres"
+      interval: "5s"
+      timeout: "3s"
+      retries: 30
+      start_period: "20s"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    image: "${API_IMAGE}"
+    environment:
+      ConnectionStrings__recognitiondb: "Host=recognition-postgres;Port=5432;Username=postgres;Password=${RECOGNITION_POSTGRES_PASSWORD};Database=recognitiondb"
+      RECOGNITIONDB_HOST: "recognition-postgres"
+      RECOGNITIONDB_PORT: "5432"
+      RECOGNITIONDB_USERNAME: "postgres"
+      RECOGNITIONDB_PASSWORD: "${RECOGNITION_POSTGRES_PASSWORD}"
+      RECOGNITIONDB_URI: "postgresql://postgres:${RECOGNITION_POSTGRES_PASSWORD}@recognition-postgres:5432/recognitiondb"
+      RECOGNITIONDB_JDBCCONNECTIONSTRING: "jdbc:postgresql://recognition-postgres:5432/recognitiondb"
+      RECOGNITIONDB_DATABASENAME: "recognitiondb"
+      Recognition__TimeoutSeconds: "900"
+      Recognition__ApplyMigrationsOnStart: "true"
+      OTEL_SERVICE_NAME: "api"
+    expose:
+      - "8080"
+    volumes:
+      - type: "volume"
+        target: "/data"
+        source: "musicrecognition-deployed-scores"
+        read_only: false
+    depends_on:
+      recognition-postgres:
+        condition: "service_healthy"
+    networks:
+      - "aspire"
+    restart: "unless-stopped"
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: "768m"
+    healthcheck:
+      test:
+        - "CMD"
+        - "/opt/recognition/.tools/poc-python/bin/python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=4)"
+      interval: "15s"
+      timeout: "5s"
+      retries: 5
+      start_period: "90s"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    cap_drop:
+      - "ALL"
+    init: true
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    stop_grace_period: "30s"
+    tmpfs:
+      - "/tmp:rw,nosuid,nodev,exec,size=512m,mode=1777"
+      - "/home/app:rw,nosuid,nodev,exec,size=128m,uid=1654,gid=1654,mode=0700"
+
+  worker:
+    image: "${WORKER_IMAGE}"
+    environment:
+      ConnectionStrings__recognitiondb: "Host=recognition-postgres;Port=5432;Username=postgres;Password=${RECOGNITION_POSTGRES_PASSWORD};Database=recognitiondb"
+      RECOGNITIONDB_HOST: "recognition-postgres"
+      RECOGNITIONDB_PORT: "5432"
+      RECOGNITIONDB_USERNAME: "postgres"
+      RECOGNITIONDB_PASSWORD: "${RECOGNITION_POSTGRES_PASSWORD}"
+      RECOGNITIONDB_URI: "postgresql://postgres:${RECOGNITION_POSTGRES_PASSWORD}@recognition-postgres:5432/recognitiondb"
+      RECOGNITIONDB_JDBCCONNECTIONSTRING: "jdbc:postgresql://recognition-postgres:5432/recognitiondb"
+      RECOGNITIONDB_DATABASENAME: "recognitiondb"
+      Recognition__TimeoutSeconds: "900"
+      Recognition__ApplyMigrationsOnStart: "false"
+      Recognition__WorkerCount: "1"
+      OTEL_SERVICE_NAME: "worker"
+    expose:
+      - "8080"
+    volumes:
+      - type: "volume"
+        target: "/data"
+        source: "musicrecognition-deployed-scores"
+        read_only: false
+    depends_on:
+      recognition-postgres:
+        condition: "service_healthy"
+      api:
+        condition: "service_healthy"
+    networks:
+      - "aspire"
+    restart: "unless-stopped"
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: "1536m"
+    healthcheck:
+      test:
+        - "CMD"
+        - "/opt/recognition/.tools/poc-python/bin/python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=4)"
+      interval: "15s"
+      timeout: "5s"
+      retries: 5
+      start_period: "90s"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    cap_drop:
+      - "ALL"
+    init: true
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    stop_grace_period: "30s"
+    tmpfs:
+      - "/tmp:rw,nosuid,nodev,exec,size=512m,mode=1777"
+      - "/home/app:rw,nosuid,nodev,exec,size=128m,uid=1654,gid=1654,mode=0700"
+
+  web:
+    image: "${WEB_IMAGE}"
+    environment:
+      NUXT_API_BASE: "http://api:8080"
+    ports:
+      - "127.0.0.1:3080:3000"
+    expose:
+      - "3000"
+    depends_on:
+      api:
+        condition: "service_started"
+    networks:
+      - "aspire"
+    restart: "unless-stopped"
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: "384m"
+    healthcheck:
+      test:
+        - "CMD"
+        - "node"
+        - "-e"
+        - "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: "15s"
+      timeout: "5s"
+      retries: 5
+      start_period: "90s"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    cap_drop:
+      - "ALL"
+    init: true
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    stop_grace_period: "30s"
+    tmpfs:
+      - "/tmp:rw,nosuid,nodev,exec,size=512m,mode=1777"
+
+networks:
+  aspire:
+    driver: "bridge"
+volumes:
+  musicrecognition-deployed-postgres:
+    driver: "local"
+  musicrecognition-deployed-scores:
+    driver: "local"

@@ -18,6 +18,8 @@ AppHost 在发布模式生成以下资源，开发模式继续使用本机项目
 | PostgreSQL | 独立持久卷，仅内网 5432；与开发数据库卷分离 |
 | Aspire Dashboard | 仅 `127.0.0.1:18888`，用于部署遥测；浏览器令牌与读取 API key 由 secret 参数生成，不对公网开放。镜像按已验证 SHA256 固定 |
 
+CI/CD 使用 GitHub Actions 构建 GHCR 镜像，并在 `production` Environment 人工审批后部署到 2C2G 节点；一次性配置、触发、回滚与限制见 [ci-cd.md](ci-cd.md)。
+
 部署模型只公开本机回环地址，适合在主机上用现有 TLS 反向代理暴露 Web。远程域名、HTTPS 证书、管理员访问控制和防火墙需要按实际主机配置，本次本机部署不能替代这些验收。
 
 API / Worker 以 UID 1654、Web 以 Node 用户运行，限制 CPU / 内存，丢弃额外 Linux capabilities，禁止提权，并限制日志轮转。Worker 使用经 SHA256 校验的 Linux Audiveris。

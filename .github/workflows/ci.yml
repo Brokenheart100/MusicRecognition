@@ -132,8 +132,8 @@ jobs:
         run: npm run api:check
       - name: Test API contracts
         run: npm run test:contract
-      - name: Test annotation layout rules
-        run: npm run test:layout
+      - name: Test frontend unit and layout rules
+        run: npm run test:unit
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
