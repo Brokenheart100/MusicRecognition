@@ -298,6 +298,46 @@ public final class ExportNotes extends RunClass {
         return alter;
     }
 
+    // 连音的另一端可能是没有挂到小节的符头；Audiveris 的 getAlteration 会沿连音递归，
+    // 遇到这种符头直接抛 NPE。这里只降级这一枚音的升降号并记警告，避免整页导出失败。
+    private static int safeAlteration(HeadInter head, Integer fifths, List<String> warnings) {
+        try {
+            return head.getAlteration(fifths);
+        } catch (NullPointerException error) {
+            String warning = "\"unresolved-tie-alteration:" + head.getId() + "\"";
+            if (warnings != null && !warnings.contains(warning)) warnings.add(warning);
+            try {
+                return head.getAlteration(fifths, false);
+            } catch (NullPointerException ignored) {
+                int alter = keyAlteration(fifths, head.getStep() == null ? "" : head.getStep().name());
+                AlterInter accidental = head.getAccidental();
+                return accidental == null ? alter : alter + AlterInter.alterationOf(accidental);
+            }
+        }
+    }
+
+    // 个别页面的 PartBarline 只为其中一条谱表保存了 StaffBarline，
+    // Measure.getAbscissa 取另一条谱表时会抛异常。谱号坐标和 xmlX 都是
+    // 辅助信息，不能让整页识别因为一条缺失的小节线失败：
+    // 先借用同声部组其它谱表，再退回小节栈/谱表边界。
+    private static int measureAbscissa(Measure measure, HorizontalSide side, Staff staff) {
+        try {
+            return measure.getAbscissa(side, staff);
+        } catch (IllegalStateException missingStaffBarline) {
+            for (Staff other : measure.getPart().getStaves()) {
+                if (other == staff) continue;
+                try {
+                    return measure.getAbscissa(side, other);
+                } catch (IllegalStateException ignored) {
+                    // 换下一条谱表再试。
+                }
+            }
+            MeasureStack stack = measure.getStack();
+            if (stack != null) return side == HorizontalSide.LEFT ? stack.getLeft() : stack.getRight();
+            return staff.getAbscissa(side);
+        }
+    }
+
     // Audiveris 在整本书识别完成后会调用这里。
     // 输出目录来自 JVM 参数 musicrecognition.output，由外部启动脚本传入。
     @Override public void process() {
@@ -348,8 +388,8 @@ public final class ExportNotes extends RunClass {
                         for (var systemPart : system.getParts()) {
                             for (Measure candidate : systemPart.getMeasures()) {
                                 if (candidate.getPart() != staff.getPart()) continue;
-                                int left = candidate.getAbscissa(HorizontalSide.LEFT, staff);
-                                int right = candidate.getAbscissa(HorizontalSide.RIGHT, staff);
+                                int left = measureAbscissa(candidate, HorizontalSide.LEFT, staff);
+                                int right = measureAbscissa(candidate, HorizontalSide.RIGHT, staff);
                                 double xDistance = x < left ? left - x : x > right ? x - right : 0;
                                 if (xDistance < distance) { distance = xDistance; measure = candidate; }
                             }
@@ -430,7 +470,7 @@ public final class ExportNotes extends RunClass {
                         }
                         // 先保存引擎原本的音高，作为和 MusicXML 对账的证据；没有覆盖时两者相同。
                         String step = head.getStep().name();
-                        int alter = head.getAlteration(fifths);
+                        int alter = safeAlteration(head, fifths, warnings);
                         int writtenOctave = head.getOctave();
                         int clefOverride = 0;
                         String sourceStep = step;
@@ -487,8 +527,8 @@ public final class ExportNotes extends RunClass {
                             head.getChord().getId(), step, alter,
                             writtenOctave + octaveShift, writtenOctave, octaveShift, head.getChord().getCenter().x, measure.getStack().getScoreId(0),
                             // xmlX 以「十分之一行距」为单位：用整数传输，前端再换算成像素。
-                            (int) Math.rint((10f * (head.getCenterLeft().x - measure.getAbscissa(HorizontalSide.LEFT, staff))) / sheet.getInterline()), xmlOccurrences, fifths == null ? "null" : fifths.toString(),
-                            sourceFifths == null ? "null" : sourceFifths.toString(), head.getAlteration(sourceFifths),
+                            (int) Math.rint((10f * (head.getCenterLeft().x - measureAbscissa(measure, HorizontalSide.LEFT, staff))) / sheet.getInterline()), xmlOccurrences, fifths == null ? "null" : fifths.toString(),
+                            sourceFifths == null ? "null" : sourceFifths.toString(), safeAlteration(head, sourceFifths, warnings),
                             clefOverride, sourceStep, sourceOctave, engineAlter,
                             head.getGrade(), b.x, b.y, b.width, b.height));
                     }

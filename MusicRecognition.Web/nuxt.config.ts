@@ -4,8 +4,8 @@
 export default defineNuxtConfig({
 // 兼容日期：锁定 Nuxt 的默认行为版本，升级框架时避免行为突然变化。
   compatibilityDate: '2026-10-22',
-// 启用的模块：UI 组件库、状态管理、工具函数、代码检查、深色模式、多语言。
-  modules: ['@nuxt/ui', '@pinia/nuxt', '@vueuse/nuxt', '@nuxt/eslint', '@nuxtjs/color-mode', '@nuxtjs/i18n'],
+// 启用的模块：UI 组件库、状态管理、工具函数、代码检查、开发提示、深色模式、多语言。
+  modules: ['@nuxt/ui', '@pinia/nuxt', '@vueuse/nuxt', '@nuxt/eslint', '@nuxt/hints', '@nuxtjs/color-mode', '@nuxtjs/i18n'],
 // 全局样式入口：main.css 放变量和基础样式，dark.css 放深色主题。
   css: ['~/assets/css/main.css', '~/assets/css/dark.css'],
 // 关闭组件库自带的字体下载，少请求一份字体文件。

@@ -34,6 +34,7 @@ sys.path.insert(0, str(args.root / "scripts" / "runtime"))
 from PIL import Image
 from pdf_geometry import prepare_pdf, read_page, PdfInputError
 from pitch_validation import validate_pitches
+from recognition_validation import blocking_unsupported, drop_heads, record_unrecognized
 from preprocess import prepare as preprocess, PreprocessingUnavailable, IDENTITY
 from octaves import recover as recover_octaves, apply_to_notes, OctaveRecoveryUnavailable, OctaveEvidenceError
 from clef_review import review_file as review_clefs
@@ -68,17 +69,32 @@ def run(command):
 # 任何一条不满足都抛错——宁可失败，也不能拿错数据去标简谱。
 def validate(raw):
     data = json.loads((raw / "notes-1.json").read_text(encoding="utf-8"))
-    # 引擎报告有它不认识的谱面结构时直接失败，避免猜着往下算。
-    if data["unsupported"]:
-        raise PipelineError("unsupported-notation", str(data["unsupported"]))
-    # 只允许第 1 页；音符数必须等于符头数，interId 也不能重复。
-    if data["sheet"] != 1 or not data["notes"] or len(data["notes"]) != data["headCount"] or len({n["interId"] for n in data["notes"]}) != data["headCount"]:
-        raise PipelineError("invalid-note-count", "Incomplete or duplicated note anchors")
+    # 未挂接小节或单线谱的符头可以缺失，其余“音高不确定”的结构仍然拦下。
+    blocking = blocking_unsupported(data.get("unsupported"))
+    if blocking:
+        raise PipelineError("unsupported-notation", str(blocking))
+    # 允许部分识别：至少保留一个音，已识别数不能超过符头总数，interId 也不能重复。
+    if data["sheet"] != 1 or not data["notes"] or len(data["notes"]) > data["headCount"] or len({n["interId"] for n in data["notes"]}) != len(data["notes"]):
+        raise PipelineError("invalid-note-count", "Missing, extra, or duplicated note anchors")
+    # 缺掉的符头按总数差值记一条黄色警告；写回 JSON，C# 和检查器才能读到。
+    if record_unrecognized(data):
+        (raw / "notes-1.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    # 有 allowed unsupported 的页面允许把无法写入 MusicXML 的有节奏符头降级为警告；
+    # 整页没有任何结构缺口时仍按原来的严格策略。
+    partial = bool(data.get("unsupported"))
     try:
         # 拿引擎导出的 MusicXML 逐个核对音高，确认两套数据不矛盾。
-        validate_pitches(data, raw / "score.mxl")
+        validation = validate_pitches(data, raw / "score.mxl", allow_missing_assigned=partial)
     except ValueError as error:
         raise PipelineError("pitch-consistency-failed", str(error)) from error
+    # 被 MusicXML 漏导出的音不能留在 notes 里，否则标注与 score.mxl 不一致。
+    missing_assigned = validation.get("missingAssignedHeadIds") or []
+    if missing_assigned:
+        drop_heads(data, missing_assigned)
+        if not data["notes"]:
+            raise PipelineError("invalid-note-count", "No notes remain after partial validation")
+        record_unrecognized(data)
+        (raw / "notes-1.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     # 识别图的实际宽高必须等于上报值，否则所有坐标都会整体偏移。
     with Image.open(raw / "recognition.png") as image:
         if image.size != (data["width"], data["height"]):

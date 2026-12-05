@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import { useDebounceFn, useElementSize } from '@vueuse/core'
-import type { Annotation, Note, Pitch } from '~~/shared/types/score'
+import type { Annotation, Annotations, Note, Pitch } from '~~/shared/types/score'
+import { previewAddedAnnotation, previewAnnotation, previewNumberedLabel } from '~/utils/annotationPreview'
 // 乐谱画布：把 PDF 的一页渲染（render）到 canvas 上，再叠一层透明 SVG 画标注。
 // 下层 canvas 是原谱图像，上层 SVG 画简谱数字、选中框、拖拽预览和框选矩形。
 // 用户能在这里点选音符、拖动简谱数字调整标注位置（placement）、框选一批音符，
@@ -46,17 +47,19 @@ let task: RenderTask | undefined
 let sequence = 0
 let renderSequence = 0
 
+const pageLayout = computed(() => store.layoutPreview?.annotations)
+const displayDraft = computed(() => store.layoutPreview?.draft ?? store.draft)
 // 页面的真实像素尺寸。PDF 坐标以点（1/72 英寸）为单位，乘上后端光栅化用的
 // DPI（每英寸像素数）再除以 72，就得到画布上的像素宽高；cropBox 是去掉白边后的可见区域。
 const physical = computed(() => {
-  const data = store.annotations
+  const data = pageLayout.value
   if (!data) return fallback.value
   const geometry = data.pdfGeometry
   if (!geometry) return { width: data.width, height: data.height }
   return { width: (geometry.cropBox[2] - geometry.cropBox[0]) * geometry.rasterDpi / 72, height: (geometry.cropBox[3] - geometry.cropBox[1]) * geometry.rasterDpi / 72 }
 })
 // 有些扫描页在 PDF 里标了旋转 90 度或 270 度，此时显示宽高要对调。
-const rotated = computed(() => [90, 270].includes(store.annotations?.pdfGeometry?.rotation ?? 0))
+const rotated = computed(() => [90, 270].includes(pageLayout.value?.pdfGeometry?.rotation ?? 0))
 // 最终用于显示的尺寸（已考虑旋转），SVG 的 viewBox 和纸张长宽比都用它。
 const display = computed(() => rotated.value ? { width: physical.value.height, height: physical.value.width } : physical.value)
 // 纸张显示宽度：最多 790 像素、最少 250 像素，并随缩放百分比变化。
@@ -65,39 +68,46 @@ const paperWidth = computed(() => Math.min(790, Math.max(250, stageWidth.value -
 // 90 或 270 度时交换 x/y，180 度时两个方向都取反；0 度就是恒等变换。
 const matrix = computed(() => {
   const { width: w, height: h } = physical.value
-  return ({ 0: 'matrix(1 0 0 1 0 0)', 90: `matrix(0 1 -1 0 ${h} 0)`, 180: `matrix(-1 0 0 -1 ${w} ${h})`, 270: `matrix(0 -1 1 0 0 ${w})` } as Record<number, string>)[store.annotations?.pdfGeometry?.rotation ?? 0]
+  return ({ 0: 'matrix(1 0 0 1 0 0)', 90: `matrix(0 1 -1 0 ${h} 0)`, 180: `matrix(-1 0 0 -1 ${w} ${h})`, 270: `matrix(0 -1 1 0 0 ${w})` } as Record<number, string>)[pageLayout.value?.pdfGeometry?.rotation ?? 0]
 })
 // 当前筛选下要显示的音符：按谱表和声部过滤，画布和键盘导航共用同一份清单。
-const visibleNotes = computed(() => store.notes.filter(n => (props.staff === 'all' || String(n.staff) === props.staff) && (props.voice === 'all' || String(n.voice) === props.voice)))
-// 用 Set 存可见音符 id，画标注时按 id 快速判断这个数字要不要画。
-const visibleIds = computed(() => new Set(visibleNotes.value.map(n => n.id)))
+const visibleNotes = computed(() => (store.layoutPreview?.notes ?? store.notes).filter(n => (props.staff === 'all' || String(n.staff) === props.staff) && (props.voice === 'all' || String(n.voice) === props.voice)))
 // 键盘无障碍（roving tabindex）：整组音符只让一个能 Tab 聚焦，优先当前选中项。
 const rovingId = computed(() => visibleNotes.value.some(note => note.id === store.selectedId) ? store.selectedId : visibleNotes.value[0]?.id ?? null)
 // 把服务器下发的标注和本地草稿合并成可以直接画的列表：
 // 这里会算每个文字的最终字号、颜色和缩放后的几何尺寸，是画布最核心的一段计算。
 const entries = computed(() => {
-  const snapshot = store.revision?.score
-// snapshot 是服务器保存的这份修订，notesById 方便按音符查它保存的样式。
-  const notesById = new Map(snapshot?.notes.map(note => [note.id, note]) ?? [])
+  const preview = store.layoutPreview
+  if (!preview) return []
+  const { annotations, draft, revision: { score: snapshot } } = preview
+  const byNoteId = new Map(annotations.annotations.map(annotation => [annotation.noteId, annotation]))
+  const addedIds = new Set(draft.addedNotes.map(note => note.id))
 // factor 是像素到 PDF 点的换算比例：有页面几何信息时用 72 除以光栅 DPI，
 // 否则按 A4 纸宽 595.28 点与图片宽度的比例估算。
-  const factor = store.annotations?.pdfGeometry ? 72 / store.annotations.pdfGeometry.rasterDpi : 595.2755905512 / (store.annotations?.width || 1)
-  return store.annotations?.annotations.filter(a => visibleIds.value.has(a.noteId)).map(a => {
-    // Per-note overrides from the draft win; otherwise the page-wide style applies.
-    const style = store.styleOf(a.noteId)
-    const savedStyle = notesById.get(a.noteId)?.style ?? snapshot?.annotationStyle
+  const factor = annotations.pdfGeometry ? 72 / annotations.pdfGeometry.rasterDpi : 595.2755905512 / annotations.width
+  return visibleNotes.value.flatMap(note => {
+    const saved = byNoteId.get(note.id)
+    if (!saved && !addedIds.has(note.id)) return []
+    const style = draft.styles[note.id] ?? draft.annotationStyle
+    const savedStyle = note.style ?? snapshot.annotationStyle
     // Keep the server's per-chord fitted size after saving. Only unsaved switches
     // from a fixed size show the preferred automatic size until export lays it out.
 // 最终字号有三种来源：草稿指定值、服务端保存值、按五线谱行距自动推荐。
     const pixels = style.fontSizePoints == null
-      ? savedStyle?.fontSizePoints == null ? a.fontSize : preferredAnnotationPixels(snapshot?.interline ?? a.fontSize, factor)
+      ? saved && savedStyle?.fontSizePoints == null ? saved.fontSize : preferredAnnotationPixels(snapshot.interline, factor)
       : Math.round(style.fontSizePoints / factor)
+    const pitch = draft.pitches[note.id]
+    const label = saved && pitch ? previewNumberedLabel(pitch, note.measure, draft.numbering) : null
+    const display = saved
+      ? label ? previewAnnotation(saved, label, annotations.glyphs) : saved
+      : previewAddedAnnotation(note, pixels, annotations)
 // 字号变化会等比例缩放标注的宽、高、基线和八度点，保证文字和图形不变形。
-    const ratio = pixels / a.fontSize
-    return { ...a, color: style.color, fontSize: pixels, width: a.width * ratio, height: a.height * ratio,
-      baselineOffset: a.baselineOffset.map(value => value * ratio) as [number, number],
-      dots: a.dots.map(dot => dot.map(value => value * ratio) as [number, number, number]) }
-  }) ?? []
+    const ratio = pixels / display.fontSize
+    return [{ ...display, color: style.color, fontSize: pixels, width: display.width * ratio, height: display.height * ratio,
+      baselineOffset: display.baselineOffset.map(value => value * ratio) as [number, number],
+      dots: display.dots.map(dot => dot.map(value => value * ratio) as [number, number, number]),
+      paths: glyphPaths(display.text, annotations.glyphs) }]
+  })
 })
 // 当前选中音符对应的标注，用来画音符头到数字的引导线。
 const selectedAnnotation = computed(() => entries.value.find(a => a.noteId === store.selectedId))
@@ -110,7 +120,7 @@ const unannotatedIds = computed(() => {
   const byId = new Map(entries.value.map(a => [a.noteId, a]))
   return new Set(visibleNotes.value.flatMap(note => {
     const annotation = byId.get(note.id)
-    if (!annotation || store.placement(note.id)?.hidden || annotation.status === 'hidden') return []
+    if (!annotation || displayDraft.value.placements[note.id]?.hidden || annotation.status === 'hidden') return []
     return location(annotation) ? [] : [note.id]
   }))
 })
@@ -121,7 +131,7 @@ const unannotatedCount = computed(() => unannotatedIds.value.size)
 function location(a: Annotation): readonly [number, number] | null {
   const anchor = drag.value?.anchors.find(value => value.id === a.noteId)
   if (anchor && drag.value) return [anchor.x + drag.value.dx, anchor.y + drag.value.dy]
-  const p = store.draft.placements[a.noteId]
+  const p = displayDraft.value.placements[a.noteId]
   return p?.x != null && p.y != null ? [p.x, p.y] : a.labelBounds ? [a.labelBounds[0], a.labelBounds[1]] : null
 }
 // 生成读屏软件念给用户听的音符描述；没有可见数字的音符会额外说明。
@@ -130,17 +140,18 @@ function noteAria(note: Note) {
   return unannotatedIds.value.has(note.id) ? `${base} ${t('canvas.unannotatedNoteAria')}` : base
 }
 // 服务器把简谱数字转成了矢量字形（glyph）路径，这里按字符顺序排好路径和横向偏移；
-// 如果服务器没给字形，模板里会退化成直接用 SVG 文字写字。
-function paths(a: Annotation) {
-  const font = store.annotations?.glyphs
-  if (!font) return []
+// 草稿可能用到旧修订未提供的字形，遇到这种情况就用 SVG 文字显示。
+function glyphPaths(text: string, font?: Annotations['glyphs']) {
+  if (!font) return null
+  const paths: { path: string; x: number }[] = []
   let x = 0
-  return [...a.text].map(char => {
+  for (const char of text) {
     const glyph = font.characters[char]
-    const result = { path: glyph?.path ?? '', x }
-    x += glyph?.advance ?? 0
-    return result
-  })
+    if (!glyph?.path) return null
+    paths.push({ path: glyph.path, x })
+    x += glyph.advance
+  }
+  return paths
 }
 // 把鼠标的屏幕坐标换算成纸张内部坐标（会抵消旋转），拖拽和放置都用它。
 function point(event: PointerEvent) {
@@ -298,7 +309,8 @@ function addAt(event: PointerEvent) {
 function cancelInteraction() { placing.value = false; adding.value = false; drag.value = null; marquee.value = null }
 // 在需要手动放置的标注之间循环跳转，配合 N 键快速处理排版失败的数字。
 function nextPending() {
-  const pending = store.annotations?.annotations.filter(a => a.status === 'needs-manual-placement' && !store.placement(a.noteId)?.hidden) ?? []
+  const pending = store.annotations?.annotations.filter(a => a.status === 'needs-manual-placement' &&
+    !store.draft.removedNoteIds.includes(a.noteId) && !store.placement(a.noteId)?.hidden) ?? []
   if (!pending.length) return
   const index = pending.findIndex(a => a.noteId === store.selectedId)
   store.selectedId = pending[(index + 1) % pending.length]!.noteId
@@ -310,40 +322,48 @@ function nextUnannotated() {
   const index = store.selectedId ? ids.indexOf(store.selectedId) : -1
   store.selectedId = ids[(index + 1) % ids.length]!
 }
-// 把 PDF 的第一页画到 canvas 上。编辑器里的原稿都是单页子 PDF，
-// 所以永远渲染第 1 页，页码只是任务导航信息。整个过程做三件事：
-// 取消上一次渲染、按当前纸宽算缩放、用设备像素比让画面更清晰。
+// 原稿是单页子 PDF。缩放时让现有画面随纸宽一起缩放，
+// 新位图在离屏画布画完后再一次性替换。
 async function paint() {
-  if (!pdf || !canvas.value) return
+  const sourcePdf = pdf
+  const target = canvas.value
+  if (!sourcePdf || !target) return
 // 每次渲染取一个递增票号，异步返回时检查票号是否还是最新的，防止旧画面覆盖新画面。
   const ticket = ++renderSequence
-  renderPhase.value = 'rendering'
-  rendered.value = false
-  task?.cancel()
+  if (!rendered.value) renderPhase.value = 'rendering'
+  const previousTask = task
+  previousTask?.cancel()
+  let frame: HTMLCanvasElement | undefined
   try {
-// 等上一次取消操作彻底结束再开始，避免两个渲染同时写同一块 canvas。
-    await task?.promise.catch(() => { })
-    // Each editor source is a single-page child PDF; the document page number is only navigation metadata.
-    const page = await pdf.getPage(1)
-    if (ticket !== renderSequence || !canvas.value) return
-// 拿到第 1 页的原始视口（scale 为 1 时 1 个 PDF 点等于 1 个 CSS 像素）。
+    await previousTask?.promise.catch(() => { })
+    if (ticket !== renderSequence) return
+    const page = await sourcePdf.getPage(1)
+    if (ticket !== renderSequence) return
     const original = page.getViewport({ scale: 1 })
-// 按纸张显示宽度算出缩放比例，再据此得到本次渲染的视口尺寸。
-    const viewport = page.getViewport({ scale: paperWidth.value / original.width })
-// 把视口变换记到 DOM 上，便于自动化测试核对渲染参数。
-    canvas.value.dataset.pdfTransform = JSON.stringify(viewport.transform)
-// 高分辨率屏幕最多按 2 倍像素渲染，再高只是更占内存，肉眼几乎看不出差别。
+    const width = paperWidth.value
+    const viewport = page.getViewport({ scale: width / original.width })
     const ratio = Math.min(window.devicePixelRatio || 1, 2)
-// canvas 内部像素尺寸乘上倍率，CSS 显示尺寸仍由外层纸张宽度决定。
-    canvas.value.width = Math.ceil(viewport.width * ratio); canvas.value.height = Math.ceil(viewport.height * ratio)
-// 渲染时再放大一次，让 PDF 内容按高分辨率绘制。
-    task = page.render({ canvas: canvas.value, viewport, transform: [ratio, 0, 0, ratio, 0, 0] })
+    frame = document.createElement('canvas')
+    frame.width = Math.ceil(viewport.width * ratio)
+    frame.height = Math.ceil(viewport.height * ratio)
+    task = page.render({ canvas: frame, viewport, transform: [ratio, 0, 0, ratio, 0, 0] })
     await task.promise
-// 票号仍是最新的才承认这次渲染成功，否则说明已被更新的渲染取代。
-    if (ticket === renderSequence) { rendered.value = true; renderError.value = '' }
-// 取消渲染会抛 RenderingCancelledException；这是预期行为，不当作错误提示。
-  } catch (cause) { if (ticket === renderSequence && (cause as Error).name !== 'RenderingCancelledException') renderError.value = t('canvas.pdfPreviewError') }
-  finally { if (ticket === renderSequence) renderPhase.value = 'idle' }
+    if (ticket !== renderSequence || width !== paperWidth.value || target !== canvas.value) return
+    const context = target.getContext('2d')
+    if (!context) throw new Error('Canvas 2D context is unavailable')
+// 在同一次同步操作中调整像素尺寸并复制位图，浏览器不会显示中间的空白画布。
+    target.width = frame.width
+    target.height = frame.height
+    context.drawImage(frame, 0, 0)
+    target.dataset.pdfTransform = JSON.stringify(viewport.transform)
+    rendered.value = true
+    renderError.value = ''
+  } catch (cause) {
+    if (ticket === renderSequence && !rendered.value && (cause as Error).name !== 'RenderingCancelledException') renderError.value = t('canvas.pdfPreviewError')
+  } finally {
+    if (frame) { frame.width = 0; frame.height = 0 }
+    if (ticket === renderSequence) { task = undefined; renderPhase.value = 'idle' }
+  }
 }
 // 切换乐谱或页面时加载新的原稿文件：清掉旧 PDF、旧的 Blob URL 和所有交互状态。
 // 用动态 import 引入 pdfjs，避免首屏为用不到的 PDF 解析器付出加载成本。
@@ -354,12 +374,14 @@ watch(() => store.source, async (source, previousSource) => {
   ++renderSequence
   renderPhase.value = source?.pdf ? 'loading' : 'idle'
   rendered.value = false; renderError.value = ''
-  task?.cancel(); if (pdf) { await pdf.loadingTask.destroy(); pdf = undefined }
+  task?.cancel()
+  const previousPdf = pdf
+  pdf = undefined
 // 非 PDF 的扫描图会生成临时 Blob URL，换文档时要释放，否则内存越用越多。
   if (previousSource?.url) URL.revokeObjectURL(previousSource.url)
-  if (!source) return
-  if (!source.pdf) return
   try {
+    await previousPdf?.loadingTask.destroy()
+    if (ticket !== sequence || !source?.pdf) return
 // PDF.js 的 worker 和字体、解码资源都放在站点本地的 /vendor/pdfjs/版本/ 下，
 // 这样不依赖外网 CDN，离线也能用，版本跟着依赖走。
     const pdfjs = await import('pdfjs-dist')
@@ -421,17 +443,17 @@ defineExpose({ beginPlaceCurrent, beginAddNote, cancelInteraction, nextPending, 
       :style="{ width: `${paperWidth}px`, aspectRatio: `${display.width} / ${display.height}` }"
       :data-rendered="rendered" data-testid="score-paper">
 <!-- 原谱层：PDF 页画在 canvas 上；扫描图片没有 PDF 时用 img 显示 -->
-      <canvas v-if="store.source.pdf" ref="canvas" class="pdf-canvas" :aria-label="$t('canvas.pdfAria')" />
+      <canvas v-if="store.source.pdf" v-show="rendered" ref="canvas" class="pdf-canvas" :aria-label="$t('canvas.pdfAria')" />
 <!-- 扫描照片不是 PDF，直接显示图片；图片加载完再显示标注层，避免先画出错位 -->
       <img v-else :src="store.source.url" :alt="$t('canvas.pdfAria')" class="scan-image" @load="rendered = true">
 <!-- 读取 PDF 或渲染中的遮罩和进度条 -->
-      <div v-if="store.source.pdf && renderPhase !== 'idle'" class="paper-loading" role="status" aria-live="polite">
+      <div v-if="store.source.pdf && !rendered && renderPhase !== 'idle'" class="paper-loading" role="status" aria-live="polite">
         <span><UIcon name="i-lucide-loader-circle" class="spin" /> {{ renderPhase === 'loading' ? $t('canvas.reading') : $t('canvas.rendering') }}</span>
         <div class="paper-progress" role="progressbar" :aria-label="$t('canvas.renderProgressAria')" :aria-valuetext="$t('canvas.processing')" />
       </div>
 <!-- 标注层：透明 SVG 铺在纸上，viewBox 与页面像素一一对应；
      所有点选、拖拽、框选手势都从这一层进入 -->
-      <svg v-if="store.annotations" v-show="rendered" ref="svgEl" class="annotation-overlay"
+      <svg v-if="pageLayout" v-show="rendered" ref="svgEl" class="annotation-overlay"
         :viewBox="`0 0 ${display.width} ${display.height}`" :aria-label="$t('canvas.notationLayerAria')"
         :class="{ 'is-selecting': marquee }" @pointerdown="pointerDown"
         @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="drag = null; marquee = null">
@@ -439,20 +461,20 @@ defineExpose({ beginPlaceCurrent, beginAddNote, cancelInteraction, nextPending, 
         <g ref="group" :transform="matrix">
 <!-- 每个音符的简谱数字：可拖动、可点选；没位置或被隐藏的就不画 -->
           <g v-for="a in entries" :key="`label-${a.noteId}`">
-            <g v-if="labels && location(a) && !store.placement(a.noteId)?.hidden"
+            <g v-if="labels && location(a) && !displayDraft.placements[a.noteId]?.hidden"
               :transform="`translate(${location(a)![0]} ${location(a)![1]})`" class="annotation-label"
               :data-note-id="a.noteId" @pointerdown.stop="start($event, a.noteId)">
 <!-- 透明命中矩形：扩大点击范围，同时显示选中和手动放置状态 -->
               <rect x="0" y="0" :width="a.width" :height="a.height" class="label-hit"
-                :class="{ 'is-selected': store.selectedId === a.noteId, 'is-in-selection': store.selection.includes(a.noteId), 'is-manual': store.draft.placements[a.noteId] }" />
+                :class="{ 'is-selected': store.selectedId === a.noteId, 'is-in-selection': store.selection.includes(a.noteId), 'is-manual': displayDraft.placements[a.noteId] }" />
 <!-- 用服务器给的矢量字形画数字；字号变化时通过 scale 缩放，字形不会模糊 -->
-              <g :transform="`translate(${a.baselineOffset[0]} ${a.baselineOffset[1]}) scale(${a.fontSize / (store.annotations.glyphs?.unitsPerEm || 2048)} ${-a.fontSize / (store.annotations.glyphs?.unitsPerEm || 2048)})`"
+              <g v-if="a.paths" :transform="`translate(${a.baselineOffset[0]} ${a.baselineOffset[1]}) scale(${a.fontSize / pageLayout.glyphs.unitsPerEm} ${-a.fontSize / pageLayout.glyphs.unitsPerEm})`"
                 :fill="a.color">
-                <path v-for="(glyph, index) in paths(a)" :key="index" :d="glyph.path"
+                <path v-for="(glyph, index) in a.paths" :key="index" :d="glyph.path"
                   :transform="`translate(${glyph.x} 0)`" />
               </g>
-<!-- 服务器没提供字形时的退路：直接用 SVG 文字写简谱数字 -->
-              <text v-if="!store.annotations.glyphs" :x="a.baselineOffset[0]" :y="a.baselineOffset[1]"
+<!-- 旧修订缺少草稿所需的字形时，用浏览器字体预览完整标注 -->
+              <text v-else :x="a.baselineOffset[0]" :y="a.baselineOffset[1]"
                 :font-size="a.fontSize" :fill="a.color">{{ a.text }}</text>
 <!-- 八度点：数字上方或下方的小圆点，表示高八度或低八度 -->
               <circle v-for="(dot, index) in a.dots" :key="index" :cx="dot[0]" :cy="dot[1]" :r="dot[2]" :fill="a.color" />
@@ -491,6 +513,6 @@ defineExpose({ beginPlaceCurrent, beginAddNote, cancelInteraction, nextPending, 
       </svg>
     </div>
 <!-- 纸张下方的小字说明，提示数字可以拖动校正 -->
-    <p v-if="store.annotations" class="paper-caption">{{ $t('canvas.caption') }}</p>
+    <p v-if="pageLayout" class="paper-caption">{{ $t('canvas.caption') }}</p>
   </div>
 </template>

@@ -48,13 +48,18 @@ function commitColor() {
 }
 // 选中音符的当前音高：草稿里修正过的优先，否则用服务器识别值。
 const currentPitch = computed(() => store.selectedId ? store.pitch(store.selectedId) : null)
-// 选中音符对应的标注条目；没有标注时，放置等按钮要禁用。
-const a = computed(() => store.annotations?.annotations.find(n => n.noteId === store.selectedId))
-// 三类校对提醒：节奏无法确定、调号信息不完整、页眉区域的音高被拒绝。
+const hasAnnotation = computed(() => store.annotations?.annotations.some(n => n.noteId === store.selectedId)
+  || store.draft.addedNotes.some(note => note.id === store.selectedId))
+// 四类校对提醒：节奏无法确定、调号信息不完整、页眉区域的音高被拒绝、部分符头未能识别。
 // 分别按警告文本的前缀或关键字统计数量，显示在面板底部。
 const unresolvedRhythm = computed(() => store.revision?.score.warnings.filter(warning => warning.startsWith('unresolved-rhythm:')).length ?? 0)
 const incompleteKeyHeads = computed(() => store.revision?.score.warnings.filter(warning => warning.startsWith('invalid-key-signature:')).length ?? 0)
 const rejectedHeaderOctaves = computed(() => store.revision?.score.warnings.filter(warning => warning.includes(':header-outside-staff-region')).length ?? 0)
+const unrecognizedHeads = computed(() => {
+  const prefix = 'unrecognized-head:'
+  return (store.revision?.score.warnings ?? []).reduce((count, warning) =>
+    warning.startsWith(prefix) ? Math.max(count, Number(warning.slice(prefix.length)) || 0) : count, 0)
+})
 // AI 谱号抽查的结果：识别阶段可选调用大模型复核低把握谱号，只产出提示，不改音高。
 type ClefNotice = { measure: number; staff: number; kind: string; verdict: 'missing' | 'mismatch' | 'corrected'; model?: string; grade: number; confidence: number; score: number; confirmed: boolean }
 // 两类谱号警告都是结构化文本（clef-review:key=value;...），这里拆成界面能直接用的字段。
@@ -212,7 +217,15 @@ function removeKey(index: number) { store.numbering({ ...store.draft.numbering, 
 <!-- 提示这个音符的音高被人工改过，和识别结果不同 -->
           <p v-if="store.draft.pitches[store.selected.id]" class="field-help accent-text">{{ $t('inspector.pitchChanged') }}</p>
 <!-- 三个动作：手动放置数字、隐藏或显示数字、恢复自动排版位置 -->
-          <div class="note-actions"><UButton icon="i-lucide-move" color="neutral" variant="soft" :label="$t('inspector.place')" :disabled="!store.editable || !a" aria-keyshortcuts="P" :title="$t('inspector.placeShortcut')" @click="emit('place')" /><UButton :icon="store.placement(store.selected.id)?.hidden ? 'i-lucide-eye' : 'i-lucide-eye-off'" color="neutral" variant="ghost" :label="store.placement(store.selected.id)?.hidden ? $t('inspector.show') : $t('inspector.hide')" :disabled="!store.editable" @click="store.hide(store.selected.id)" /><UButton icon="i-lucide-rotate-ccw" color="neutral" variant="ghost" :label="$t('inspector.auto')" :disabled="!store.editable" @click="store.automatic(store.selected.id)" /><UButton v-if="store.selected.manual" icon="i-lucide-trash-2" color="error" variant="ghost" :label="$t('inspector.removeNote')" :disabled="!store.editable" @click="store.removeManualNote(store.selected.id)" /></div>
+          <div class="note-actions">
+            <UButton icon="i-lucide-move" color="neutral" variant="soft" :label="$t('inspector.place')" :disabled="!store.editable || !hasAnnotation"
+              aria-keyshortcuts="P" :title="$t('inspector.placeShortcut')" @click="emit('place')" />
+            <UButton :icon="store.placement(store.selected.id)?.hidden ? 'i-lucide-eye' : 'i-lucide-eye-off'" color="neutral" variant="ghost"
+              :label="store.placement(store.selected.id)?.hidden ? $t('inspector.show') : $t('inspector.hide')" :disabled="!store.editable" @click="store.hide(store.selected.id)" />
+            <UButton icon="i-lucide-rotate-ccw" color="neutral" variant="ghost" :label="$t('inspector.auto')" :disabled="!store.editable" @click="store.automatic(store.selected.id)" />
+            <UButton v-if="store.selected.manual" icon="i-lucide-trash-2" color="error" variant="ghost" :label="$t('inspector.removeNote')"
+              :disabled="!store.editable" @click="store.removeManualNote(store.selected.id)" />
+          </div>
           <p class="field-help">{{ $t('inspector.dragHelp') }}</p>
         </template>
 <!-- 没选中音符时的占位提示，告诉用户点画布上的音符 -->
@@ -229,6 +242,7 @@ function removeKey(index: number) { store.numbering({ ...store.draft.numbering, 
         <div><UIcon name="i-lucide-scan-eye" /><span>{{ $t('inspector.reviewTitle') }}</span></div>
         <p>{{ $t('inspector.reviewText') }}</p>
         <p v-if="unresolvedRhythm" role="status">{{ $t('inspector.unresolvedRhythm', { count: unresolvedRhythm }) }}</p>
+        <p v-if="unrecognizedHeads" role="status">{{ $t('inspector.unrecognizedHeads', { count: unrecognizedHeads }) }}</p>
         <p v-if="incompleteKeyHeads" role="status">{{ $t('inspector.incompleteKey', { count: incompleteKeyHeads }) }}</p>
         <p v-if="rejectedHeaderOctaves" role="status">{{ $t('inspector.rejectedHeader', { count: rejectedHeaderOctaves }) }}</p>
 <!-- AI 谱号抽查：只提示可疑谱号，不自动改音高 -->

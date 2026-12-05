@@ -1,6 +1,8 @@
 import { acceptHMRUpdate, defineStore, skipHydrate } from 'pinia'
 import { StorageSerializers, useSessionStorage, useStorage as useVueUseStorage } from '@vueuse/core'
-import { defaultAnnotationStyle, RecentScoreSchema, type AnnotationStyle, type Draft, type NoteAddition, type Numbering, type Pitch, type RecentScore } from '~~/shared/types/score'
+import { defaultAnnotationStyle, RecentScoreSchema, type Annotations, type AnnotationStyle, type Draft, type Note, type NoteAddition, type Numbering, type Pitch, type RecentScore, type Revision } from '~~/shared/types/score'
+import { previewNumberedLabel } from '~/utils/annotationPreview'
+import { renderAnnotatedPageToPng } from '~/utils/imageExport'
 import { applyDraftEdit, draftFingerprint, emptyDraft, normalizeDraft, parseStoredDraft, revisionBaseline, revisionPayload, snapshotPlacements, snapshotStyles, useDraftHistory } from '~/utils/draft'
 import { useConfirmStore } from './confirm'
 // 前端工作台的大脑（Pinia store）：保存当前打开哪份乐谱、第几页、选中哪些音符、
@@ -99,6 +101,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 // 是否对图片扫描件做自适应增强（Adaptive）；对拍照质量差的谱子有帮助。
   const enhanceScan = ref(false)
   const saving = ref(false)
+// 图片导出期间显示加载状态，避免重复点击生成多张画布。
+  const imageExporting = ref(false)
+// 分组导出的开关和进度；进度按张计数，显示“正在导出第几 / 共几张”。
+  const groupExporting = ref(false)
+  const groupExportProgress = ref({ done: 0, total: 0 })
 // ready 表示浏览器存储已初始化完成，避免在恢复完成前写回存储。
   const ready = ref(false)
 // 每次切换文档或页面都递增；异步请求回来发现 epoch 变了就丢弃结果。
@@ -106,8 +113,36 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 // 正在恢复草稿时置真，避免把恢复过程当成用户编辑写回存储。
   let restoring = false
 
-// 按小节、谱表、x 坐标、y 坐标排序，得到从头到尾的阅读顺序。
-  const notes = computed(() => [...(revision.value?.score.notes ?? [])].sort((a, b) => a.measure - b.measure || a.staff - b.staff || a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y))
+// 把当前页的手工补录和删除应用到工作台，再按阅读顺序排列。
+  const notes = computed(() => {
+    const score = revision.value?.score
+    if (!score) return []
+    const { addedNotes, removedNoteIds, pitches, numbering } = draft.value
+    const removed = new Set(removedNoteIds)
+    const retained = score.notes.filter(note => !removed.has(note.id))
+    const firstManualId = score.notes.reduce((minimum, note) => Math.min(minimum, note.interId), 0) - 1
+    const added = addedNotes.map((addition, index): Note => {
+      const pitch = pitches[addition.id] ?? addition.pitch
+      const label = previewNumberedLabel(pitch, addition.measure, numbering)
+        ?? previewNumberedLabel(pitch, addition.measure, score.numbering)!
+      return { ...addition, pitch, label, interId: firstManualId - index, manual: true, regionRecognized: false, chordId: null, staffInPart: 0 }
+    })
+    return [...retained, ...added].sort((a, b) => a.measure - b.measure || a.staff - b.staff || a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y)
+  })
+  type LayoutPreview = { annotations: Annotations; revision: Revision; draft: Draft; notes: Note[] }
+  const submittedLayout = shallowRef<{ pageId: string; version: number; preview: LayoutPreview } | null>(null)
+  const layoutPreview = computed<LayoutPreview | null>(() => {
+    const submitted = submittedLayout.value
+    const saved = revision.value
+    const layout = annotations.value
+    if (submitted && submitted.pageId === currentJobId.value && submitted.version === selectedVersion.value &&
+      (saved?.version !== submitted.version || saved.state === 'Queued' || saved.state === 'Processing' ||
+        (saved.state === 'Ready' && !layout))) return submitted.preview
+    return saved && layout ? { annotations: layout, revision: saved, draft: draft.value, notes: notes.value } : null
+  })
+  watch(layoutPreview, preview => {
+    if (submittedLayout.value && preview !== submittedLayout.value.preview) submittedLayout.value = null
+  })
 // 当前主选中音符；不存在时返回 null，检查器据此显示空状态。
   const selected = computed(() => notes.value.find(n => n.id === selectedId.value) ?? null)
 // 当前多选集合里的音符对象，批量修改样式时用。
@@ -176,7 +211,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 // 只有有修订、不是历史版本、不在保存或导出中，才允许编辑。
   const editable = computed(() => !!revision.value && !historical.value && !saving.value && !exporting.value)
 // 待手动放置的简谱数字数量，用于页头和检查器的黄色徽标。
-  const pending = computed(() => annotations.value?.annotations.filter(a => a.status === 'needs-manual-placement' && !placement(a.noteId)?.hidden).length ?? 0)
+  const pending = computed(() => annotations.value?.annotations.filter(a => a.status === 'needs-manual-placement' &&
+    !draft.value.removedNoteIds.includes(a.noteId) && !placement(a.noteId)?.hidden).length ?? 0)
 // 被用户隐藏的简谱数字数量。
   const hiddenCount = computed(() => notes.value.filter(n => placement(n.id)?.hidden).length)
 
@@ -210,7 +246,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }, { deep: true, flush: 'sync' })
 
 // 用一份草稿替换当前草稿：期间暂停历史记录，恢复后再清空撤销栈。
-  function restoreDraft(value: Draft) {
+  function restoreDraft(value: Partial<Draft>) {
     history.pause()
     // Normalize here so every later read can assume all five maps exist.
     draft.value = normalizeDraft(value)
@@ -393,8 +429,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     change(d => { d.styles = Object.fromEntries(Object.entries(d.styles ?? {}).filter(([key]) => !targets.includes(key))) })
   }
 // 撤销和重做只改本地草稿，不访问服务器；历史记录由 useDraftHistory 维护。
-  function undo() { if (editable.value) history.undo() }
-  function redo() { if (editable.value) history.redo() }
+  function undo() {
+    if (!editable.value) return
+    history.undo()
+    select(selection.value)
+  }
+  function redo() {
+    if (!editable.value) return
+    history.redo()
+    select(selection.value)
+  }
 // 保存草稿：把相对服务器修订的差异提交成新修订，成功后跟随到新版本。
 // expectedRevision 是乐观锁：服务器已有更新版本时保存会被拒绝，而不是覆盖。
   async function save(recalculate = false) {
@@ -409,72 +453,57 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const saved = revision.value
 // revisionPayload 只发送改过的部分；服务端据此合并出完整的新修订。
       const body = revisionPayload(draft.value, saved.score)
+      const preview = layoutPreview.value
 // 提交新修订；返回值里带着新版本号。
       const value = await server.revisionMutation.mutateAsync({ id, body: { expectedRevision: saved.version, ...body } })
       if (ticket !== epoch) return
 // 保存成功后删掉本地草稿，避免下次打开又恢复出已经保存的内容。
       if (storedDraftKey.value === oldDraftKey) storedDraft.value = null
-// 切到新生成的修订号并刷新所有查询，让界面显示刚保存的版本。
+// 新排版完成前继续显示刚提交的草稿。
+      submittedLayout.value = preview ? { pageId: id, version: value.version, preview } : null
       selectedVersion.value = value.version
-      await server.refresh()
+      await server.refresh({ includeSource: false })
 
     } catch (cause) { if (ticket === epoch) error.value = problem(cause) } finally { saving.value = false }
   }
 // 手工补录音符的上下文：画布点击位置，以及从最近音符继承的小节、谱表、声部和谱表组。
   type ManualNoteContext = { x: number; y: number; measure: number; part: number; staff: number; voice: number; system: number; pitch: Pitch }
-// 手工添加一个漏掉的音符：立即生成新修订，成功后跟随到新版本并选中它。
-// 当前草稿里的其他修改会一起提交，避免切换版本时丢失。
-  async function addManualNote(input: ManualNoteContext) {
-    if (!active.value || !currentJobId.value || !revision.value || !editable.value) return false
-    saving.value = true; error.value = ''; const ticket = epoch
-    const oldDraftKey = draftKey()
-    try {
-      const saved = revision.value
-      const score = saved.score
+// 补录先写入当前页草稿，保存时与其他校对一起提交。
+  function addManualNote(input: ManualNoteContext) {
+    const score = revision.value?.score
+    if (!currentJobId.value || !score || !editable.value) return false
 // 用五线谱行距估算符头大小，并保证矩形始终落在纸面内。
-      const size = Math.max(1, Math.min(30, Math.max(6, score.interline * 1.2), score.width, score.height))
-      const x = Math.max(0, Math.min(score.width - size, input.x - size / 2))
-      const y = Math.max(0, Math.min(score.height - size, input.y - size / 2))
-      const id = crypto.randomUUID()
-      const addition: NoteAddition = {
-        id, measure: input.measure, part: input.part, staff: input.staff, voice: input.voice, system: input.system,
-        pitch: clone(input.pitch),
-        bounds: { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, width: Math.round(size * 100) / 100, height: Math.round(size * 100) / 100 },
-        placement: null,
-        style: null,
-      }
-      const body = revisionPayload(draft.value, score, [addition])
-      const value = await server.revisionMutation.mutateAsync({ id: currentJobId.value, body: { expectedRevision: saved.version, ...body } })
-      if (ticket !== epoch) return false
-      if (storedDraftKey.value === oldDraftKey) storedDraft.value = null
-      selectedVersion.value = value.version
-// 修订到达后 notes 会包含这个 id；先设主选中，检查器随后自动显示它。
-      selectedId.value = id
-      await server.refresh()
-      return true
-    } catch (cause) { if (ticket === epoch) error.value = problem(cause); return false }
-    finally { saving.value = false }
+    const round = (value: number) => Math.round(value * 100) / 100
+    const size = round(Math.max(1, Math.min(30, Math.max(6, score.interline * 1.2), score.width, score.height)))
+    const x = round(Math.max(0, Math.min(score.width - size, input.x - size / 2)))
+    const y = round(Math.max(0, Math.min(score.height - size, input.y - size / 2)))
+    const addition: NoteAddition = {
+      id: crypto.randomUUID(), measure: input.measure, part: input.part, staff: input.staff, voice: input.voice, system: input.system,
+      pitch: clone(input.pitch),
+      bounds: { x, y, width: size, height: size },
+      placement: null,
+      style: null,
+    }
+    change(value => { value.addedNotes.push(addition) })
+    select([addition.id])
+    return true
   }
-// 删除手工添加的音符：只允许 manual 音符，先确认，再生成新修订。
+// 删除手工音符也写入草稿，让添加、删除和撤销可在同一次保存中协调。
   async function removeManualNote(id: string) {
     const note = notes.value.find(value => value.id === id)
     if (!note?.manual || !editable.value) return false
+    const ticket = epoch
     if (!await confirmation.ask({ title: t('score.removeNoteTitle'), description: t('score.removeNoteDescription'), confirmLabel: t('score.removeNoteConfirm') })) return false
-    if (!active.value || !currentJobId.value || !revision.value || !editable.value) return false
-    saving.value = true; error.value = ''; const ticket = epoch
-    const oldDraftKey = draftKey()
-    try {
-      const saved = revision.value
-      const body = revisionPayload(draft.value, saved.score, [], [id])
-      const value = await server.revisionMutation.mutateAsync({ id: currentJobId.value, body: { expectedRevision: saved.version, ...body } })
-      if (ticket !== epoch) return false
-      if (storedDraftKey.value === oldDraftKey) storedDraft.value = null
-      selectedVersion.value = value.version
-      selectedId.value = null; clearSelection()
-      await server.refresh()
-      return true
-    } catch (cause) { if (ticket === epoch) error.value = problem(cause); return false }
-    finally { saving.value = false }
+    if (ticket !== epoch || !editable.value || !notes.value.some(value => value.id === id)) return false
+    change(value => {
+      if (value.addedNotes.some(addition => addition.id === id)) value.addedNotes = value.addedNotes.filter(addition => addition.id !== id)
+      else value.removedNoteIds.push(id)
+      value.pitches = Object.fromEntries(Object.entries(value.pitches).filter(([key]) => key !== id))
+      value.placements = Object.fromEntries(Object.entries(value.placements).filter(([key]) => key !== id))
+      value.styles = Object.fromEntries(Object.entries(value.styles).filter(([key]) => key !== id))
+    })
+    clearSelection()
+    return true
   }
 // 查看历史版本：有未保存草稿时先确认，因为切版本会丢弃当前草稿。
   async function showVersion(version: number) {
@@ -482,15 +511,70 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 // 重置恢复标记和选择，让修订到达后按新版本重新恢复草稿。
     restoredRevision = ''; selectedId.value = null; clearSelection(); selectedVersion.value = version
   }
+// 用临时 URL 触发浏览器下载，1 秒后释放 URL，给下载留出启动时间。
+  function downloadBlob(blob: Blob, name: string) {
+    const url = URL.createObjectURL(blob); const link = document.createElement('a')
+    link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 // 下载当前页的标注 PDF：要求修订已排版完成且没有未保存改动。
   async function download() {
     if (!active.value || !currentJobId.value || !revision.value || revision.value.state !== 'Ready' || dirty.value) return
     try {
       const blob = await server.artifact(currentJobId.value, revision.value.version)
-      const url = URL.createObjectURL(blob); const link = document.createElement('a')
-// 用临时 URL 触发浏览器下载，1 秒后释放 URL，给下载留出启动时间。
-      link.href = url; link.download = t('store.annotatedFile', { name: active.value.name.replace(/\.[^.]+$/, ''), version: revision.value.version }); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      downloadBlob(blob, t('store.annotatedFile', { name: active.value.name.replace(/\.[^.]+$/, ''), version: revision.value.version }))
     } catch (cause) { error.value = problem(cause) }
+  }
+// 导出当前页为 PNG：把该修订已经排版好的标注 PDF 交给 PDF.js，以 300 DPI 光栅化。
+  async function exportImage() {
+    if (imageExporting.value || !active.value || !currentJobId.value || !revision.value || revision.value.state !== 'Ready' || dirty.value) return
+    const id = currentJobId.value
+    const version = revision.value.version
+    const name = active.value.name.replace(/\.[^.]+$/, '')
+    imageExporting.value = true
+    try {
+      const blob = await server.artifact(id, version)
+      const image = await renderAnnotatedPageToPng(blob)
+      downloadBlob(image, t('store.annotatedImage', { name, version }))
+    } catch (cause) {
+      error.value = cause instanceof Error && cause.message === 'image-export-failed' ? t('store.imageExportFailed') : problem(cause)
+    } finally { imageExporting.value = false }
+  }
+// 分组导出：按页面拆成若干组，每组逐页生成 PNG；一组下载完再处理下一组。
+  async function exportPageGroups(groups: number[][]) {
+    if (groupExporting.value || !active.value || !multiPage.value || dirty.value || !groups.length) return false
+    const pageMap = new Map(pages.value.map(page => [page.number, page]))
+    const pageNumbers = groups.flat()
+    if (!pageNumbers.length || pageNumbers.some(number => {
+      const page = pageMap.get(number)
+      return !page || page.state !== 'Ready' || page.exportState !== 'Ready'
+    })) return false
+// 先固定乐谱名，下载过程中切换页面也不会影响这一批文件的名字。
+    const name = active.value.name.replace(/\.[^.]+$/, '')
+    const total = pageNumbers.length
+    groupExportProgress.value = { done: 0, total }
+    groupExporting.value = true
+    try {
+      let groupNumber = 0
+      for (const group of groups) {
+        groupNumber += 1
+        for (const number of group) {
+          const page = pageMap.get(number)
+          if (!page) continue
+          const blob = await server.artifact(page.id, page.currentRevision)
+          const image = await renderAnnotatedPageToPng(blob)
+          downloadBlob(image, t('store.groupAnnotatedImage', { name, group: groupNumber, page: page.number, version: page.currentRevision }))
+          groupExportProgress.value = { done: groupExportProgress.value.done + 1, total }
+// 一次点击触发多个下载时浏览器可能要求授权，留出间隔让每个下载开始。
+          await new Promise(resolve => setTimeout(resolve, 300))
+        }
+      }
+      return true
+    } catch (cause) {
+      error.value = cause instanceof Error && cause.message === 'image-export-failed' ? t('store.imageExportFailed') : problem(cause)
+      return false
+    } finally {
+      groupExporting.value = false
+    }
   }
 // 请求把多页标注合并成一份 PDF。
   async function exportDocument() {
@@ -504,8 +588,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!active.value || documentExport.value?.state !== 'Ready') return
     try {
       const blob = await server.artifact(active.value.id, documentExport.value.version)
-      const url = URL.createObjectURL(blob); const link = document.createElement('a')
-      link.href = url; link.download = t('store.fullAnnotatedFile', { name: active.value.name.replace(/\.[^.]+$/, ''), version: documentExport.value.version }); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      downloadBlob(blob, t('store.fullAnnotatedFile', { name: active.value.name.replace(/\.[^.]+$/, ''), version: documentExport.value.version }))
     } catch (cause) { error.value = problem(cause) }
   }
 // 对任务发命令（取消或重试），成功后刷新状态；失败返回 false 供调用方判断。
@@ -547,10 +630,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function dispose() { ++epoch }
   return {
 // 对组件公开的全部状态和动作；未列出的内部变量只在 store 内部使用。
-    recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, draft, canUndo, canRedo, uploading, enhanceScan, saving, error, ready,
-    currentJobId, musicXml: server.musicXml,
+    recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, draft, canUndo, canRedo, uploading, enhanceScan, saving, imageExporting, groupExporting, groupExportProgress, error, ready,
+    currentJobId, layoutPreview, musicXml: server.musicXml,
     notes, selected, selectedNotes, selection, selectionRegion, historical, dirty, processing, exporting, editable, pending, hiddenCount,
-    init, open, upload, select, toggle, selectRegion, selectStaffMeasure, clearSelection, styleOf, styleOverridden, styleTargets, setStyle, resetStyle, example, selectPage, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, undo, redo, save, addManualNote, removeManualNote, showVersion, download, exportDocument, downloadDocument, command, rerecognizePage, rerecognizeSelection, home, forget, dispose, poll
+    init, open, upload, select, toggle, selectRegion, selectStaffMeasure, clearSelection, styleOf, styleOverridden, styleTargets, setStyle, resetStyle, example, selectPage, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, undo, redo, save, addManualNote, removeManualNote, showVersion, download, exportImage, exportPageGroups, exportDocument, downloadDocument, command, rerecognizePage, rerecognizeSelection, home, forget, dispose, poll
   }
 })
 

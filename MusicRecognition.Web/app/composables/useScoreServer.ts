@@ -113,8 +113,14 @@ export function useScoreServer(active: Ref<RecentScore | null>, pageNumber: Ref<
     if (input.action === 'cancel') return (await sdk.createCancellation(access(input.id))).data
     return (await sdk.createRetry({ ...access(input.id), body: input.region ? { region: input.region } : null })).data
   } })
-// 让这份乐谱的所有查询重新拉取一遍；上传、保存、取消后调用。
-  async function refresh() { await cache.invalidateQueries({ queryKey: prefix.value }) }
+// 保存修订时可复用原稿 Blob，让画布保留已绘制的页面。
+  async function refresh({ includeSource = true } = {}) {
+    const queryKey = prefix.value
+    await cache.invalidateQueries({
+      queryKey,
+      predicate: includeSource ? undefined : query => query.queryKey[queryKey.length] !== 'source',
+    })
+  }
 // 下载某一版已经排版好的标注 PDF（用户点导出时用）。
   async function artifact(id: string, version: number) {
     return (await sdk.getAnnotatedPdf({ ...access(id), path: { id, version }, parseAs: 'blob' })).data as Blob

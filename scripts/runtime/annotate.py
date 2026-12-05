@@ -24,6 +24,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from pdf_geometry import geometry_for
 from pitch_validation import musicxml_pitches, validate_pitches
+from recognition_validation import blocking_unsupported, drop_heads, record_unrecognized
 # 这个文件把简谱数字（label）画到原谱上：读识别结果和 C# 算好的标注（annotation），
 # 再为每个音找一块不压墨迹的空白，把数字渲染（render）成 PDF 叠层（overlay）。
 # 原谱的绘图指令一个字节都不改，标注只是叠上去的一层，随时可以去掉。
@@ -577,9 +578,10 @@ def main():
     image = Image.open(args.image).convert("RGB")
     # 读识别结果；后面所有坐标都以这张识别图为坐标系。
     data = json.loads(args.notes.read_text(encoding="utf-8"))
-    # 引擎报告了不支持的谱面结构就拒绝，避免画出错误简谱。
-    if data["unsupported"]:
-        raise ValueError(f"Unsupported OMR structures: {data['unsupported']}")
+    # 未挂接/单线谱符头允许缺失并转成黄色警告；音高不确定的结构仍然拒绝。
+    blocking = blocking_unsupported(data.get("unsupported"))
+    if blocking:
+        raise ValueError(f"Unsupported OMR structures: {blocking}")
     # 图片尺寸和页号必须与识别记录一致，否则所有坐标都会错位。
     if image.size != (data["width"], data["height"]) or data["sheet"] != 1:
         raise ValueError("This PoC only supports a single unscaled image and identical engine dimensions")
@@ -601,13 +603,23 @@ def main():
     pdfmetrics.registerFont(TTFont("PocFont", str(args.font)))
     notes: list[dict[str, Any]] = data["notes"]
     recognized_head_count = len(notes)
-    # 符头 id 必须唯一、数量对得上，坐标也必须落在图内。
-    assert len({n["interId"] for n in notes}) == len(notes) == data["headCount"]
+    # 部分识别允许少符头，但 id 必须唯一、数量不能超过符头总数。
+    if len({n["interId"] for n in notes}) != len(notes) or len(notes) > data["headCount"]:
+        raise ValueError("Duplicated note anchors or note count exceeds head count")
+    record_unrecognized(data)
     assert all(0 <= n['bounds'][0] < image.width and 0 <= n['bounds'][1] < image.height for n in notes)
     # 统计识别出的音高，并与 MusicXML 对账，结果写进 metrics。
     pitches = Counter((n["step"], n["alter"], n["octave"], n["staffInPart"]) for n in notes)
     xml_pitches = musicxml_pitches(args.mxl)
-    pitch_validation = validate_pitches(data, args.mxl)
+    pitch_validation = validate_pitches(data, args.mxl, allow_missing_assigned=bool(data.get("unsupported")))
+    missing_assigned = pitch_validation.get("missingAssignedHeadIds") or []
+    if missing_assigned:
+        drop_heads(data, missing_assigned)
+        if not data["notes"]:
+            raise ValueError("No notes remain after partial validation")
+        notes = data["notes"]
+        recognized_head_count = len(notes)
+        record_unrecognized(data)
     # 读 C# 标注；没有 --labels 就走旧的固定 C 模式。
     labels = json.loads(args.labels.read_text(encoding="utf-8")) if args.labels else None
     # 区域重识别替换掉的旧符头编号；只有带 labels 时才允许出现。

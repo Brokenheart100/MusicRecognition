@@ -37,17 +37,18 @@ const canvas = ref<CanvasHandle>()
 const unannotatedCount = computed(() => canvas.value?.unannotatedCount ?? 0)
 // 手工补录：画布进入点击模式，选中位置后打开音高选择框。
 const addOpen = ref(false)
+// 分组导出弹窗的开关；导出动作本身由 store 负责，组件只负责收集页数设置。
+const groupOpen = ref(false)
 const addContext = ref<AddNoteContext | null>(null)
 const addPosition = computed(() => addContext.value
   ? t('score.addNotePosition', { measure: addContext.value.measure, staff: addContext.value.staff })
   : '')
 function beginAddNote() { addContext.value = null; canvas.value?.beginAddNote() }
 function onAddNote(context: AddNoteContext) { addContext.value = context; addOpen.value = true }
-// 保存成功才关闭弹窗；失败时保留用户选择的音高，方便重试。
-async function confirmAdd(pitch: Pitch) {
+function confirmAdd(pitch: Pitch) {
   const context = addContext.value
   if (!context) return
-  if (await store.addManualNote({ ...context, pitch })) { addOpen.value = false; addContext.value = null }
+  if (store.addManualNote({ ...context, pitch })) { addOpen.value = false; addContext.value = null }
 }
 
 // 页面级的键盘快捷键通过这些方法操作画布（页面持有本组件的 ref）。
@@ -156,97 +157,103 @@ const failureDescription = computed(() => {
 </script>
 
 <template>
-<!-- 工作区根节点：页头、识别状态、分页导航、编辑区依次纵向排列 -->
+  <!-- 工作区根节点：页头、识别状态、分页导航、编辑区依次纵向排列 -->
   <main class="score-workspace">
-<!-- 页头：文件名、整体状态、音符和页数统计，以及保存和导出按钮 -->
+    <!-- 页头：文件名、整体状态、音符和页数统计，以及保存和导出按钮 -->
     <div class="document-header">
       <div>
         <p class="eyebrow">YOUR SCORE, A LITTLE CLEARER.</p>
-<!-- 文件名去掉扩展名，作为这份乐谱的标题 -->
+        <!-- 文件名去掉扩展名，作为这份乐谱的标题 -->
         <h1>{{ store.active?.name.replace(/\.[^.]+$/, '') }}</h1>
-<!-- 状态文字；旁边是音符总数和多页时的第几页、共几页 -->
+        <!-- 状态文字；旁边是音符总数和多页时的第几页、共几页 -->
         <p class="document-status" role="status"><span class="status-dot"
             :class="{ amber: store.dirty || failed, pulse: store.processing || store.exporting }" />{{ stateText
-            }}<span v-if="store.annotations" class="note-count">{{ $t('score.noteCount', { count:
-              store.notes.length }) }}</span><span v-if="store.multiPage" class="note-count">{{
-                $t('score.pageOf', { page: store.pageNumber, total: store.documentJob?.pageCount }) }}</span></p>
-<!-- 识别时用了图像增强（Adaptive），额外标注一句 -->
+            }}<span v-if="store.layoutPreview" class="note-count">{{ $t('score.noteCount', {
+            count:
+              store.layoutPreview.notes.length
+          }) }}</span><span v-if="store.multiPage" class="note-count">{{
+              $t('score.pageOf', { page: store.pageNumber, total: store.documentJob?.pageCount }) }}</span></p>
+        <!-- 识别时用了图像增强（Adaptive），额外标注一句 -->
         <p v-if="store.job?.preprocessing === 'Adaptive'" class="enhancement-status">{{
           $t('score.enhancementUsed') }}</p>
       </div>
-<!-- 右侧操作区：保存、导出当前页或整份 PDF、打开或关闭检查器 -->
+      <!-- 右侧操作区：保存、导出当前页或整份 PDF、打开或关闭检查器 -->
       <div class="document-actions">
-<!-- 保存：只有存在未保存改动且当前可编辑时才可点，快捷键 Ctrl/⌘+S -->
+        <!-- 保存：只有存在未保存改动且当前可编辑时才可点，快捷键 Ctrl/⌘+S -->
         <UButton v-if="store.revision" icon="i-lucide-check" :label="$t('score.save')" :loading="store.saving"
           :disabled="!store.dirty || !store.editable" :title="saveHint" aria-keyshortcuts="Control+S Meta+S"
           class="save-button" @click="store.save()" />
-<!-- 导出当前页标注 PDF；修订没就绪或有未保存改动时禁用 -->
-        <UButton icon="i-lucide-download"
-          :label="store.multiPage ? $t('score.exportPage') : $t('score.exportPdf')" color="neutral" variant="outline"
-          :disabled="store.revision?.state !== 'Ready' || store.dirty" @click="store.download()" />
-<!-- 多页时才有导出整份按钮：所有页就绪才能合并，已就绪则变成下载 -->
+        <!-- 导出当前页标注 PDF；修订没就绪或有未保存改动时禁用 -->
+        <UButton icon="i-lucide-download" :label="store.multiPage ? $t('score.exportPage') : $t('score.exportPdf')"
+          color="neutral" variant="outline" :disabled="store.revision?.state !== 'Ready' || store.dirty"
+          @click="store.download()" />
+        <!-- 导出当前页标注图片：把同一版标注 PDF 渲染成 300 DPI PNG -->
+        <UButton icon="i-lucide-image-down" :label="$t('score.exportImage')" color="neutral" variant="outline"
+          :title="$t('score.exportImageHint')" :loading="store.imageExporting"
+          :disabled="store.revision?.state !== 'Ready' || store.dirty || store.imageExporting"
+          @click="store.exportImage()" />
+        <!-- 多页时提供按页分组导出，每页仍生成独立 PNG -->
+        <UButton v-if="store.multiPage" icon="i-lucide-images" :label="$t('score.groupExport')" color="neutral"
+          variant="outline" :disabled="store.dirty || store.groupExporting" @click="groupOpen = true" />
+        <!-- 多页时才有导出整份按钮：所有页就绪才能合并，已就绪则变成下载 -->
         <UButton v-if="store.multiPage" icon="i-lucide-files"
           :label="store.documentExport?.state === 'Ready' ? $t('score.downloadDocument') : store.documentExport?.state === 'Failed' ? $t('score.retryDocumentExport') : $t('score.exportDocument')"
           color="primary"
           :loading="store.documentExport?.state === 'Queued' || store.documentExport?.state === 'Processing'"
           :disabled="!allPagesReady || store.dirty || store.documentExport?.state === 'Queued' || store.documentExport?.state === 'Processing'"
           @click="store.documentExport?.state === 'Ready' ? store.downloadDocument() : store.exportDocument()" />
-<!-- 显示或隐藏右侧检查器 -->
+        <!-- 显示或隐藏右侧检查器 -->
         <UButton icon="i-lucide-sliders-horizontal" color="neutral" :variant="inspector ? 'soft' : 'ghost'"
           :aria-label="$t('score.toggleInspector')" @click="inspector = !inspector" />
       </div>
     </div>
 
-<!-- 识别操作条：重新识别当前页，或用徽标跳到未标注的音符 -->
-    <div v-if="store.job" class="recognition-actions" role="group"
-      :aria-label="$t('score.recognitionActionsAria')">
-<!-- 重新识别当前页：任务完成或存在未保存改动时会先弹确认 -->
-      <UButton icon="i-lucide-refresh-cw" size="sm" color="neutral" variant="soft"
-        :label="$t('score.rerecognizePage')" :loading="store.processing"
-        :disabled="!store.currentJobId || store.processing || store.exporting"
+    <!-- 识别操作条：重新识别当前页，或用徽标跳到未标注的音符 -->
+    <div v-if="store.job" class="recognition-actions" role="group" :aria-label="$t('score.recognitionActionsAria')">
+      <!-- 重新识别当前页：任务完成或存在未保存改动时会先弹确认 -->
+      <UButton icon="i-lucide-refresh-cw" size="sm" color="neutral" variant="soft" :label="$t('score.rerecognizePage')"
+        :loading="store.processing" :disabled="!store.currentJobId || store.processing || store.exporting"
         @click="store.rerecognizePage()" />
-<!-- 选中音符后出现：只重识别这些音符所在区域，区域外保持不变 -->
-      <UButton v-if="store.selection.length" icon="i-lucide-scan-search" size="sm"
-        color="warning" variant="soft"
+      <!-- 选中音符后出现：只重识别这些音符所在区域，区域外保持不变 -->
+      <UButton v-if="store.selection.length" icon="i-lucide-scan-search" size="sm" color="warning" variant="soft"
         :label="$t('score.rerecognizeSelection', { count: store.selection.length })"
         :disabled="store.processing || store.exporting || store.revision?.state !== 'Ready'"
         @click="store.rerecognizeSelection()" />
-<!-- 有音符缺少简谱数字时出现，点击逐个跳转补标注 -->
-      <UButton v-if="unannotatedCount" icon="i-lucide-list-checks" size="sm"
-        color="warning" variant="soft"
+      <!-- 有音符缺少简谱数字时出现，点击逐个跳转补标注 -->
+      <UButton v-if="unannotatedCount" icon="i-lucide-list-checks" size="sm" color="warning" variant="soft"
         :label="$t('score.unannotatedAction', { count: unannotatedCount })"
         :disabled="store.processing || store.exporting" @click="canvas?.nextUnannotated()" />
-<!-- 手工补录漏掉的音符：只在原文视图可用，点击后在画布上选位置 -->
-      <UButton v-if="scoreView === 'original' && store.revision" icon="i-lucide-plus" size="sm"
-        color="neutral" variant="soft" :label="$t('score.addNote')" :disabled="!store.editable"
-        @click="beginAddNote" />
+      <!-- 手工补录漏掉的音符：只在原文视图可用，点击后在画布上选位置 -->
+      <UButton v-if="scoreView === 'original' && store.revision" icon="i-lucide-plus" size="sm" color="neutral"
+        variant="soft" :label="$t('score.addNote')" :disabled="!store.editable" @click="beginAddNote" />
     </div>
 
-<!-- 多页缩略导航：每页一个按钮，显示页码和该页的识别、排版状态 -->
-<!-- 只有多页文档才显示，单页时整块隐藏 -->
+    <!-- 多页缩略导航：每页一个按钮，显示页码和该页的识别、排版状态 -->
+    <!-- 只有多页文档才显示，单页时整块隐藏 -->
     <nav v-if="store.multiPage" class="page-navigation glass" :aria-label="$t('score.pageNavAria')">
       <div class="page-navigation-heading"><strong>{{ $t('score.pageNavTitle') }}</strong><span>{{
-        $t('score.pageNavDone', { done: store.pages.filter(p => p.state === 'Ready').length, total:
-          store.documentJob?.pageCount }) }}</span></div>
+        $t('score.pageNavDone', {
+          done: store.pages.filter(p => p.state === 'Ready').length, total:
+            store.documentJob?.pageCount
+        })}}</span></div>
       <div class="page-navigation-list">
-<!-- 每页按钮的文案来自 pageStatus，点击切换到该页 -->
+        <!-- 每页按钮的文案来自 pageStatus，点击切换到该页 -->
         <UButton v-for="page in store.pages" :key="page.id" color="neutral" variant="ghost" size="sm"
           class="page-navigation-item"
           :class="{ active: store.pageNumber === page.number, failed: page.state === 'Failed' }"
           :aria-current="store.pageNumber === page.number ? 'page' : undefined"
-          :ui="{ base: 'justify-start font-normal hover:bg-transparent' }"
-          @click="store.selectPage(page.number)">
+          :ui="{ base: 'justify-start font-normal hover:bg-transparent' }" @click="store.selectPage(page.number)">
           <span class="page-navigation-number">{{ String(page.number).padStart(2, '0') }}</span>
           <span class="page-navigation-state">{{ pageStatus(page) }}</span>
         </UButton>
       </div>
-<!-- 整份导出失败时显示错误码；否则显示导出说明 -->
+      <!-- 整份导出失败时显示错误码；否则显示导出说明 -->
       <p v-if="store.documentExport?.state === 'Failed'" class="page-export-error" role="alert">{{
         $t('score.exportFailed', { code: store.documentExport.errorCode }) }}</p>
       <p v-else class="page-export-hint">{{ $t('score.exportHint') }}</p>
     </nav>
 
-<!-- 任务运行、失败或取消时出现的状态卡：说明、取消、重试或换文件 -->
+    <!-- 任务运行、失败或取消时出现的状态卡：说明、取消、重试或换文件 -->
     <div v-if="store.processing || store.exporting || failed || store.job?.state === 'Cancelled'"
       class="processing-card glass" aria-live="polite">
       <div class="processing-symbol">
@@ -257,41 +264,41 @@ const failureDescription = computed(() => {
       <div><strong>{{ stateText }}</strong>
         <p>{{ failed ? failureDescription : store.job?.state === 'Cancelled' ? $t('score.cancelledNote') :
           $t('score.processingNote')
-        }}</p>
+          }}</p>
       </div>
-<!-- 只有任务还在排队或处理中才给取消按钮 -->
-      <UButton v-if="['Queued', 'Processing'].includes(store.job?.state ?? '')"
-        :label="$t('score.cancelRecognition')" color="neutral" variant="ghost" @click="store.command('cancel')" />
-<!-- 可重试的失败或取消状态下给重试；不可恢复的错误不显示 -->
+      <!-- 只有任务还在排队或处理中才给取消按钮 -->
+      <UButton v-if="['Queued', 'Processing'].includes(store.job?.state ?? '')" :label="$t('score.cancelRecognition')"
+        color="neutral" variant="ghost" @click="store.command('cancel')" />
+      <!-- 可重试的失败或取消状态下给重试；不可恢复的错误不显示 -->
       <UButton
         v-if="!unsupportedInput && !deterministicFailure && ['Failed', 'Cancelled'].includes(store.job?.state ?? '')"
         :label="$t('score.retryRecognition')" color="neutral" variant="soft" @click="store.command('retry')" />
-<!-- 页数超限、加密这类问题，直接引导用户重新选文件 -->
+      <!-- 页数超限、加密这类问题，直接引导用户重新选文件 -->
       <UButton v-if="unsupportedInput" :label="$t('score.chooseAnother')" color="neutral" variant="soft"
         @click="emit('pick')" />
     </div>
 
-<!-- 编辑区两栏：左边纸张画布，右边检查器（窄屏时检查器变成抽屉） -->
+    <!-- 编辑区两栏：左边纸张画布，右边检查器（窄屏时检查器变成抽屉） -->
     <div class="editor-layout" :class="{ 'show-inspector': inspector && scoreView === 'original' }">
-<!-- 左侧纸张面板：工具栏、页签、筛选器和画布 -->
+      <!-- 左侧纸张面板：工具栏、页签、筛选器和画布 -->
       <section class="sheet-panel" :aria-label="$t('score.sheetAria')">
-<!-- 纸张工具栏：当前视图名称、页码、修订版本号、历史版本提示 -->
+        <!-- 纸张工具栏：当前视图名称、页码、修订版本号、历史版本提示 -->
         <div class="sheet-toolbar glass">
-<!-- 左侧显示当前查看的是原文标注还是 MusicXML，以及修订版本号 -->
+          <!-- 左侧显示当前查看的是原文标注还是 MusicXML，以及修订版本号 -->
           <div class="sheet-toolbar-left"><span class="paper-icon">
               <UIcon name="i-lucide-file-music" />
             </span><span class="page-label">{{ scoreView ===
               'musicxml' ? 'MusicXML' : $t('score.overlay') }} <small>{{
                 String(store.pageNumber).padStart(2, '0') }} / {{
-                String(store.documentJob?.pageCount ?? 1).padStart(2, '0') }}</small></span><span
-              v-if="store.revision" class="version-tag">v{{ store.revision.version }}</span>
-<!-- 正在看历史版本时，给一个回到最新的快捷按钮 -->
-            <UButton v-if="store.historical" size="xs" color="neutral" variant="soft"
-              :label="$t('score.backToLatest')" @click="store.showVersion(store.job?.currentRevision ?? 1)" />
+                  String(store.documentJob?.pageCount ?? 1).padStart(2, '0') }}</small></span><span v-if="store.revision"
+              class="version-tag">v{{ store.revision.version }}</span>
+            <!-- 正在看历史版本时，给一个回到最新的快捷按钮 -->
+            <UButton v-if="store.historical" size="xs" color="neutral" variant="soft" :label="$t('score.backToLatest')"
+              @click="store.showVersion(store.job?.currentRevision ?? 1)" />
           </div>
-<!-- 撤销、重做和版本下拉：撤销只针对本地草稿，版本下拉用于查看已保存修订 -->
+          <!-- 撤销、重做和版本下拉：撤销只针对本地草稿，版本下拉用于查看已保存修订 -->
           <div class="sheet-toolbar-right">
-<!-- 撤销和重做按钮：能不能点由本地草稿历史决定 -->
+            <!-- 撤销和重做按钮：能不能点由本地草稿历史决定 -->
             <UTooltip :text="$t('score.undoTitle')">
               <UButton icon="i-lucide-undo-2" color="neutral" variant="ghost" size="sm" :aria-label="$t('score.undo')"
                 :disabled="!store.canUndo || !store.editable" @click="store.undo()" />
@@ -300,51 +307,49 @@ const failureDescription = computed(() => {
               <UButton icon="i-lucide-redo-2" color="neutral" variant="ghost" size="sm" :aria-label="$t('score.redo')"
                 :disabled="!store.canRedo || !store.editable" @click="store.redo()" />
             </UTooltip><span class="toolbar-divider" />
-<!-- 版本下拉：选中旧版本会进入只读的历史查看模式 -->
+            <!-- 版本下拉：选中旧版本会进入只读的历史查看模式 -->
             <USelect v-if="store.job?.currentRevision" :model-value="store.revision?.version" :items="versionItems"
               size="sm" :aria-label="$t('score.versionAria')" class="version-select"
               @update:model-value="store.showVersion(Number($event))" />
           </div>
         </div>
-<!-- 历史版本提示条：说明当前看到的是旧版本，不能编辑 -->
+        <!-- 历史版本提示条：说明当前看到的是旧版本，不能编辑 -->
         <div v-if="store.historical" class="history-notice">
           <UIcon name="i-lucide-history" /> {{ $t('score.historyNotice') }}
         </div>
-<!-- 原文和 MusicXML 预览切换页签 -->
+        <!-- 原文和 MusicXML 预览切换页签 -->
         <div v-if="store.revision" class="flex flex-wrap gap-2 px-4 py-3" role="group"
           :aria-label="$t('score.viewsAria')">
           <UTabs v-model="scoreViewMode" :items="scoreViewItems" :content="false" size="xs" class="shrink-0"
             :ui="{ trigger: 'text-[11px] px-3' }" />
         </div>
-<!-- 谱表、声部筛选，以及待手动放置数量按钮 -->
+        <!-- 谱表、声部筛选，以及待手动放置数量按钮 -->
         <div v-if="store.revision && scoreView === 'original'" class="score-filters">
           <USelect v-model="staff" :items="staffOptions" size="sm" :aria-label="$t('score.selectStaff')" />
           <USelect v-model="voice" :items="voiceOptions" size="sm" :aria-label="$t('score.selectVoice')" />
-<!-- 有自动排版失败、需要手动放置的数字时出现 -->
+          <!-- 有自动排版失败、需要手动放置的数字时出现 -->
           <UButton v-if="store.pending" color="warning" variant="soft" size="xs"
-            class="ms-auto shrink-0 whitespace-nowrap" :ui="{ base: 'text-[10px]' }"
-            @click="canvas?.nextPending()">
+            class="ms-auto shrink-0 whitespace-nowrap" :ui="{ base: 'text-[10px]' }" @click="canvas?.nextPending()">
             <span class="status-dot amber" /> {{ $t('score.pendingChip', { count: store.pending }) }}
           </UButton>
         </div>
-<!-- 画布依赖浏览器 API（PDF.js、DOM 测量），所以只在客户端渲染 -->
+        <!-- 画布依赖浏览器 API（PDF.js、DOM 测量），所以只在客户端渲染 -->
         <ClientOnly>
-<!-- 服务端渲染阶段显示 fallback 里的加载文案 -->
-<!-- MusicXML 预览：用重新排版后的谱面展示，和原文画布互斥 -->
-          <MusicXmlPreview v-if="scoreView === 'musicxml' && store.revision" :key="store.currentJobId"
-            :zoom="zoom" />
-<!-- 原谱画布；传入缩放、是否显示简谱、谱表与声部筛选 -->
-          <ScoreCanvas v-else ref="canvas" :zoom="zoom" :labels="labels" :staff="staff" :voice="voice" @add-note="onAddNote" /><template
-            #fallback>
+          <!-- 服务端渲染阶段显示 fallback 里的加载文案 -->
+          <!-- MusicXML 预览：用重新排版后的谱面展示，和原文画布互斥 -->
+          <MusicXmlPreview v-if="scoreView === 'musicxml' && store.revision" :key="store.currentJobId" :zoom="zoom" />
+          <!-- 原谱画布；传入缩放、是否显示简谱、谱表与声部筛选 -->
+          <ScoreCanvas v-else ref="canvas" :zoom="zoom" :labels="labels" :staff="staff" :voice="voice"
+            @add-note="onAddNote" /><template #fallback>
             <div class="preview-loading">{{ $t('score.loading') }}</div>
           </template>
         </ClientOnly>
-<!-- 底部视图工具条：简谱和原文切换、缩放按钮、整页适配 -->
+        <!-- 底部视图工具条：简谱和原文切换、缩放按钮、整页适配 -->
         <div class="view-dock glass">
           <UTabs v-if="scoreView === 'original'" v-model="labelMode" :items="labelItems" :content="false" size="xs"
             class="shrink-0" :ui="{ trigger: 'text-[10px]' }" /><span class="toolbar-divider" />
-<!-- 缩放只影响画布显示比例，不改动标注坐标 -->
-<!-- 缩小、放大每次 25%，整页适配恢复 100% -->
+          <!-- 缩放只影响画布显示比例，不改动标注坐标 -->
+          <!-- 缩小、放大每次 25%，整页适配恢复 100% -->
           <UButton icon="i-lucide-minus" color="neutral" variant="ghost" size="sm" :aria-label="$t('score.zoomOut')"
             :disabled="zoom <= 50" @click="zoom = Math.max(50, zoom - 25)" />
           <USelect v-model.number="zoom" :items="zoomOptions" size="sm" variant="ghost" class="zoom-select"
@@ -356,12 +361,15 @@ const failureDescription = computed(() => {
             @click="zoom = 100" />
         </div>
       </section>
-<!-- 右侧检查器：改标注样式、换算简谱、修正音高、查看校对提醒 -->
+      <!-- 右侧检查器：改标注样式、换算简谱、修正音高、查看校对提醒 -->
       <ScoreInspector v-if="store.revision && scoreView === 'original'" @place="canvas?.beginPlaceCurrent()"
         @pending="canvas?.nextPending()" @close="inspector = false" />
     </div>
-<!-- 手工补录的音高选择框：确认后立即保存为新修订 -->
+    <!-- 分组导出设置；页面状态不齐时由弹窗说明原因并禁用开始按钮 -->
+    <GroupExportDialog v-model:open="groupOpen" :pages="store.pages" :exporting="store.groupExporting"
+      :progress="store.groupExportProgress" @export="store.exportPageGroups" />
+    <!-- 补录音高写入当前页草稿 -->
     <AddNoteDialog v-model:open="addOpen" :initial-pitch="addContext?.pitch ?? null" :position="addPosition"
-      :loading="store.saving" @confirm="confirmAdd" />
+      @confirm="confirmAdd" />
   </main>
 </template>

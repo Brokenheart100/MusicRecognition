@@ -152,19 +152,34 @@ watch(help, value => { if (value) guideMounted.value = true })
 // 设置弹窗同理：第一次打开才加载组件，避免首页多下载一份表单代码。
 watch(settings, value => { if (value) settingsMounted.value = true })
 // Prompt once per recognized page; refetches and draft saves must not repeat it.
-// 每页识别完成后，若存在节奏无法确定的警告，只提醒一次，
+// 每页识别完成后，若存在节奏未定或部分符头未识别的警告，只提醒一次，
 // 并在提示条上提供跳转检查器的按钮，避免反复打扰。
 watch(
   () => [store.currentJobId, store.pageNumber, store.revision] as const,
   ([jobId, page, revision]) => {
     if (!jobId || !revision) return
-// 警告文本以 unresolved-rhythm: 开头，按前缀统计这一类问题的数量。
-    const count = revision.score.warnings.filter(warning => warning.startsWith('unresolved-rhythm:')).length
+// 两类警告分别按前缀统计；部分识别优先提示，因为漏掉的音需要人工补录。
+    const unresolved = revision.score.warnings.filter(warning => warning.startsWith('unresolved-rhythm:')).length
+    const unrecognized = revision.score.warnings.reduce((count, warning) => {
+      const prefix = 'unrecognized-head:'
+      return warning.startsWith(prefix) ? Math.max(count, Number(warning.slice(prefix.length)) || 0) : count
+    }, 0)
     const key = `${jobId}:${page}`
-    if (!count || promptedPages.has(key)) return
+    if ((!unresolved && !unrecognized) || promptedPages.has(key)) return
     promptedPages.add(key)
+    if (unrecognized) {
+      toast.add({
+        title: t('inspector.unrecognizedToastTitle', { count: unrecognized }),
+        description: t('inspector.unrecognizedToastHint'),
+        color: 'warning',
+        icon: 'i-lucide-triangle-alert',
+        duration: 10000,
+        actions: [{ label: t('inspector.unrecognizedToastAction'), onClick: () => { inspector.value = true } }],
+      })
+      return
+    }
     toast.add({
-      title: t('inspector.unresolvedToastTitle', { count }),
+      title: t('inspector.unresolvedToastTitle', { count: unresolved }),
       description: t('inspector.unresolvedToastHint'),
       color: 'warning',
       icon: 'i-lucide-triangle-alert',

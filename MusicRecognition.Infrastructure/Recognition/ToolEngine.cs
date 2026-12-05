@@ -190,6 +190,7 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
                     "pitch-consistency-failed" => "识谱结果的音高、声部或符头坐标一致性校验未通过，尚未生成标注。请使用任务 ID 查看具体诊断日志。",
                     "octave-evidence-ambiguous" => "无法可靠确定八度线的范围或所属谱表，尚未生成标注。请使用任务 ID 查看八度线诊断记录。",
                     "clef-missing" => "识别时发现印刷谱号可能被漏认，且证据不足以安全修正，尚未生成标注。请使用任务 ID 查看具体小节和谱表。",
+                    "unsupported-notation" => "识别结果中有符头没有挂接到小节（可能是小节线或谱表连接不完整），尚未生成标注。请使用任务 ID 查看具体符头编号和小节线诊断。",
                     _ => $"{operationName}失败，请使用任务 ID {id} 查看服务器诊断日志。"
                 };
                 logger.LogWarning("❌ {ScoreName}：{OperationName}失败，退出码 {ExitCode}，错误码 {ErrorCode}，原因 {FailureReason}；诊断日志 {DiagnosticLog}；标准错误末尾 {StderrTail}；诊断报告问题 {DiagnosticReportIssue}（任务 {ScoreId}，操作 {Operation}）",
@@ -278,8 +279,8 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
                 System: n.TryGetProperty("system", out var system) && system.ValueKind == JsonValueKind.Number ? system.GetInt32() : null,
                 ChordId: chordId, StaffInPart: staffInPart);
         }).ToArray();
-        // 一个音符都没识别出来，或数量与谱面符头数不一致，都算失败，宁可报错也不给错谱。
-        if (notes.Length == 0 || notes.Length != root.GetProperty("headCount").GetInt32()) throw new ToolFailure("invalid-note-count", "No complete note set was produced.");
+        // 一个音都没识别出来，或数量超过谱面符头总数，仍然失败；少于总数表示部分识别。
+        if (notes.Length == 0 || notes.Length > root.GetProperty("headCount").GetInt32()) throw new ToolFailure("invalid-note-count", "No notes were produced, or the note count exceeds the detected head count.");
         // 组装快照：页面宽高、五线谱间距、引擎名、默认标注样式和警告列表。
         return new(root.GetProperty("width").GetInt32(), root.GetProperty("height").GetInt32(), root.GetProperty("interline").GetInt32(), root.GetProperty("engine").GetString()!, NumberingOptions.FixedC, notes,
             root.GetProperty("warnings").EnumerateArray().Select(v => v.GetString()!).ToArray(), AnnotationStyle.Default);

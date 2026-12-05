@@ -31,6 +31,8 @@ test('emptyDraft supplies every map', () => {
   assert.deepEqual(draft.numbering, { mode: 'FixedC', keys: [] })
   assert.deepEqual(draft.annotationStyle, { fontSizePoints: null, color: '#000000' })
   assert.deepEqual(draft.styles, {})
+  assert.deepEqual(draft.addedNotes, [])
+  assert.deepEqual(draft.removedNoteIds, [])
 })
 
 test('normalizeDraft fills missing maps and keeps provided values', () => {
@@ -48,6 +50,13 @@ test('parseStoredDraft accepts valid drafts and rejects corrupt or incomplete re
   assert.equal(parseStoredDraft('{'), null)
   assert.equal(parseStoredDraft(null), null)
   assert.equal(parseStoredDraft('{"pitches":{}}'), null)
+})
+
+test('stored drafts from before manual note editing still restore', () => {
+  const legacy: Partial<Draft> = makeDraft()
+  delete legacy.addedNotes
+  delete legacy.removedNoteIds
+  assert.deepEqual(parseStoredDraft(JSON.stringify(legacy)), makeDraft())
 })
 
 test('applyDraftEdit clones before editing and reports no-op edits', () => {
@@ -89,7 +98,7 @@ test('revisionPayload always sends arrays for manual note additions and removals
   assert.deepEqual(payload.removedNoteIds, [])
 })
 
-test('revisionPayload drops edits for removed notes and keeps additions intact', () => {
+test('revisionPayload drops removed note edits and sends new note edits within the addition', () => {
   const draft = makeDraft()
   draft.placements = { n1: { ...placement } }
   draft.styles = { n1: { ...style } }
@@ -99,11 +108,20 @@ test('revisionPayload drops edits for removed notes and keeps additions intact',
     pitch: { step: 'D', alter: 0, octave: 5 }, bounds: { x: 100, y: 200, width: 24, height: 24 },
     placement: null, style: null,
   }
-  const payload = revisionPayload(draft, soloScore, [addition], ['n1'])
+  const pitch = { step: 'E', alter: -1, octave: 3 } as const
+  const updatedPlacement = { x: 120, y: 240, hidden: false }
+  draft.addedNotes = [addition]
+  draft.removedNoteIds = ['n1']
+  draft.pitches[addition.id] = pitch
+  draft.placements[addition.id] = updatedPlacement
+  draft.styles[addition.id] = { fontSizePoints: 8, color: '#abcdef' }
+  const payload = revisionPayload(draft, soloScore)
   assert.deepEqual(payload.corrections, [])
   assert.deepEqual(payload.placements, [])
   assert.deepEqual(payload.styleChanges, [])
-  assert.deepEqual(payload.addedNotes, [addition])
+  assert.deepEqual(payload.addedNotes, [
+    { ...addition, pitch, placement: updatedPlacement, style: { fontSizePoints: 8, color: '#ABCDEF' } },
+  ])
   assert.deepEqual(payload.removedNoteIds, ['n1'])
 })
 

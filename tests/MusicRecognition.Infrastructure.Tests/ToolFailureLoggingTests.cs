@@ -11,6 +11,7 @@ public sealed class ToolFailureLoggingTests
 {
     [Theory, Trait("Category", "Integration")]
     [InlineData("report")]
+    [InlineData("unsupported")]
     [InlineData("malformed")]
     [InlineData("missing")]
     [InlineData("stale")]
@@ -25,6 +26,8 @@ public sealed class ToolFailureLoggingTests
                 job = pathlib.Path(sys.argv[sys.argv.index('--job') + 1])
                 if SCENARIO == 'report':
                     (job / 'error.json').write_text(json.dumps({'code': 'pitch-consistency-failed', 'message': 'MusicXML omitted a rhythm-assigned head; missingCount=1; interId=42'}))
+                elif SCENARIO == 'unsupported':
+                    (job / 'error.json').write_text(json.dumps({'code': 'unsupported-notation', 'message': '["unlinked-head:1"]'}))
                 elif SCENARIO == 'malformed':
                     (job / 'error.json').write_text('{broken')
                 print("ModuleNotFoundError: No module named 'diagnostic_fixture'", file=sys.stderr)
@@ -41,10 +44,24 @@ public sealed class ToolFailureLoggingTests
             var child = new ScoreJob { Id = id, ParentId = parent.Id, PageNumber = 2, FileName = "Page 2.pdf", PagesPrepared = true };
             var engine = new ToolEngine(options, files, logger, new DiagnosticScoreRepository(parent, child), new NullRecognitionSettingsStore());
             var error = await Assert.ThrowsAsync<ToolFailure>(() => engine.PrepareDocumentAsync(id, ".pdf", CancellationToken.None));
-            Assert.Equal(scenario == "report" ? "pitch-consistency-failed" : "tool-failed", error.Code);
-            Assert.Contains(scenario == "report" ? "interId=42" : "ModuleNotFoundError", error.DiagnosticReason!);
+            var expectedCode = scenario switch
+            {
+                "report" => "pitch-consistency-failed",
+                "unsupported" => "unsupported-notation",
+                _ => "tool-failed"
+            };
+            var expectedReason = scenario switch
+            {
+                "report" => "interId=42",
+                "unsupported" => "unlinked-head:1",
+                _ => "ModuleNotFoundError"
+            };
+            Assert.Equal(expectedCode, error.Code);
+            Assert.Contains(expectedReason, error.DiagnosticReason!);
             Assert.DoesNotContain("diagnostic_fixture", error.Message);
             Assert.DoesNotContain("interId=42", error.Message);
+            Assert.DoesNotContain("unlinked-head", error.Message);
+            if (scenario == "unsupported") Assert.Contains("没有挂接", error.Message);
             var entry = Assert.Single(logger.Entries, entry => entry.ContainsKey("FailureReason"));
             Assert.Equal(7, entry["ExitCode"]);
             Assert.Equal(id, entry["ScoreId"]);

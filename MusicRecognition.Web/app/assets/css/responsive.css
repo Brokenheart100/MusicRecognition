@@ -336,6 +336,7 @@
     .document-actions {
         align-self: stretch;
         justify-content: flex-end;
+        flex-wrap: wrap;
     }
 
     .document-status {

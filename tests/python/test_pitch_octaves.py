@@ -40,6 +40,15 @@ class PitchValidationTests(unittest.TestCase):
         self.assertEqual(result['unresolvedRhythmHeads'], 1)
         self.assertTrue(result['allHeadsRetained'])
 
+    def test_partial_head_set_is_allowed_but_reported(self):
+        self.xml()
+        data = self.data()
+        data['notes'] = data['notes'][:1]
+        data['headCount'] = 3
+        result = validate_pitches(data, self.path)
+        self.assertEqual(result['matchedMusicXmlNotes'], 1)
+        self.assertFalse(result['allHeadsRetained'])
+
     def test_octave_unisons_require_one_to_one_matching(self):
         self.xml((5, 6))
         data = self.data()
@@ -60,6 +69,15 @@ class PitchValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"missingCount=1.*interId.*2.*xmlMeasure"):
             validate_pitches(data, self.path)
 
+    def test_missing_assigned_head_can_be_reported_in_partial_mode(self):
+        self.xml()
+        data = self.data()
+        data['notes'][1]['voice'] = 1
+        result = validate_pitches(data, self.path, allow_missing_assigned=True)
+        self.assertEqual(result['missingAssignedHeadIds'], [2])
+        self.assertEqual(result['missingAssignedCount'], 1)
+        self.assertFalse(result['allHeadsRetained'])
+
     def test_duplicate_xml_requires_explicit_engine_slot_provenance(self):
         self.xml((5, 5))
         data = self.data()
@@ -71,6 +89,21 @@ class PitchValidationTests(unittest.TestCase):
         self.assertEqual(result['duplicateMusicXmlOccurrences'], 1)
         self.assertEqual(result['duplicateExports'], [dict(interId=1, chordId=77, occurrences=2)])
         self.assertEqual(result['unresolvedRhythmHeads'], 1)
+
+    def test_duplicate_slots_ignore_notation_only_differences(self):
+        self.xml((5, 5))
+        with zipfile.ZipFile(self.path) as archive:
+            xml = archive.read('score.xml').decode()
+        xml = xml.replace('<note default-x="100"><pitch>', '<note default-x="100"><notations><slur number="1"/></notations><pitch>', 1)
+        xml = xml.replace('<note default-x="100"><pitch>', '<note default-x="100"><notations><slur number="2"/></notations><pitch>', 1)
+        with zipfile.ZipFile(self.path, 'w') as archive:
+            archive.writestr('score.xml', xml)
+            archive.writestr('META-INF/container.xml', '<container><rootfile full-path="score.xml"/></container>')
+        data = self.data()
+        data['notes'][0].update(xmlExportOccurrences=2, chordId=77)
+        result = validate_pitches(data, self.path)
+        self.assertEqual(result['duplicateMusicXmlOccurrences'], 1)
+        self.assertEqual(result['duplicateExports'], [dict(interId=1, chordId=77, occurrences=2)])
 
     def test_duplicate_slot_count_must_match_xml_exactly(self):
         data = self.data()

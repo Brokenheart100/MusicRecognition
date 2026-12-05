@@ -38,7 +38,7 @@ def musicxml_pitches(path):
 
 # 校验主入口，返回一份对账报告；bindings 可选，用来把 XML 元素和符头配对；
 # xml_root 允许调用方传入已解析的 XML，避免重复读盘。
-def validate_pitches(data, mxl, bindings=None, xml_root=None):
+def validate_pitches(data, mxl, bindings=None, xml_root=None, allow_missing_assigned=False):
     notes = data["notes"]
     # 有八度候选却没做过线证据恢复，说明流程顺序不对，拒绝。
     if data.get("octaveShifts") and "octaveRepair" not in data:
@@ -66,9 +66,13 @@ def validate_pitches(data, mxl, bindings=None, xml_root=None):
         indexed[(note["part"], note["xmlMeasure"], note["staffInPart"], note["xmlX"])].append(note)
     # 同样按位置把 MusicXML 音符分组，两边按位置对账。
     xml_groups = defaultdict(list)
-    # 把 XML 元素连同属性、文本、子元素压成签名，用来识别重复导出的同一个音。
-    def signature(element):
-        return (element.tag, tuple(sorted(element.attrib.items())), (element.text or "").strip(), tuple(signature(child) for child in element))
+    # 重复导出只比较音高和节奏骨架；连音线、符杠等记谱细节允许不同，
+    # 因为同一个符头可能被两个声部导出，抄谱软件会重新编号连音线。
+    def duplicate_signature(note):
+        pitch = note.find("pitch")
+        return (pitch.findtext("step"), pitch.findtext("alter", "0"), pitch.findtext("octave"),
+            note.findtext("duration"), note.findtext("voice", "0"), note.findtext("type"),
+            note.findtext("staff", "1"), len(note.findall("dot")))
     # 遍历每个声部、每个小节和每个音；没有音高的（休止符等）跳过。
     for part_number, part in enumerate((xml_root if xml_root is not None else musicxml_root(mxl)).findall("part"), 1):
         for measure_number, measure in enumerate(part.findall("measure"), 1):
@@ -81,7 +85,7 @@ def validate_pitches(data, mxl, bindings=None, xml_root=None):
                 step, alter, octave = pitch.findtext("step"), int(pitch.findtext("alter", "0")), int(cast(str, pitch.findtext("octave")))
                 # voice=0 表示引擎没给这个符头分配节奏声部，对账时按通配处理。
                 voice = int(xml.findtext("voice", "0"))
-                xml_groups[key].append((step, alter, octave, voice, signature(xml), xml))
+                xml_groups[key].append((step, alter, octave, voice, duplicate_signature(xml), xml))
     # 记录哪些符头已经对上了号。
     matched = set()
     normalized = 0
@@ -149,8 +153,8 @@ def validate_pitches(data, mxl, bindings=None, xml_root=None):
     # 没对上号的符头分两类：有节奏的必须报错，没节奏的允许保留待人工。
     unmatched = [n for n in notes if n["interId"] not in matched]
     missing_assigned = [n for n in unmatched if n['voice'] != 0]
-    # 有节奏却漏在 MusicXML 里，说明导出丢音，必须拦下。
-    if missing_assigned:
+    # 有节奏却漏在 MusicXML 里说明导出丢音；只有部分识别模式才允许剔除后继续。
+    if missing_assigned and not allow_missing_assigned:
         details = [{field: note.get(field) for field in ('interId', 'part', 'xmlMeasure', 'staffInPart', 'xmlX', 'step', 'alter', 'writtenOctave', 'voice')} for note in missing_assigned[:8]]
         raise ValueError(f"MusicXML omitted a rhythm-assigned head; missingCount={len(missing_assigned)}; heads(staffInPart is zero-based)={details}")
     # 一个都没对上说明不是同一份谱子，直接失败。
@@ -160,4 +164,5 @@ def validate_pitches(data, mxl, bindings=None, xml_root=None):
     return {"policy": "head-anchor-written-pitch-v2", "matchedMusicXmlNotes": len(matched),
         "unresolvedRhythmHeads": len(unmatched), "nativeOctaveNormalizations": normalized,
         "duplicateMusicXmlOccurrences": sum(item["occurrences"]-1 for item in duplicates), "duplicateExports": duplicates,
-        "allHeadsRetained": len(matched) + len(unmatched) == data["headCount"]}
+        "missingAssignedHeadIds": [note["interId"] for note in missing_assigned], "missingAssignedCount": len(missing_assigned),
+        "allHeadsRetained": not missing_assigned and len(matched) + len(unmatched) == data["headCount"]}
