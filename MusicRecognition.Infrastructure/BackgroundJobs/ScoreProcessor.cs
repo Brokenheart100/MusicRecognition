@@ -10,6 +10,8 @@ using MusicRecognition.Application.Interfaces;
 using MusicRecognition.Application.Serialization;
 using MusicRecognition.Domain.Services;
 using MusicRecognition.Domain.ValueObjects;
+using MusicRecognition.Infrastructure.BackgroundJobs;
+using MusicRecognition.Infrastructure.Diagnostics;
 using MusicRecognition.Infrastructure.Observability;
 using MusicRecognition.Infrastructure.Recognition;
 
@@ -20,17 +22,17 @@ namespace MusicRecognition.Infrastructure;
 // 它不自己做识谱计算和画图，那些交给识别引擎（engine）和 Python 脚本，这里只做编排。
 // 用生活类比：领活 → 分工 → 盯进度 → 记账、出错 → 收尾，每一步都写进日志。
 // Hangfire stores this type name and method signatures in queued jobs.
-// 依赖都由依赖注入（DI）提供：数据库、识别引擎、文件存储、Hangfire 存储、日志、查询仓储。
+// 依赖都由依赖注入（DI）提供：数据库、识别引擎、文件存储、日志、查询仓储。
 // Hangfire 是后台任务队列库：把方法调用和参数存进数据库，再由 Worker 进程取出来执行。
-public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScoreStorage files, JobStorage storage, IServiceScopeFactory scopes, ILogger<ScoreProcessor> logger, IScoreRepository repository)
+public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScoreStorage files, IServiceScopeFactory scopes, ILogger<ScoreProcessor> logger, IScoreRepository repository)
 {
     // 任务放进 recognition 队列；失败自动重试 2 次，间隔 5 秒、15 秒，给临时故障留恢复时间。
     [Queue("recognition"), AutomaticRetry(Attempts = 2, DelaysInSeconds = new[] { 5, 15 })]
     // 识谱入口：id 是任务编号；shutdown 是服务停机时触发的取消令牌（token）。
     public async Task Recognize(Guid id, CancellationToken shutdown)
     {
-        // 同一任务用数据库分布式锁串行化：重试或重复入队时，10 分钟内只允许一个在执行。
-        using var connection = storage.GetConnection(); using var gate = connection.AcquireDistributedLock("score-" + id, TimeSpan.FromMinutes(10));
+        // 同一任务用 PostgreSQL 会话锁串行化；连接断开（含 Worker 强杀）时数据库立即释放锁。
+        await using var gate = await AcquireLockAsync(id, shutdown);
         // 从数据库读任务的当前状态；取消标记和已尝试次数都以库里的为准。
         var job = await db.Jobs.SingleAsync(j => j.Id == id, shutdown);
         // 解析日志上下文（乐谱名等）；任务不存在时也给出可读默认值，日志不会中断。
@@ -183,13 +185,16 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
             // 用户已取消时不再标失败（取消优先）；ToolFailure 是带错误码、可展示给用户的异常。
             if (!job.CancelRequested) { job.State = "Failed"; job.ErrorCode = e is ToolFailure t ? t.Code : "recognition-failed"; job.ErrorMessage = e is ToolFailure ? e.Message : "识谱失败，请使用任务 ID 查看服务器诊断日志。"; job.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(); }
             // 错误日志带上母任务 ID、页码和诊断原因，便于按任务 ID 在日志里定位。
-            logger.LogError(e, "💥 {ScoreName}：识谱失败，错误码 {ErrorCode}，原因 {FailureReason}，第 {Attempt} 次尝试，用时 {ElapsedMs} 毫秒（任务 {ScoreId}，原文档 {DocumentId}，页码 {PageNumber}）",
-                name, job.ErrorCode, e is ToolFailure failure ? failure.DiagnosticReason ?? e.Message : e.Message, job.Attempts, stopwatch.ElapsedMilliseconds, id, job.ParentId ?? id, job.PageNumber);
+            logger.LogError("💥 {ScoreName}：识谱失败，错误码 {ErrorCode}，原因 {FailureReason}，异常 {ExceptionDetail}，第 {Attempt} 次尝试，用时 {ElapsedMs} 毫秒（任务 {ScoreId}，原文档 {DocumentId}，页码 {PageNumber}）",
+                name, job.ErrorCode, LogRedaction.Text(e is ToolFailure failure ? failure.DiagnosticReason ?? e.Message : e.Message), LogRedaction.Exception(e), job.Attempts, stopwatch.ElapsedMilliseconds, id, job.ParentId ?? id, job.PageNumber);
             // Deterministic failures are user-visible and retried explicitly, not silently looped.
         }
         // 收尾：停掉取消监视器并等它退出，避免后台循环泄漏。
         finally { cancelled.Cancel(); try { await watcher; } catch (OperationCanceledException) { } }
     }
+    // 取任务锁；连接串来自当前 DbContext 的识别库配置。
+    private Task<ScoreTaskLock> AcquireLockAsync(Guid id, CancellationToken ct)
+        => ScoreTaskLock.AcquireAsync(db.Database.GetConnectionString() ?? throw new InvalidOperationException("Missing recognitiondb connection string."), id, ct);
     // 取消监视器：识谱期间每 0.5 秒查一次数据库，发现用户取消就触发取消令牌。
     private async Task WatchCancellation(Guid id, CancellationTokenSource stop)
     {
@@ -207,8 +212,8 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
     // 导出入口：把某个修订（version）的标注快照交给脚本，渲染成带简谱的 PDF。
     public async Task Render(Guid id, int version, CancellationToken shutdown)
     {
-        // 同一乐谱的导出也加分布式锁，防止两次导出同时改同一批文件。
-        using var connection = storage.GetConnection(); using var gate = connection.AcquireDistributedLock("score-" + id, TimeSpan.FromMinutes(10));
+        // 同一乐谱的导出也加会话锁，防止两次导出同时改同一批文件。
+        await using var gate = await AcquireLockAsync(id, shutdown);
         // 取要导出的修订；任务 ID + 版本号是联合主键。
         var r = await db.Revisions.FindAsync([id, version], shutdown);
         // 任务只读（AsNoTracking 不跟踪修改），因为这里只改修订的状态。
@@ -235,6 +240,6 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
         // 服务停机导致的中断：退回“排队中”重新入队，重启后继续导出。
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { r.State = "Queued"; r.BackgroundId = null; await db.SaveChangesAsync(); logger.LogWarning("⏸️ {ScoreName}：服务关闭，导出已中断，修订 {Revision}，用时 {ElapsedMs} 毫秒（任务 {ScoreId}）", name, version, stopwatch.ElapsedMilliseconds, id); throw; }
         // 导出失败：修订标 Failed，记录错误码和诊断原因。
-        catch (Exception e) { r.State = "Failed"; r.ErrorCode = e is ToolFailure t ? t.Code : "render-failed"; await db.SaveChangesAsync(); logger.LogError(e, "💥 {ScoreName}：导出失败，修订 {Revision}，错误码 {ErrorCode}，原因 {FailureReason}，用时 {ElapsedMs} 毫秒（任务 {ScoreId}）", name, version, r.ErrorCode, e is ToolFailure failure ? failure.DiagnosticReason ?? e.Message : e.Message, stopwatch.ElapsedMilliseconds, id); }
+        catch (Exception e) { r.State = "Failed"; r.ErrorCode = e is ToolFailure t ? t.Code : "render-failed"; await db.SaveChangesAsync(); logger.LogError("💥 {ScoreName}：导出失败，修订 {Revision}，错误码 {ErrorCode}，原因 {FailureReason}，异常 {ExceptionDetail}，用时 {ElapsedMs} 毫秒（任务 {ScoreId}）", name, version, r.ErrorCode, LogRedaction.Text(e is ToolFailure failure ? failure.DiagnosticReason ?? e.Message : e.Message), LogRedaction.Exception(e), stopwatch.ElapsedMilliseconds, id); }
     }
 }

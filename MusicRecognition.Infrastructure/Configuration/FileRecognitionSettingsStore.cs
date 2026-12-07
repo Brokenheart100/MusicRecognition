@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using MusicRecognition.Application.Interfaces;
 using MusicRecognition.Application.Models;
 using MusicRecognition.Application.Serialization;
+using MusicRecognition.Infrastructure.Diagnostics;
 
 namespace MusicRecognition.Infrastructure.Configuration;
 
@@ -28,7 +29,8 @@ public sealed class FileRecognitionSettingsStore(RecognitionOptions options, ILo
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
             // 只记录文件名和异常类型，不把可能包含密钥的文件内容写进日志。
-            logger.LogWarning(e, "读取谱号模型设置失败，继续使用环境变量（文件 {SettingsPath}）", path);
+            logger.LogWarning("读取谱号模型设置失败，继续使用环境变量（文件 {SettingsPath}，异常 {ExceptionDetail}）",
+                LogRedaction.Path(path, options.DataRoot), LogRedaction.Exception(e, options.DataRoot));
             return null;
         }
     }

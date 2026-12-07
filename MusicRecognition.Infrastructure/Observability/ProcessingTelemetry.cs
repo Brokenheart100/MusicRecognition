@@ -17,15 +17,18 @@ public static class ProcessingTelemetry
     private static readonly Counter<long> Completed = Meter.CreateCounter<long>("musicrecognition.tool.operations", "{operation}");
     // 直方图：记录操作耗时（秒），方便算平均值和 P95。
     private static readonly Histogram<double> Duration = Meter.CreateHistogram<double>("musicrecognition.tool.duration", "s");
-    // 直方图：记录外部工具主进程的内存峰值（字节）。
-    private static readonly Histogram<long> RootMemory = Meter.CreateHistogram<long>("musicrecognition.tool.root_process.peak_memory", "By");
+    // 直方图：记录外部工具进程树的内存峰值（字节，Windows Job Object 账本）。
+    private static readonly Histogram<long> ProcessMemory = Meter.CreateHistogram<long>("musicrecognition.tool.process_tree.peak_memory", "By");
+    // 直方图：记录外部工具进程树累计消耗的 CPU 时间（秒），便于排查“慢在 CPU 还是 IO”。
+    private static readonly Histogram<double> ProcessCpu = Meter.CreateHistogram<double>("musicrecognition.tool.process_tree.cpu_seconds", "s");
 
-    // 汇总记录一次操作结果；内存为 0 表示没采到，就不写入统计。
-    public static void Record(string operation, string outcome, TimeSpan elapsed, long peakRootBytes)
+    // 汇总记录一次操作结果；内存或 CPU 为 0 表示没采到，就不写入统计。
+    public static void Record(string operation, string outcome, TimeSpan elapsed, long peakMemoryBytes, double cpuSeconds = 0)
     {
         // operation 是 prepare/recognize/render 等操作名，outcome 是 success/timeout/error。
         var tags = new TagList { { "operation", operation }, { "outcome", outcome } };
         Completed.Add(1, tags); Duration.Record(elapsed.TotalSeconds, tags);
-        if (peakRootBytes > 0) RootMemory.Record(peakRootBytes, tags);
+        if (peakMemoryBytes > 0) ProcessMemory.Record(peakMemoryBytes, tags);
+        if (cpuSeconds > 0) ProcessCpu.Record(cpuSeconds, tags);
     }
 }

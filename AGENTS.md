@@ -5,7 +5,7 @@
 ## 代码入口
 
 - `MusicRecognition.Domain` 放音高、编号和标注规则，`MusicRecognition.Application` 放用例和接口。保持依赖从外层指向内层。EF Core、Hangfire、文件存储和识谱工具调用位于 `MusicRecognition.Infrastructure`。
-- `MusicRecognition.Api` 提供 HTTP 和 OpenAPI 契约，`MusicRecognition.Worker` 执行识谱与导出，`MusicRecognition.AppHost` 编排 API、Worker、Nuxt 和 PostgreSQL。沿用 `ToolEngine` 与 CliWrap 的工具调用、超时、取消和日志机制。
+- `MusicRecognition.Api` 提供 HTTP 和 OpenAPI 契约，`MusicRecognition.Worker` 执行识谱与导出，`MusicRecognition.AppHost` 编排 API、Worker、Nuxt 和 PostgreSQL；`MusicRecognition.Agent` 在用户机器通过 `/api/agent/*` 领取单页任务并调用本地 runtime，不直接访问服务器数据库。沿用 `ToolEngine` 与 CliWrap 的工具调用、超时、取消和日志机制。
 - `MusicRecognition.Web` 是 Nuxt 4 工作台。通过生成的 hey-api SDK 与 Zod 校验访问 API，TanStack Query 管理任务轮询和服务端状态，Pinia 管理本机草稿和编辑历史。
 - `scripts/runtime/` 是正式运行脚本，`scripts/setup/` 准备依赖，`scripts/ops/` 管理备份和恢复。测试与验收放 `tests/`，识谱质量评估放 `tools/evaluation/`。
 

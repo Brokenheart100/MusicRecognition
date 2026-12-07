@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using MusicRecognition.Application.Exceptions;
 using MusicRecognition.Application.Interfaces;
 using MusicRecognition.Infrastructure.Configuration;
+using MusicRecognition.Infrastructure.Diagnostics;
 using MusicRecognition.Infrastructure.Observability;
 
 namespace MusicRecognition.Infrastructure.Storage;
@@ -93,11 +94,11 @@ public sealed class FileStorage(RecognitionOptions options, ILogger<FileStorage>
         catch (Exception e)
         {
             // 失败原因分三类记录：上传取消、请求校验不过、磁盘写入失败。
-            logger.LogWarning(e, "🚫 {FileName}：上传失败，格式 {Extension}，错误码 {ErrorCode}，原因 {FailureReason}（任务 {ScoreId}）",
-                name, ext, e is RequestFailure failure ? failure.Code : e is OperationCanceledException ? "upload-cancelled" : "source-storage-failed", e.Message, id);
+            logger.LogWarning("🚫 {FileName}：上传失败，格式 {Extension}，错误码 {ErrorCode}，原因 {FailureReason}，异常 {ExceptionDetail}（任务 {ScoreId}）",
+                name, ext, e is RequestFailure failure ? failure.Code : e is OperationCanceledException ? "upload-cancelled" : "source-storage-failed", LogRedaction.Text(e.Message, options.RepositoryRoot, options.DataRoot), LogRedaction.Exception(e, options.RepositoryRoot, options.DataRoot), id);
             // 删除本身也可能失败（比如被杀毒软件占用），只警告，不覆盖原始异常。
             try { File.Delete(path); }
-            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { logger.LogWarning(cleanup, "{FileName}：上传临时文件清理失败，保留原始异常（任务 {ScoreId}）", name, id); }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { logger.LogWarning("{FileName}：上传临时文件清理失败，保留原始异常：{ExceptionDetail}（任务 {ScoreId}）", name, LogRedaction.Exception(cleanup, options.RepositoryRoot, options.DataRoot), id); }
             throw;
         }
     }

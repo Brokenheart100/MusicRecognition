@@ -1,6 +1,7 @@
 using System.Globalization;
 using CliWrap;
 using Microsoft.Extensions.Logging;
+using MusicRecognition.Infrastructure.Diagnostics;
 
 namespace MusicRecognition.Infrastructure.Recognition;
 
@@ -54,7 +55,7 @@ internal static class ToolCommand
                 // 拿不到 taskkill（权限受限等）时只警告，继续走强制终止。
                 catch (Exception exception) when (exception is OperationCanceledException or System.ComponentModel.Win32Exception)
                 {
-                    logger.LogWarning(exception, "⚠️ 工具进程树清理未完成（进程 {ProcessId}），将执行强制终止。", running.ProcessId);
+                    logger.LogWarning("⚠️ 工具进程树清理未完成（进程 {ProcessId}），将执行强制终止：{ExceptionDetail}", running.ProcessId, LogRedaction.Exception(exception));
                 }
                 // 不管清理成功与否都要让 CliWrap 停止进程，避免留下孤儿进程。
                 finally { await force.CancelAsync(); }

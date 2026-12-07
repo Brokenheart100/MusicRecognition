@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "adapter": "audiveris-export-notes",
+  "version": "1.0.0",
+  "engineVersion": "5.11.0",
+  "source": "scripts/runtime/ExportNotes.java",
+  "sourceSha256": "141f75f89d6adfcf8ef494b77e6e4e7d0a2090d5bb9c2d64cce62437c1cc8fdb",
+  "artifact": "scripts/setup/artifacts/audiveris-adapter-1.0.0.zip",
+  "sha256": "ef141cb4fd59da8d46ed9abaae64efc09e4d50e95e9b77058decd8b20e81a79f",
+  "classes": [
+    "musicrecognition/poc/ExportNotes.class",
+    "musicrecognition/poc/ExportNotes$ClefEvent.class",
+    "musicrecognition/poc/ExportNotes$ClefOverride.class"
+  ]
+}

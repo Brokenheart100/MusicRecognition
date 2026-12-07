@@ -3,6 +3,7 @@
     <Project Path="tests/MusicRecognition.Domain.Tests/MusicRecognition.Domain.Tests.csproj" />
     <Project Path="tests/MusicRecognition.Infrastructure.Tests/MusicRecognition.Infrastructure.Tests.csproj" />
   </Folder>
+  <Project Path="MusicRecognition.Agent/MusicRecognition.Agent.csproj" />
   <Project Path="MusicRecognition.Api/MusicRecognition.Api.csproj" />
   <Project Path="MusicRecognition.AppHost/MusicRecognition.AppHost.csproj" />
   <Project Path="MusicRecognition.Application/MusicRecognition.Application.csproj" />

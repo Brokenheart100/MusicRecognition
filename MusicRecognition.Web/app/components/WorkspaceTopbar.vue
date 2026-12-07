@@ -2,7 +2,8 @@
 // 工作台顶部的横条：左边是回到首页/当前乐谱名的面包屑（breadcrumb），右边是设置和帮助按钮。
 // 它自己不保存数据，只把按钮点击变成事件（event）交给父页面处理，例如折叠侧栏。
 // 桌面端和手机端共用同一份模板，靠 CSS 决定显示哪个按钮。
-const emit = defineEmits<{ toggleCollapse: []; openSidebar: []; openHelp: []; openSettings: [] }>()
+const props = defineProps<{ engineAvailable?: boolean }>()
+const emit = defineEmits<{ toggleCollapse: []; openSidebar: []; openHelp: []; openSettings: []; openEngine: [] }>()
 const store = useWorkspaceStore()
 const { t } = useI18n()
 // 面包屑的一项：显示文字、点击后跳到哪个地址、是否高亮为当前页。
@@ -34,6 +35,11 @@ const breadcrumbItems = computed<BreadcrumbItem[]>(() => {
     <div class="topbar-actions"><span class="workspace-tag"><span class="status-dot" /> {{ $t('shell.tagline')
         }}</span>
       <AppPreferences />
+<!-- 本机识别引擎：只有本机运行器提供管理接口时才显示。 -->
+      <UTooltip v-if="props.engineAvailable" :text="$t('localEngine.open')">
+        <UButton icon="i-lucide-cpu" color="neutral" variant="ghost" :aria-label="$t('localEngine.open')"
+          @click="emit('openEngine')" />
+      </UTooltip>
 <!-- 谱号模型设置：只影响可选的模型复核，不影响本地识别主流程。 -->
       <UTooltip :text="$t('settings.open')">
         <UButton icon="i-lucide-settings" color="neutral" variant="ghost" :aria-label="$t('settings.open')"

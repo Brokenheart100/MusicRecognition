@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "7ac5aad5-bdf4-4efe-9d15-ac15d4f769ce",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "D:\\Code\\CSharp\\MusicRecognition\\.archify\\workflow-startup-20261207-1934\\candidate.json",
+  "output": "D:\\Code\\CSharp\\MusicRecognition\\.archify\\workflow-startup-20261207-1934\\startup-flow.html",
+  "specification": {
+    "sha256": "104fd9241187581ccc25cb5de7cc41a967a67cf245368352caee873736429448",
+    "bytes": 10303
+  },
+  "artifact": {
+    "sha256": "c87a7229f6fcd38035e7fbea13487730c9a891f759468b3be2736284642af50f",
+    "bytes": 873451
+  }
+}

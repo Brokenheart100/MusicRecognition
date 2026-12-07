@@ -1,0 +1,446 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "MusicRecognition 启动流程",
+    "subtitle": "三条入口共用 PostgreSQL、API、Worker 与 Nuxt 工作台",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-startup-20261207-1934/startup-flow.html"
+  },
+  "lanes": [
+    {
+      "id": "aspire",
+      "label": "Aspire 开发（AppHost）"
+    },
+    {
+      "id": "local",
+      "label": "本机脚本（start-local）"
+    },
+    {
+      "id": "server",
+      "label": "服务器（Compose）"
+    }
+  ],
+  "phases": [
+    {
+      "id": "entry",
+      "label": "选择入口",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "infra",
+      "label": "基础设施",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "services",
+      "label": "服务与工作台",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "semanticChecks": {
+    "allowedRoots": [
+      "aspire_start",
+      "local_start",
+      "server_publish"
+    ],
+    "allowedTerminals": [
+      "aspire_web",
+      "aspire_worker",
+      "local_web",
+      "local_worker",
+      "server_web",
+      "server_worker"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "aspire_start",
+      "lane": "aspire",
+      "col": 0,
+      "type": "external",
+      "label": "aspire start",
+      "sublabel": "AppHost 为入口",
+      "tag": "开发入口",
+      "icon": "start"
+    },
+    {
+      "id": "aspire_apphost",
+      "lane": "aspire",
+      "col": 1,
+      "type": "backend",
+      "label": "AppHost",
+      "sublabel": "声明资源与等待关系",
+      "tag": "Orchestrator"
+    },
+    {
+      "id": "aspire_pg",
+      "lane": "aspire",
+      "col": 2,
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "容器 + 数据卷",
+      "tag": "5432"
+    },
+    {
+      "id": "aspire_migrate",
+      "lane": "aspire",
+      "col": 3,
+      "type": "backend",
+      "label": "api-migrations",
+      "sublabel": "EF Core 迁移",
+      "tag": "一次性"
+    },
+    {
+      "id": "aspire_api",
+      "lane": "aspire",
+      "col": 4,
+      "type": "backend",
+      "label": "API",
+      "sublabel": "HTTP / OpenAPI",
+      "tag": "AppHost 分配",
+      "yOffset": -60
+    },
+    {
+      "id": "aspire_worker",
+      "lane": "aspire",
+      "col": 4,
+      "type": "messagebus",
+      "label": "Worker",
+      "sublabel": "Hangfire 消费者",
+      "tag": "AppHost 分配",
+      "yOffset": 60
+    },
+    {
+      "id": "aspire_web",
+      "lane": "aspire",
+      "col": 5,
+      "type": "frontend",
+      "label": "Nuxt Web",
+      "sublabel": "工作台 + 校对",
+      "tag": "AppHost 分配"
+    },
+    {
+      "id": "local_start",
+      "lane": "local",
+      "col": 0,
+      "type": "external",
+      "label": "start-local.ps1",
+      "sublabel": "本机一键启动",
+      "tag": "本机入口",
+      "icon": "start"
+    },
+    {
+      "id": "local_preflight",
+      "lane": "local",
+      "col": 1,
+      "type": "security",
+      "label": "启动前检查",
+      "sublabel": "runtime.json + 依赖",
+      "tag": "失败即停"
+    },
+    {
+      "id": "local_pg",
+      "lane": "local",
+      "col": 2,
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "本地数据目录",
+      "tag": "55432"
+    },
+    {
+      "id": "local_build",
+      "lane": "local",
+      "col": 3,
+      "type": "backend",
+      "label": "Release build",
+      "sublabel": "编译 + 迁移",
+      "tag": "dotnet"
+    },
+    {
+      "id": "local_api",
+      "lane": "local",
+      "col": 4,
+      "type": "backend",
+      "label": "API",
+      "sublabel": "HTTP / OpenAPI",
+      "tag": "5080",
+      "yOffset": -60
+    },
+    {
+      "id": "local_worker",
+      "lane": "local",
+      "col": 4,
+      "type": "messagebus",
+      "label": "Worker",
+      "sublabel": "Hangfire 消费者",
+      "tag": "5081",
+      "yOffset": 60
+    },
+    {
+      "id": "local_web",
+      "lane": "local",
+      "col": 5,
+      "type": "frontend",
+      "label": "Nuxt Web",
+      "sublabel": "工作台 + 校对",
+      "tag": "3000"
+    },
+    {
+      "id": "server_publish",
+      "lane": "server",
+      "col": 0,
+      "type": "external",
+      "label": "aspire publish",
+      "sublabel": "生成部署产物",
+      "tag": "发布入口",
+      "icon": "start"
+    },
+    {
+      "id": "server_compose",
+      "lane": "server",
+      "col": 1,
+      "type": "cloud",
+      "label": "Docker Compose",
+      "sublabel": "镜像 + 卷 + 网络",
+      "tag": "服务器"
+    },
+    {
+      "id": "server_pg",
+      "lane": "server",
+      "col": 2,
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "持久卷",
+      "tag": "5432"
+    },
+    {
+      "id": "server_bootstrap",
+      "lane": "server",
+      "col": 3,
+      "type": "backend",
+      "label": "启动迁移",
+      "sublabel": "API 启动时应用",
+      "tag": "EF Core"
+    },
+    {
+      "id": "server_api",
+      "lane": "server",
+      "col": 4,
+      "type": "backend",
+      "label": "API 容器",
+      "sublabel": "HTTP / OpenAPI",
+      "tag": "反向代理后端",
+      "yOffset": -60
+    },
+    {
+      "id": "server_worker",
+      "lane": "server",
+      "col": 4,
+      "type": "messagebus",
+      "label": "Worker 容器",
+      "sublabel": "Hangfire 消费者",
+      "tag": "内部网络",
+      "yOffset": 60
+    },
+    {
+      "id": "server_web",
+      "lane": "server",
+      "col": 5,
+      "type": "frontend",
+      "label": "Web 容器",
+      "sublabel": "Nuxt + 反向代理",
+      "tag": "对外入口"
+    }
+  ],
+  "edges": [
+    {
+      "id": "aspire-start-apphost",
+      "from": "aspire_start",
+      "to": "aspire_apphost",
+      "label": "读取模型",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "aspire-apphost-pg",
+      "from": "aspire_apphost",
+      "to": "aspire_pg",
+      "label": "先启动",
+      "role": "main"
+    },
+    {
+      "id": "aspire-pg-migrate",
+      "from": "aspire_pg",
+      "to": "aspire_migrate",
+      "label": "连接就绪",
+      "role": "main"
+    },
+    {
+      "id": "aspire-migrate-api",
+      "from": "aspire_migrate",
+      "to": "aspire_api",
+      "label": "迁移完成",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "aspire-api-worker",
+      "from": "aspire_api",
+      "to": "aspire_worker",
+      "label": "Hangfire",
+      "variant": "dashed",
+      "role": "async",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "aspire-api-web",
+      "from": "aspire_api",
+      "to": "aspire_web",
+      "label": "HTTP / OpenAPI",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "local-start-preflight",
+      "from": "local_start",
+      "to": "local_preflight",
+      "label": "校验 runtime",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "local-preflight-pg",
+      "from": "local_preflight",
+      "to": "local_pg",
+      "label": "启动数据库",
+      "role": "main"
+    },
+    {
+      "id": "local-pg-build",
+      "from": "local_pg",
+      "to": "local_build",
+      "label": "连接可用",
+      "role": "main"
+    },
+    {
+      "id": "local-build-api",
+      "from": "local_build",
+      "to": "local_api",
+      "label": "编译 + 迁移",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "local-api-worker",
+      "from": "local_api",
+      "to": "local_worker",
+      "label": "Hangfire",
+      "variant": "dashed",
+      "role": "async",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "local-api-web",
+      "from": "local_api",
+      "to": "local_web",
+      "label": "API 5080",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "server-publish-compose",
+      "from": "server_publish",
+      "to": "server_compose",
+      "label": "生成 compose",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "server-compose-pg",
+      "from": "server_compose",
+      "to": "server_pg",
+      "label": "启动容器",
+      "role": "main"
+    },
+    {
+      "id": "server-pg-bootstrap",
+      "from": "server_pg",
+      "to": "server_bootstrap",
+      "label": "健康检查通过",
+      "role": "main"
+    },
+    {
+      "id": "server-bootstrap-api",
+      "from": "server_bootstrap",
+      "to": "server_api",
+      "label": "迁移 + 启动",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "server-api-worker",
+      "from": "server_api",
+      "to": "server_worker",
+      "label": "Hangfire",
+      "variant": "dashed",
+      "role": "async",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "server-api-web",
+      "from": "server_api",
+      "to": "server_web",
+      "label": "反向代理",
+      "variant": "emphasis",
+      "role": "main"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "一次性准备",
+      "items": [
+        "setup.ps1 生成 .tools：Audiveris 5.11.0、JDK、Poppler、Python",
+        "本机路线先跑 bootstrap-local-runtime.ps1，产物在 %LOCALAPPDATA%\\MusicRecognition\\runtime",
+        "npm ci 准备 Nuxt；Docker 提供 PostgreSQL 与 Compose"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "三条入口怎么选",
+      "items": [
+        "Aspire：开发主路径，Dashboard 随 AppHost 自动启动",
+        "start-local：需要管理本机引擎、缓存和删除时使用",
+        "Compose：服务器部署，先 aspire publish 再启动容器"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "就绪之后",
+      "items": [
+        "API 入队识别任务，Hangfire 存储任务，Worker 调用 Audiveris",
+        "前端经生成的 SDK 调 API，轮询任务直到 Ready",
+        "导出 PDF、MusicXML 或重新排版由 Worker 执行"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "别混用两套引擎",
+      "items": [
+        "AppHost 的 Worker 默认使用仓库 .tools",
+        "start-local 使用 %LOCALAPPDATA% 下的 runtime.json",
+        "两边指向不同 runtime 时，页面管理的引擎与实际识谱引擎不是同一套"
+      ]
+    }
+  ]
+}

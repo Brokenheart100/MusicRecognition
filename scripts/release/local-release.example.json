@@ -1,0 +1,30 @@
+{
+  "$comment": "Template for scripts/release/update-local.ps1 -ManifestPath. Replace every placeholder after building with build-local-bundle.ps1 -Zip. sha256/size must describe the zip, not the bundle directory.",
+  "schemaVersion": 1,
+  "product": "MusicRecognition",
+  "platform": "windows-x64",
+  "channel": "local",
+  "version": "0.1.0",
+  "minVersion": "0.1.0",
+  "notes": "Example manifest. Replace version, url, mirrors, sha256, size and fileName with values from the generated *-release.json.",
+  "publishedAt": "2026-01-01T00:00:00Z",
+  "url": "https://downloads.example.invalid/MusicRecognition-0.1.0-win-x64.zip",
+  "mirrors": [],
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "size": 1,
+  "fileName": "MusicRecognition-0.1.0-win-x64.zip",
+  "engine": {
+    "name": "audiveris",
+    "version": "5.11.0",
+    "platform": "windows-x64",
+    "license": "AGPL-3.0-only",
+    "manifestUrl": "https://downloads.example.invalid/audiveris-engine.json",
+    "manifestSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "signing": {
+    "status": "unsigned",
+    "method": "none",
+    "certificate": null,
+    "note": "No certificate is configured. An unsigned package must not be described as signed."
+  }
+}

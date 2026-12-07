@@ -1,0 +1,70 @@
+Audiveris bundled engine - AGPL-3.0-only - component notice and source offer
+==========================================================================
+
+Component: Audiveris (music OMR engine), version 5.11.0, windows-x64 console build.
+License: GNU Affero General Public License, version 3 only (AGPL-3.0-only), as
+declared by scripts/setup/audiveris-engine.json in this repository.
+
+Upstream project:
+  https://github.com/Audiveris/audiveris
+  https://github.com/Audiveris/audiveris/tree/5.11.0
+Official release artifact used by scripts/setup/bootstrap-audiveris.ps1:
+  https://github.com/Audiveris/audiveris/releases/download/5.11.0/Audiveris-5.11.0-windowsConsole-x86_64.msi
+  SHA-256: 5f1b4e96a12c53c7da426814b76e599363c4181e291855996e0a6878dda95f71
+  size: 85062430 bytes
+
+The engine is installed unchanged from this vendor MSI (no file of the engine was
+modified) into engines/audiveris/5.11.0 of the staged runtime.
+
+Full license text
+-----------------
+The complete AGPL-3.0 text is shipped next to this notice as:
+
+  LICENSES/AGPL-3.0.txt
+
+It is the official GNU text obtained from
+https://ftp.gnu.org/gnu/Licenses/agpl-3.0.txt (the canonical publication is
+https://www.gnu.org/licenses/agpl-3.0.txt). The upstream license copy for this
+release is https://github.com/Audiveris/audiveris/blob/5.11.0/LICENSE.
+
+Source code and written offer
+-----------------------------
+Audiveris 5.11.0 is distributed in binary form from an unmodified upstream release,
+so the complete corresponding source is the upstream 5.11.0 source tree (the
+itextpdf-5.5.13.2.jar bundled with the engine is iText 5, also AGPL-3.0, and its
+source must be included in the corresponding source as well).
+
+The recommended way to satisfy the AGPL source requirement is to build the bundle
+with scripts/release/build-local-bundle.ps1 and pass -AgplSourceArchive <archive>,
+which places the source archive under source/ in the bundle. The build script warns
+when the engine is shipped without a source archive.
+
+If a bundle does not carry the source archive, the distributor must provide the
+complete corresponding source on request for at least three years from the date of
+distribution. Distributor name, address and release URL must be recorded here before
+such a bundle is distributed; none is currently declared in this repository.
+
+Obligations
+-----------
+- Keep this notice, the full AGPL-3.0 text and the engine's own legal/ directory.
+- Make the complete corresponding source available as described above.
+- Do not impose additional restrictions on the AGPL-covered code and do not present
+  the combined distribution as proprietary-only.
+- AGPL-3.0 section 13 applies if a modified version is offered as a network service.
+  This project runs the unmodified engine as a local command-line tool.
+
+Adapter (project code, not part of Audiveris)
+----------------------------------------------
+The adapter that reads the .omr output is scripts/runtime/ExportNotes.java (compiled
+to runtime/adapter/classes; source sha256
+141f75f89d6adfcf8ef494b77e6e4e7d0a2090d5bb9c2d64cce62437c1cc8fdb). It is project
+code, is not covered by the upstream Audiveris license, and links against the
+Audiveris JARs at run time. The repository declares no license for its own code; see
+THIRD-PARTY-NOTICES.md for the unresolved combined-work question.
+
+No warranty
+------------
+The engine is provided without warranty, to the extent permitted by the AGPL-3.0 and
+applicable law.
+
+This file is a component notice and source-offer pointer; it is not legal advice.

@@ -7,9 +7,9 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_scan import (AUTO_FIX_SCORE, CORRECTED_PREFIX, PREFIX, _has_notes_after, _near_known,
-    _next_system_has_clef, confirm, describe, fixable, override_spec, scan, should_correct,
-    should_fail, uncorrectable, warnings)
+from clef_scan import (AUTO_FIX_SCORE, CORRECTED_PREFIX, PREFIX, _append_candidate,
+    _has_notes_after, _near_known, _near_notehead, _next_system_has_clef, confirm, describe,
+    fixable, override_spec, scan, should_correct, should_fail, uncorrectable, warnings)
 
 
 def candidate(**overrides):
@@ -28,6 +28,41 @@ class NearKnownTests(unittest.TestCase):
     def test_other_system_at_same_x_is_not_known(self):
         clefs = [{"staffInPart": 1, "x": 600.0, "y": 520.0, "w": 30.0}]
         self.assertFalse(_near_known(clefs, 1, 603.0, 2643.0, 18.0))
+
+
+class NoteheadProximityTests(unittest.TestCase):
+    def test_candidate_centered_on_notehead_is_rejected(self):
+        self.assertTrue(_near_notehead({"interline": 19, "notes": [
+            {"staff": 6, "chordX": 384.0},
+        ]}, 6, 370.5, 19.0))
+
+    def test_candidate_with_clef_spacing_is_kept(self):
+        found = []
+        data = {
+            "interline": 19,
+            "notes": [{"staff": 6, "staffInPart": 1, "measure": 8, "chordX": 400.0}],
+            "clefs": [],
+            "staves": [{"id": 6, "system": 3, "left": 225, "right": 2279,
+                        "top": [2322], "bottom": [2399]}],
+        }
+        band = {"staff": 6, "staffInPart": 1, "system": 3, "left": 225, "right": 2279,
+                "top": 2322, "bottom": 2399}
+        _append_candidate(found, data, band, "bass", 0.611, 300.0, 2369.5, 43.0, 47.0, 19.0)
+        self.assertEqual(len(found), 1)
+
+    def test_candidate_on_notehead_is_dropped_by_append(self):
+        found = []
+        data = {
+            "interline": 19,
+            "notes": [{"staff": 6, "staffInPart": 1, "measure": 8, "chordX": 384.0}],
+            "clefs": [],
+            "staves": [{"id": 6, "system": 3, "left": 225, "right": 2279,
+                        "top": [2322], "bottom": [2399]}],
+        }
+        band = {"staff": 6, "staffInPart": 1, "system": 3, "left": 225, "right": 2279,
+                "top": 2322, "bottom": 2399}
+        _append_candidate(found, data, band, "bass", 0.611, 370.5, 2369.5, 43.0, 47.0, 19.0)
+        self.assertEqual(found, [])
 
 
 class CourtesyClefTests(unittest.TestCase):

@@ -1,39 +1,128 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.ServiceDiscovery;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 namespace MusicRecognition.ServiceDefaults;
 
-// 所有服务共用的默认配置：健康检查、OpenTelemetry 日志/指标/追踪，一次装好。
-// API 和 Worker 在启动时都调用 AddServiceDefaults，保证两边的监控口径一致。
-// 有了它，服务不用各自写一遍 OpenTelemetry 样板代码；需要额外监控时再往上加。
-// 名字里的 ServiceDefaults 是 .NET Aspire 约定的“服务默认值”。
+// Adds common Aspire services: service discovery, resilience, health checks, and OpenTelemetry.
+// This project should be referenced by each service project in your solution.
+// To learn more about using this project, see https://aka.ms/aspire/service-defaults
 public static class Extensions
 {
-    // 给任意宿主（API / Worker）装上默认能力：健康检查 + 日志 + 指标 + 追踪。
-    public static T AddServiceDefaults<T>(this T builder) where T : IHostApplicationBuilder
+    private const string HealthEndpointPath = "/health";
+    private const string AlivenessEndpointPath = "/alive";
+
+    public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
-        // 注册健康检查框架，具体检查项由各服务自己添加。
-        builder.Services.AddHealthChecks();
-        // 日志也走 OpenTelemetry：保留格式化后的消息和日志作用域里的字段（如任务 ID）。
-        builder.Logging.AddOpenTelemetry(o => { o.IncludeFormattedMessage = true; o.IncludeScopes = true; });
-        // 指标和追踪统一用 OpenTelemetry 收集，进程内的 Instrumentation 会自动接入。
-        var otel = builder.Services.AddOpenTelemetry()
-        // 订阅三个指标来源：ASP.NET Core、HTTP 客户端，以及项目自己的 Processing 指标。
-            .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddMeter("Microsoft.AspNetCore.Hosting", "System.Net.Http", "MusicRecognition.Processing"))
-        // 追踪只记录业务请求，跳过 /health 和 /alive 探针，否则健康检查会把追踪刷满。
-            .WithTracing(t => t.AddSource("MusicRecognition.Processing").AddAspNetCoreInstrumentation(o => o.Filter = context => !context.Request.Path.StartsWithSegments("/health") && !context.Request.Path.StartsWithSegments("/alive")).AddHttpClientInstrumentation());
-        // 只有配置了 OTLP 导出地址才往外发数据；本地开发没有收集器时就只留在进程内。
-        if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"])) otel.UseOtlpExporter();
+        builder.ConfigureOpenTelemetry();
+
+        builder.AddDefaultHealthChecks();
+
+        builder.Services.AddServiceDiscovery();
+
+        builder.Services.ConfigureHttpClientDefaults(http =>
+        {
+            // Turn on resilience by default
+            http.AddStandardResilienceHandler();
+
+            // Turn on service discovery by default
+            http.AddServiceDiscovery();
+        });
+
+        // Uncomment the following to restrict the allowed schemes for service discovery.
+        builder.Services.Configure<ServiceDiscoveryOptions>(options =>
+        {
+            options.AllowedSchemes = ["https"];
+        });
+
         return builder;
     }
-    // 挂上两个默认探针：/health 汇总所有依赖检查，/alive 只证明进程还活着。
+
+    public static TBuilder ConfigureOpenTelemetry<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+    {
+        builder.Logging.AddOpenTelemetry(logging =>
+        {
+            logging.IncludeFormattedMessage = true;
+            logging.IncludeScopes = true;
+        });
+
+        builder.Services.AddOpenTelemetry()
+            .WithMetrics(metrics =>
+            {
+                metrics.AddAspNetCoreInstrumentation()
+                    .AddHttpClientInstrumentation()
+                    .AddRuntimeInstrumentation()
+                    .AddMeter("MusicRecognition.Processing");
+            })
+            .WithTracing(tracing =>
+            {
+                tracing.AddSource(builder.Environment.ApplicationName)
+                    .AddSource("MusicRecognition.Processing")
+                    .AddAspNetCoreInstrumentation(tracing =>
+                        // Exclude health check requests from tracing
+                        tracing.Filter = context =>
+                            !context.Request.Path.StartsWithSegments(HealthEndpointPath)
+                            && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath)
+                    )
+                    // Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
+                    //.AddGrpcClientInstrumentation()
+                    .AddHttpClientInstrumentation();
+            });
+
+        builder.AddOpenTelemetryExporters();
+
+        return builder;
+    }
+
+    private static TBuilder AddOpenTelemetryExporters<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+    {
+        // 默认没有 OTLP 端点，遥测只留在进程内；宿主显式配置端点时才外发。
+        var telemetryEndpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
+
+        if (!string.IsNullOrWhiteSpace(telemetryEndpoint))
+        {
+            builder.Services.AddOpenTelemetry().UseOtlpExporter();
+        }
+
+        // Uncomment the following lines to enable the Azure Monitor exporter (requires the Azure.Monitor.OpenTelemetry.AspNetCore package)
+        //if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+        //{
+        //    builder.Services.AddOpenTelemetry()
+        //       .UseAzureMonitor();
+        //}
+
+        return builder;
+    }
+
+    public static TBuilder AddDefaultHealthChecks<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+    {
+        builder.Services.AddHealthChecks()
+            // Add a default liveness check to ensure app is responsive
+            .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"]);
+
+        return builder;
+    }
+
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
-    // Predicate 恒为 false 表示不跑任何检查项，只要 HTTP 能响应就算存活。
-    { app.MapHealthChecks("/health"); app.MapHealthChecks("/alive", new HealthCheckOptions { Predicate = _ => false }); return app; }
+    {
+        // 生产容器和部署脚本也通过 /health 判断就绪，因此两个探针在所有环境映射。
+        // 端点只返回状态码，不输出检查详情。
+        app.MapHealthChecks(HealthEndpointPath);
+
+        // 只要求带 live 标签的检查通过；进程能响应即视为存活。
+        app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
+        {
+            Predicate = r => r.Tags.Contains("live")
+        });
+
+        return app;
+    }
 }

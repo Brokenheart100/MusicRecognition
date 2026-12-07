@@ -10,7 +10,18 @@ export type { Step, Pitch, AnnotationPlacement as Placement, KeyChange, Numberin
 export { zJobView as JobSchema, zRevisionView as RevisionSchema, zDocumentExportView as DocumentExportSchema, zAnnotationsView as AnnotationsSchema } from '../api/generated/zod.gen'
 
 // 最近打开的乐谱条目：token 是访问令牌（token），凭它才能读写这份乐谱，属于敏感信息。
-export interface RecentScore { id: string; token: string; name: string; date: string }
+// state/currentRevision 等可选字段记录最后一次看到的服务器状态；旧版记录没有它们时仍能读取。
+export type RecentScoreState = 'Queued' | 'Processing' | 'Cancelling' | 'Cancelled' | 'Ready' | 'Failed' | 'Partial' | 'Missing'
+export interface RecentScore {
+  id: string
+  token: string
+  name: string
+  date: string
+  state?: RecentScoreState
+  currentRevision?: number
+  errorCode?: string | null
+  updatedAt?: string
+}
 // 标注默认样式：字号不指定（null 表示跟随页面），颜色固定黑色。
 export const defaultAnnotationStyle = (): AnnotationStyle => ({ fontSizePoints: null, color: '#000000' })
 // 本机草稿（draft）：记录用户在当前浏览器里改过的音高、标注位置和样式，尚未提交给后端。
@@ -24,7 +35,11 @@ export interface Draft {
   removedNoteIds: string[]
 }
 // 最近乐谱的校验规则：token 长度限定 32~200，防止把异常字符串当成令牌存下来。
-export const RecentScoreSchema = z.object({ id: z.string().uuid(), token: z.string().min(32).max(200), name: z.string(), date: z.string() })
+export const RecentScoreSchema = z.object({
+  id: z.string().uuid(), token: z.string().min(32).max(200), name: z.string(), date: z.string(),
+  state: z.enum(['Queued', 'Processing', 'Cancelling', 'Cancelled', 'Ready', 'Failed', 'Partial', 'Missing']).optional(),
+  currentRevision: z.number().int().nonnegative().optional(), errorCode: z.string().nullable().optional(), updatedAt: z.string().optional(),
+})
 // 草稿校验规则：从浏览器缓存读草稿时先用它校验，旧版本结构对不上就丢弃重建。
 export const DraftSchema = z.object({
   pitches: z.record(z.string(), zPitch),
