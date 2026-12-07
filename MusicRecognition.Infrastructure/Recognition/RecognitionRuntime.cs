@@ -3,6 +3,7 @@ using CliWrap;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using MusicRecognition.Infrastructure.Configuration;
+using MusicRecognition.Infrastructure.Diagnostics;
 
 namespace MusicRecognition.Infrastructure.Recognition;
 
@@ -19,10 +20,12 @@ public sealed class RecognitionRuntime(RecognitionOptions options, ILogger<Recog
     public async Task ValidateAsync(CancellationToken ct)
     {
         ready = false;
-        logger.LogInformation("🩺 正在检查识谱依赖（Python {Python}，PDF 渲染工具 {Pdftoppm}）", options.Python, options.PdftoppmPath);
+        logger.LogInformation("🩺 正在检查识谱依赖（Python {Python}，PDF 渲染工具 {Pdftoppm}）",
+            LogRedaction.Path(options.Python, options.RepositoryRoot), LogRedaction.Path(options.PdftoppmPath, options.RepositoryRoot));
         // 把脚本需要的路径都显式传进去：仓库根、渲染工具、字体，避免脚本靠猜。
         List<string> arguments = ["-u", Path.Combine(options.RepositoryRoot, "scripts", "runtime", "preflight.py"),
-            "--root", options.RepositoryRoot, "--pdftoppm", options.PdftoppmPath, "--font", options.Font];
+            "--root", options.RepositoryRoot, "--pdftoppm", options.PdftoppmPath, "--font", options.Font,
+            "--audiveris-root", options.AudiverisPath, "--adapter-classes", options.AdapterClassesPath];
         // 自适应预处理依赖 OpenCV；配置要求时缺库即视为环境不合格。
         if (options.RequireOpenCv) arguments.Add("--require-opencv");
         var output = new StringBuilder(); var error = new StringBuilder();
@@ -50,15 +53,21 @@ public sealed class RecognitionRuntime(RecognitionOptions options, ILogger<Recog
             var stdout = output.ToString(); var stderr = error.ToString();
             // 非 0 退出说明有依赖没准备好，把标准错误和标准输出一起带出来方便定位。
             if (result.ExitCode != 0)
-                throw new InvalidOperationException($"识谱依赖检查失败： {stderr.Trim()} {stdout.Trim()}");
+            {
+                var diagnosis = LogRedaction.Text($"{stderr.Trim()} {stdout.Trim()}", options.RepositoryRoot, options.DataRoot,
+                    options.AudiverisPath, options.AdapterClassesPath);
+                throw new InvalidOperationException($"识谱依赖检查失败： {diagnosis}");
+            }
             // 通过后记下标记，健康检查接口据此回答“就绪”。
             ready = true;
-            logger.LogInformation("✅ 识谱依赖检查通过：{Runtime}", stdout.Trim());
+            logger.LogInformation("✅ 识谱依赖检查通过：{Runtime}",
+                LogRedaction.Text(stdout.Trim(), options.RepositoryRoot, options.DataRoot, options.AudiverisPath, options.AdapterClassesPath));
         }
         catch (Exception exception)
         {
             // 自检失败直接抛异常，让 Worker 启动失败，问题尽早暴露。
-            logger.LogCritical(exception, "❌ 后台服务启动依赖检查失败。请运行 scripts/setup/prepare.ps1，并检查 Recognition:Python、Recognition:Pdftoppm 和 Recognition:Font。");
+            logger.LogCritical("❌ 后台服务启动依赖检查失败。请运行 scripts/setup/prepare.ps1，并检查 Recognition:Python、Recognition:Pdftoppm、Recognition:Font、Recognition:AudiverisRoot 和 Recognition:AdapterClasses。异常 {ExceptionDetail}",
+                LogRedaction.Exception(exception, options.RepositoryRoot, options.DataRoot, options.AudiverisPath, options.AdapterClassesPath));
             throw;
         }
     }
@@ -68,9 +77,7 @@ public sealed class RecognitionRuntime(RecognitionOptions options, ILogger<Recog
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
         // 逐个确认四样东西：PDF 转图工具、字体、音符坐标导出脚本、内置 Java 运行时。
-        var files = new[] { options.PdftoppmPath, options.Font,
-            Path.Combine(options.RepositoryRoot, ".tools", "poc-classes", "musicrecognition", "poc", "ExportNotes.class"),
-            Path.Combine(options.RepositoryRoot, ".tools", "audiveris", "Audiveris", "runtime", "bin", OperatingSystem.IsWindows() ? "java.exe" : "java") };
+        var files = new[] { options.PdftoppmPath, options.Font, options.AdapterClassPath, options.JavaPath };
         // 启动标志和文件存在两个条件都满足才健康。
         var healthy = ready && files.All(File.Exists);
         if (!healthy) logger.LogInformation("🩺 识谱运行环境健康检查失败（已验证 {Validated}，缺少 {MissingCount} 个工具）", ready, files.Count(f => !File.Exists(f)));

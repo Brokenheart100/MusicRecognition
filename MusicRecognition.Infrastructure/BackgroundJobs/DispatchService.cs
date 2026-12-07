@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MusicRecognition.Application.Interfaces;
+using MusicRecognition.Infrastructure.Diagnostics;
 using MusicRecognition.Infrastructure.Observability;
 
 namespace MusicRecognition.Infrastructure.BackgroundJobs;
@@ -62,7 +63,7 @@ public sealed class DispatchService(IServiceScopeFactory scopes, IBackgroundJobC
             // 服务正在停止：安静退出循环，不当作错误。
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             // 单次扫描失败不让后台服务退出，记日志后等下一轮重试。
-            catch (Exception e) { logger.LogError(e, "❌ 后台任务调度失败，稍后重试"); }
+            catch (Exception e) { logger.LogError("❌ 后台任务调度失败，稍后重试：{ExceptionDetail}", LogRedaction.Exception(e)); }
             // 固定 2 秒一轮；空转开销很小，换来新任务几乎立刻被接走。
             await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
         }

@@ -57,4 +57,16 @@ export default defineNuxtConfig({
   icon: { serverBundle: { collections: ['lucide'] } },
 // 部署方式：以 Node.js 服务器运行，和 Aspire 里的托管方式一致。
   nitro: { preset: 'node-server' },
+// 安全响应头：页面不允许被第三方站点嵌入，也不申请摄像头、麦克风等权限。
+// 不在这里加 CSP，Nuxt 的内联脚本和样式需要单独维护 nonce/哈希。
+  routeRules: {
+    '/**': {
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'same-origin',
+        'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+      },
+    },
+  },
 })

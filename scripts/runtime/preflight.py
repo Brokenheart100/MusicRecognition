@@ -16,7 +16,7 @@ import tempfile
 
 # 体检主函数：逐项检查；全部通过就返回一份环境报告（各项版本号），
 # 任何一项不通过就抛异常，由调用方决定是否拒绝任务。
-def validate_runtime(root: Path, pdftoppm: str, font: Path, require_opencv=False):
+def validate_runtime(root: Path, pdftoppm: str, font: Path, audiveris_root: Path | None = None, adapter_classes: Path | None = None, require_opencv=False):
     # 把 runtime 目录加进模块搜索路径，才能直接 import 同目录的工具模块。
     sys.path.insert(0, str(root / "scripts" / "runtime"))
     from pdf_geometry import prepare_pdf, resolve_pdftoppm
@@ -34,8 +34,8 @@ def validate_runtime(root: Path, pdftoppm: str, font: Path, require_opencv=False
     # 真跑一次 pdftoppm -v：确认它不是坏链接、能正常启动。
     # 10 秒超时是保险：连版本命令都卡住，说明环境已经不正常。
     poppler = subprocess.run([executable, "-v"], check=True, capture_output=True, text=True, timeout=10)
-    # Audiveris 连同自带的 Java 运行时都在项目 .tools 目录，版本由准备脚本锁定。
-    app = root / ".tools" / "audiveris" / "Audiveris"
+    # Audiveris 连同自带的 Java 运行时由准备脚本锁定；本机运行时可以装在仓库外。
+    app = audiveris_root or root / ".tools" / "audiveris" / "Audiveris"
     java = app / "runtime" / "bin" / ("java.exe" if os.name == "nt" else "java")
     # 缺 java 可执行文件或一个 jar 包都没有，说明 Audiveris 没装全。
     if not java.is_file() or not list((app / "app").glob("*.jar")):
@@ -49,10 +49,11 @@ def validate_runtime(root: Path, pdftoppm: str, font: Path, require_opencv=False
     if not major or int(major.group(1)) < 25:
         raise RuntimeError("The Java adapter requires Java 25 or newer.")
     # Java 适配器必须是已编译的 .class 文件，才可能被 Audiveris 加载。
-    adapter = root / ".tools" / "poc-classes" / "musicrecognition" / "poc" / "ExportNotes.class"
-    # .class 比 .java 源码旧，说明源码改过却没重新编译，行为可能对不上。
-    if not adapter.is_file() or adapter.stat().st_mtime < (root / "scripts" / "runtime" / "ExportNotes.java").stat().st_mtime:
-        raise RuntimeError("Java adapter is missing or outdated; run scripts/setup/prepare.ps1.")
+    classes = adapter_classes or root / ".tools" / "poc-classes"
+    adapter = classes / "musicrecognition" / "poc" / "ExportNotes.class"
+    # 适配器压缩包在安装时已校验；这里只确认 class 存在，不拿仓库源码时间误判。
+    if not adapter.is_file():
+        raise RuntimeError("Java adapter is missing; run scripts/setup/bootstrap-local-runtime.ps1.")
     # 打开标注字体，检查它有没有画简谱需要的字形。
     with TTFont(font) as face:
         # 简谱要用数字 1~7 和升降号 ♭ ♯ 共 9 个字符，缺一个都会印成空白方块。
@@ -83,8 +84,8 @@ def validate_runtime(root: Path, pdftoppm: str, font: Path, require_opencv=False
     # 报告会写进任务日志，事后能追查当时用的版本和路径。
     return {"python": sys.executable, "pdftoppm": executable,
             "popplerVersion": (poppler.stderr or poppler.stdout).splitlines()[0],
-            "javaVersion": java_version,
-            "requiredModules": list(modules), "font": str(font), "adapter": str(adapter),
+            "javaVersion": java_version, "audiverisRoot": str(app),
+            "requiredModules": list(modules), "font": str(font), "adapter": str(adapter), "adapterClasses": str(classes),
             "pdfSmokeRaster": geometry["recognitionSize"],
             "openCvAvailable": opencv_version is not None, "openCvVersion": opencv_version}
 
@@ -96,12 +97,14 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--pdftoppm", required=True)
     parser.add_argument("--font", type=Path, required=True)
+    parser.add_argument("--audiveris-root", type=Path)
+    parser.add_argument("--adapter-classes", type=Path)
     parser.add_argument("--require-opencv", action="store_true")
     args = parser.parse_args()
     # 失败时把原因打到 stderr 并以非零码退出，调用方据此拒绝任务。
     try:
         # 成功时把报告按 JSON 打到标准输出，供调用方解析。
-        print(json.dumps(validate_runtime(args.root, args.pdftoppm, args.font, args.require_opencv), ensure_ascii=False))
+        print(json.dumps(validate_runtime(args.root, args.pdftoppm, args.font, args.audiveris_root, args.adapter_classes, args.require_opencv), ensure_ascii=False))
     except Exception as error:
         print(f"Recognition dependency check failed: {error}", file=sys.stderr)
         sys.exit(1)

@@ -24,7 +24,8 @@ public static class RequestProtection
         // One API instance is the deployment boundary. Do not key by an untrusted
         // token/X-Forwarded-For: clients could rotate them to bypass the budget.
         // 判定“写请求”：只有 /api 下用 POST 发起的请求才计数，读取和下载不算。
-        bool Write(HttpContext c) => c.Request.Path.StartsWithSegments("/api") && HttpMethods.IsPost(c.Request.Method);
+        // /api/agent 是设备心跳和任务协调，走租约与设备配额，不占用普通用户的写预算。
+        bool Write(HttpContext c) => c.Request.Path.StartsWithSegments("/api") && !c.Request.Path.StartsWithSegments("/api/agent") && HttpMethods.IsPost(c.Request.Method);
         services.AddRateLimiter(options =>
         {
             // 两道路闸串联：先限制同时处理数（并发），再限制每分钟总量。

@@ -107,6 +107,16 @@ html.dark .file-mini {
 }
 
 /* 侧栏底部的小字说明统一压成次要文字灰。 */
+html.dark .file-text .history-state.is-ready { color: #8bbd9b; }
+html.dark .file-text .history-state.is-processing,
+html.dark .file-text .history-state.is-queued,
+html.dark .file-text .history-state.is-cancelling { color: #9aadd8; }
+html.dark .file-text .history-state.is-failed { color: #d99a9a; }
+html.dark .file-text .history-state.is-cancelled,
+html.dark .file-text .history-state.is-partial,
+html.dark .file-text .history-state.is-missing { color: #9aa3b8; }
+
+/* 侧栏底部的小字说明统一压成次要文字灰。 */
 html.dark .file-text small,
 html.dark .quiet-note small,
 html.dark .local-note,

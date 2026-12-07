@@ -8,6 +8,7 @@ import type { RecentScore } from '~~/shared/types/score'
 const emit = defineEmits<{
   requestImport: []
   select: [item: RecentScore]
+  retry: [item: RecentScore]
   help: []
   close: []
 }>()
@@ -17,6 +18,19 @@ const store = useWorkspaceStore()
 const search = ref('')
 // 过滤后的列表；搜索词为空时就是全部最近乐谱，按名字忽略大小写匹配。
 const recent = computed(() => store.recent.filter(item => item.name.toLowerCase().includes(search.value.toLowerCase())))
+// 服务器状态到界面文案的映射；没有状态的旧记录显示原来的副标题。
+const { t } = useI18n()
+const statusKeys: Record<string, string> = {
+  Queued: 'shell.historyQueued', Processing: 'shell.historyProcessing', Cancelling: 'shell.historyCancelling',
+  Cancelled: 'shell.historyCancelled', Ready: 'shell.historyReady', Failed: 'shell.historyFailed',
+  Partial: 'shell.historyPartial', Missing: 'shell.historyMissing',
+}
+function statusText(item: RecentScore) {
+  const key = item.state ? statusKeys[item.state] : undefined
+  return key ? t(key) : t('shell.scoreSubtitle')
+}
+// 只有失败或取消的任务能直接重试；处理中的任务仍由任务页的取消按钮控制。
+function canRetry(item: RecentScore) { return item.state === 'Failed' || item.state === 'Cancelled' }
 </script>
 
 <template>
@@ -58,9 +72,12 @@ const recent = computed(() => store.recent.filter(item => item.name.toLowerCase(
           :ui="{ base: 'w-full justify-start font-normal hover:bg-transparent' }" @click="emit('select', item)"><span
             class="file-mini">
             <UIcon name="i-lucide-music-2" />
-          </span><span class="file-text"><strong>{{ item.name.replace(/\.[^.]+$/, '') }}</strong><small>{{
-              $t('shell.scoreSubtitle') }}</small></span></UButton>
+          </span><span class="file-text"><strong>{{ item.name.replace(/\.[^.]+$/, '') }}</strong><small
+            class="history-state" :class="item.state ? 'is-' + item.state.toLowerCase() : ''">{{
+              statusText(item) }}</small></span></UButton>
 <!-- 移除按钮：把这枚乐谱从"最近打开"里去掉，列表立刻变短。 -->
+        <UButton v-if="canRetry(item)" icon="i-lucide-rotate-ccw" class="retry-score" size="xs" color="neutral"
+          variant="ghost" :aria-label="$t('shell.retryScore', { name: item.name })" @click="emit('retry', item)" />
         <UButton icon="i-lucide-x" class="forget-score" size="xs" color="neutral" variant="ghost"
           :aria-label="$t('shell.removeScore', { name: item.name })" @click="store.forget(item.id)" />
       </div>

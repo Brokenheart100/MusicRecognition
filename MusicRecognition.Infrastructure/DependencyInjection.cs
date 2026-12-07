@@ -5,9 +5,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MusicRecognition.Application.Handlers;
 using MusicRecognition.Application.Interfaces;
+using MusicRecognition.Infrastructure.Agents;
 using MusicRecognition.Infrastructure.BackgroundJobs;
 using MusicRecognition.Infrastructure.Configuration;
 using MusicRecognition.Infrastructure.HealthChecks;
+using MusicRecognition.Infrastructure.Local;
 using MusicRecognition.Infrastructure.Persistence.Repositories;
 using MusicRecognition.Infrastructure.Recognition;
 using MusicRecognition.Infrastructure.Storage;
@@ -29,6 +31,16 @@ public static class DependencyInjection
             throw new InvalidOperationException("Configure Recognition RepositoryRoot, DataRoot and TimeoutSeconds (10..1800).");
         // 配置和文件存储整个进程只放一份；其余按请求或任务创建，避免共享数据库上下文。
         services.AddSingleton(options); services.AddSingleton<IScoreStorage, FileStorage>(); services.AddSingleton<IRecognitionSettingsStore, FileRecognitionSettingsStore>();
+        // 本地 Agent 协调层默认关闭；打开时校验注册令牌、租约和配额配置。
+        var agent = config.GetSection("Agent").Get<AgentOptions>() ?? new();
+        agent.Validate();
+        services.AddSingleton(agent);
+        services.AddScoped<AgentCoordinationService>();
+        // 本机引擎管理默认关闭；只有本机运行器会打开，服务器部署不暴露安装接口。
+        var local = config.GetSection("LocalHost").Get<LocalHostOptions>() ?? new();
+        services.AddSingleton(local);
+        services.AddSingleton<LocalEngineService>();
+        services.AddSingleton<LocalEngineProvisioner>();
         // 连接串缺失就直接启动失败，不要等第一次请求才发现连不上数据库。
         var connection = config.GetConnectionString("recognitiondb") ?? throw new InvalidOperationException("Missing recognitiondb connection string.");
         services.AddDbContext<ScoreDb>(o => o.UseNpgsql(connection));
@@ -51,6 +63,8 @@ public static class DependencyInjection
             // 调度服务负责把数据库里“排队中”的任务真正投递给 Hangfire。
             services.AddHostedService<DispatchService>();
         }
+        // 租约回收只由 API 进程运行，避免 API 和 Worker 同时回收同一批租约。
+        if (!worker && agent.Enabled) services.AddHostedService<AgentLeaseReaper>();
         return services;
     }
     // 启动时执行数据库迁移，把表结构升到最新版本（没有变化时什么也不做）。

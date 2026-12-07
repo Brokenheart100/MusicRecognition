@@ -298,6 +298,24 @@ button:disabled {
     margin-top: 5px;
 }
 
+/* 识别状态：就绪用绿、处理中用蓝、失败用红，旧记录/失效用灰。 */
+.history-state.is-ready { color: #4d7c5f; }
+.history-state.is-processing,
+.history-state.is-queued,
+.history-state.is-cancelling { color: #5b6fa8; }
+.history-state.is-failed { color: #a75252; }
+.history-state.is-cancelled,
+.history-state.is-partial,
+.history-state.is-missing { color: #8a8fa3; }
+
+/* 重试按钮：和移除按钮一样悬停才出现，放在它左侧。 */
+.retry-score {
+    position: absolute;
+    right: 28px;
+    top: 0;
+    opacity: 0;
+}
+
 /* 移除按钮：绝对定位到右上角，平时透明，鼠标悬停或键盘聚焦时才出现。 */
 .forget-score {
     position: absolute;
@@ -307,7 +325,9 @@ button:disabled {
 }
 
 .library-item:hover .forget-score,
-.library-item:focus-within .forget-score {
+.library-item:focus-within .forget-score,
+.library-item:hover .retry-score,
+.library-item:focus-within .retry-score {
     opacity: 1;
 }
 

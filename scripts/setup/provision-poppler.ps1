@@ -3,18 +3,21 @@
 # 必须连同 bin 旁边的 DLL 一起复制，只拷 exe 会启动失败；下载后做哈希校验。
 # Linux 不需要此脚本，容器镜像里直接安装 Poppler。
 [CmdletBinding()]
-param()
+param([string]$Destination = '', [string]$CacheDirectory = '')
 $ErrorActionPreference = 'Stop'
 # 这个脚本只处理 Windows；其它系统请在镜像里装 Poppler。
 if (!$IsWindows) { throw 'This provisioner is for Windows; Linux containers install Poppler through their image.' }
 # 工具目录、Poppler 目标目录和安装包缓存路径。
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
 $tools = Join-Path $repo '.tools'
-$target = Join-Path $tools 'poppler'
-$archive = Join-Path $tools 'Release-26.07.0-0.zip'
+# 默认仍装到仓库 .tools；本地运行时可以指定到 %LOCALAPPDATA%。
+$target = if ($Destination) { $Destination } else { Join-Path $tools 'poppler' }
+$cache = if ($CacheDirectory) { $CacheDirectory } else { $tools }
+$archive = Join-Path $cache 'Release-26.07.0-0.zip'
 # 锁定版本的 SHA256，下载和缓存都要对照它。
 $expected = 'a711b0563b06edc488583d28198b6734c5a494afbbd1b9d87d3d2866062fb7e2'
 New-Item -ItemType Directory -Force $tools | Out-Null
+New-Item -ItemType Directory -Force $cache | Out-Null
 # 缓存不存在才下载，避免每次都走网络。
 if (!(Test-Path -LiteralPath $archive)) {
     # 先下到随机临时文件，校验通过后再转正，避免半截文件被当成缓存。

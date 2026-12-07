@@ -4,6 +4,7 @@ using MusicRecognition.Application;
 using MusicRecognition.Application.DTOs;
 using MusicRecognition.Application.Exceptions;
 using MusicRecognition.Application.Interfaces;
+using MusicRecognition.Infrastructure.Diagnostics;
 using Npgsql;
 
 namespace MusicRecognition.Infrastructure.Persistence.Repositories;
@@ -48,7 +49,7 @@ public sealed class ScoreRepository(ScoreDb db, ILogger<ScoreRepository> logger)
         // 23505 是 PostgreSQL 唯一约束冲突的错误码。
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: "23505" } p)
         {
-            logger.LogWarning(e, "⚠️ 保存乐谱状态时遇到重复记录：约束 {Constraint}", p.ConstraintName);
+            logger.LogWarning("⚠️ 保存乐谱状态时遇到重复记录：约束 {Constraint}，异常 {ExceptionDetail}", p.ConstraintName, LogRedaction.Exception(e));
             // 两个唯一索引分别对应“重复提交同一请求”和“重复写入同一修订”。
             throw new RequestFailure(409, p.ConstraintName == "IX_Jobs_RequestHash" ? "duplicate-request" : "revision-conflict", "This request or revision was already saved.");
         }

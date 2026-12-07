@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onKeyStroke, useActiveElement, useEventListener } from '@vueuse/core'
 import type { RecentScore } from '~~/shared/types/score'
+import type { LocalEngineStatus } from '~~/shared/types/local-engine'
 // 工作台主页：整个应用只有这一页，负责拼出侧边栏、顶栏、画布和检查器。
 // 它集中管理界面开关、显示选项和全页键盘快捷键；乐谱数据与保存逻辑在 store 里。
 // 可以把它当成前台总调度：用户按键或点按钮，它只把请求转给对应组件。
@@ -30,9 +31,12 @@ const collapsed = ref(false)
 const inspector = ref(true)
 const help = ref(false)
 const settings = ref(false)
+const engine = ref(false)
+const engineAvailable = ref(false)
 // Keep the guide eager-free: load once on first open, then retain it for close transitions.
 const guideMounted = ref(false)
 const settingsMounted = ref(false)
+const engineMounted = ref(false)
 const toast = useToast()
 // 记住哪些页已经弹过节奏未解决提醒，避免每次刷新都重复打扰。
 const promptedPages = new Set<string>()
@@ -55,6 +59,8 @@ async function choose(event: Event) {
 }
 // 从最近打开列表选一份乐谱：重置声部筛选，再交给 store 切换文档。
 async function open(item: RecentScore) { sidebar.value = false; staff.value = 'all'; voice.value = 'all'; await store.open(item) }
+// 从侧栏重试失败或取消的乐谱：收起抽屉，再交给 store 切换任务并发出重试。
+async function retry(item: RecentScore) { sidebar.value = false; await store.retry(item) }
 // 方向键微调选中标注的位置（边界限制和草稿提交在画布和 store 里）。
 function moveSelected(dx: number, dy: number) {
   canvas.value?.moveSelection(dx, dy)
@@ -141,8 +147,22 @@ function beforeLeave(event: BeforeUnloadEvent) { if (store.dirty) { event.preven
 // 注册全局键盘监听：已被处理过的按键和输入法组合键不再重复处理。
 onKeyStroke(event => !event.defaultPrevented && !event.isComposing, keyboard)
 useEventListener('beforeunload', beforeLeave)
+// 探测本机引擎接口；远端服务器没有 /api/local，按钮会保持隐藏。
+async function probeEngine() {
+  try {
+    const status = await $fetch<LocalEngineStatus>('/api/local/engine')
+    engineAvailable.value = true
+    const seen = window.sessionStorage.getItem('musicrecognition.engine-wizard')
+    if (status.state !== 'ready' && !seen) {
+      window.sessionStorage.setItem('musicrecognition.engine-wizard', '1')
+      engineMounted.value = true
+      engine.value = true
+    }
+  }
+  catch { engineAvailable.value = false }
+}
 // 挂载时：宽屏默认打开检查器，并初始化 store（恢复上次打开的乐谱）。
-onMounted(() => { inspector.value = window.innerWidth >= 1020; void store.init() })
+onMounted(() => { inspector.value = window.innerWidth >= 1020; void store.init(); void probeEngine() })
 // 卸载时通知 store 停掉轮询等后台工作。
 onBeforeUnmount(() => { store.dispose() })
 // 选中任一音符就自动展开检查器，方便连续校对。
@@ -151,6 +171,8 @@ watch(() => store.selectedId, value => { if (value) inspector.value = true })
 watch(help, value => { if (value) guideMounted.value = true })
 // 设置弹窗同理：第一次打开才加载组件，避免首页多下载一份表单代码。
 watch(settings, value => { if (value) settingsMounted.value = true })
+// 引擎面板同样按需加载，并在第一次打开后保留。
+watch(engine, value => { if (value) engineMounted.value = true })
 // Prompt once per recognized page; refetches and draft saves must not repeat it.
 // 每页识别完成后，若存在节奏未定或部分符头未识别的警告，只提醒一次，
 // 并在提示条上提供跳转检查器的按钮，避免反复打扰。
@@ -201,13 +223,14 @@ watch(
 <!-- 手机侧栏打开时的半透明遮罩，点它关闭侧栏 -->
     <button v-if="sidebar" class="sidebar-scrim" :aria-label="$t('shell.closeSidebar')" @click="sidebar = false" />
 <!-- 左侧栏：最近打开的乐谱、导入入口和帮助按钮 -->
-    <WorkspaceSidebar @request-import="pick" @select="open" @help="help = true" @close="sidebar = false" />
+    <WorkspaceSidebar @request-import="pick" @select="open" @retry="retry" @help="help = true" @close="sidebar = false" />
 
 <!-- 右侧主区域：顶栏、错误条、欢迎页或编辑器 -->
     <div class="main-shell">
 <!-- 顶栏：折叠或打开侧栏、打开帮助 -->
-      <WorkspaceTopbar @toggle-collapse="collapsed = !collapsed" @open-sidebar="sidebar = true"
-        @open-help="help = true" @open-settings="settings = true" />
+      <WorkspaceTopbar :engine-available="engineAvailable" @toggle-collapse="collapsed = !collapsed"
+        @open-sidebar="sidebar = true" @open-help="help = true" @open-settings="settings = true"
+        @open-engine="engine = true" />
 
 <!-- 全局错误条：显示上传、保存、连接错误，重试连接会重新轮询服务器 -->
       <UAlert v-if="store.error" class="error-banner" color="error" variant="soft" icon="i-lucide-circle-alert"
@@ -226,5 +249,7 @@ watch(
     <LazyKeyboardGuide v-if="guideMounted" v-model="help" />
 <!-- 谱号模型设置：同样按需加载，频繁校对的人不会为它付首屏成本。 -->
     <LazyAppSettings v-if="settingsMounted" v-model="settings" />
+<!-- 本机引擎安装/修复向导：只有本机运行器提供接口时才有入口。 -->
+    <LazyAppLocalEngine v-if="engineMounted" v-model="engine" />
   </div>
 </template>

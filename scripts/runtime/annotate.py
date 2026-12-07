@@ -738,6 +738,9 @@ def main():
         x, y, w, h = item["bounds"]
         draw.rectangle((x, y, x+w, y+h), outline="#e56b12", width=1)
     debug.save(args.output / "anchors.png")
+    # 识别阶段的 manifest 记录了引擎版本、适配器修订和耗时；原样带进 metrics，支持排查时能对上工具链。
+    manifest_path = args.notes.parent / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
     # metrics.json 是这次标注的“体检报告”：源文件哈希、符头数、音高对账、
     # 放置成功/需人工/隐藏的数量，以及字号范围和坐标换算参数。
     # limitations 写清本次产物不能保证什么，避免被当成人工真值。
@@ -766,6 +769,7 @@ def main():
                "fontSizeRangePoints": [min(n['fontSize'] for n in annotations)*factor, max(n['fontSize'] for n in annotations)*factor],
                "coordinateTransform": geometry.as_dict() if geometry else {"pdfPointsPerSourcePixel": factor, "pdfHeightPoints": height, "pdfRotation": 0, "crop": None},
                "unsupported": data["unsupported"], "engineWarnings":data.get("warnings",[]), "fullPageRecognitionAccuracy": None,
+               "toolchain": {"engine": manifest.get("engine"), "adapterRevision": manifest.get("adapterRevision"), "preprocessing": manifest.get("preprocessing"), "recognitionElapsedSeconds": manifest.get("elapsedSeconds")},
                "limitations": ["PDF supports single page, orthogonal metadata rotation, contained CropBox and UserUnit=1 only", "No human full-page ground truth", "OMR grade is not a correctness probability", "Octave recovery requires recognized numerals and dashed-line evidence", "Unresolved rhythm heads retain engine pitch and require human review"]}
     # 有预处理记录就原样附进 metrics，便于解释图片差异。
     metrics["preprocessing"] = json.loads(args.preprocessing.read_text(encoding="utf-8")) if args.preprocessing else {"mode": "none", "geometryChanged": False}

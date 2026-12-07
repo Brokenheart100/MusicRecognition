@@ -25,6 +25,9 @@ parser.add_argument("--style", type=Path)
 parser.add_argument("--font", type=Path)
 parser.add_argument("--preprocess", choices=["none", "adaptive"], default="none")
 parser.add_argument("--engine", choices=["audiveris"], default="audiveris")
+# 本机运行时把引擎和预编译适配器装在仓库外；未传时保持 .tools 下的开发布局。
+parser.add_argument("--audiveris-root", type=Path)
+parser.add_argument("--adapter-classes", type=Path)
 # 区域重识别把整页 OCR 强制跑到临时 raw，避免覆盖 canonical raw；普通识别不传。
 parser.add_argument("--raw", type=Path)
 # 区域重识别替换掉的旧 raw 符头编号，渲染时跳过它们。
@@ -150,13 +153,13 @@ try:
                     image.convert("RGB").save(attempt / "recognition.png")
             # 可选预处理只改颜色（如去底色），不改几何；none 表示原样输入。
             preprocess(attempt / "recognition.png", attempt / "engine-input.png", args.preprocess)
-            # Audiveris 是当前唯一引擎，程序和运行库都随项目放在 .tools 下。
-            app = args.root / ".tools" / "audiveris" / "Audiveris"
-            classes = args.root / ".tools" / "poc-classes"
+            # Audiveris 是当前唯一引擎；本机运行时装在仓库外，开发布局仍在 .tools 下。
+            app = args.audiveris_root or args.root / ".tools" / "audiveris" / "Audiveris"
+            classes = args.adapter_classes or args.root / ".tools" / "poc-classes"
             compiled = classes / "musicrecognition" / "poc" / "ExportNotes.class"
-            # Java 导出适配器必须提前编译好；源码比 class 新也视为未准备好。
-            if not compiled.exists() or compiled.stat().st_mtime < (args.root / "scripts" / "runtime" / "ExportNotes.java").stat().st_mtime:
-                raise PipelineError("adapter-not-provisioned", "Compile the Java adapter using scripts/setup/prepare.ps1 before running the worker")
+            # 适配器在安装阶段已用固定压缩包校验过；这里只确认 class 存在，不拿仓库源码时间误判。
+            if not compiled.exists():
+                raise PipelineError("adapter-not-provisioned", "Install the Audiveris adapter via scripts/setup/bootstrap-local-runtime.ps1 before running the worker")
             java = app / "runtime" / "bin" / ("java.exe" if os.name == "nt" else "java")
             # 一组固定的 JVM 参数：无图形界面、UTF-8、开放 Audiveris 所需模块。
             common = [java,"-Djava.awt.headless=true","-Dfile.encoding=UTF-8","-Djpackage.app-version=5.11.0",f"-Dmusicrecognition.output={attempt}",

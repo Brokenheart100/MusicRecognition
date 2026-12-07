@@ -150,6 +150,19 @@ def _near_known(clef, staff_part, x, y, interline):
     return False
 
 
+def _near_notehead(data, staff, x, interline):
+    """候选中心几乎落在符头上时，模板通常匹配到了符头、符干或小节线。
+
+    真正的谱号会与首音留出间距；0.9 个间距离以内的“谱号”不参与音高判断。
+    """
+    for note in data.get("notes") or []:
+        if int(note.get("staff", -1)) != staff:
+            continue
+        if abs(_number(note.get("chordX")) - x) <= 0.9 * interline:
+            return True
+    return False
+
+
 def _has_notes_after(data, staff, x, interline):
     """候选之后同谱表是否还有音符；没有就说明它不影响本行音高。"""
     for note in data.get("notes") or []:
@@ -205,6 +218,9 @@ def _append_candidate(found, data, band, kind, score, x, y, w, h, interline):
     if not (band["left"] - interline <= x <= band["right"] + interline):
         return
     if _near_known(data.get("clefs") or [], band["staffInPart"], x, y, interline):
+        return
+    # 符头附近的高分模板匹配也可能是误报；谱号必须和首音留出间距。
+    if _near_notehead(data, band["staff"], x, interline):
         return
     # 行尾提示谱号后面没有本行音符；只有下一系统已有自己的谱号时才跳过，
     # 否则保留候选按“证据不足”拦下，避免把下一系统的音高悄悄读错。

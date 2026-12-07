@@ -69,7 +69,7 @@ public sealed class ToolFailureLoggingTests
             Assert.Equal("测试钢琴谱.pdf - 第2页", entry["ScoreName"]);
             Assert.Equal("PDF 拆页", entry["OperationName"]);
             Assert.Equal(error.DiagnosticReason, entry["FailureReason"]);
-            Assert.True(File.Exists((string)entry["DiagnosticLog"]!));
+            Assert.True(File.Exists(Path.Combine(options.DataRoot, (string)entry["DiagnosticLog"]!)));
             Assert.Contains("diagnostic_fixture", (string)entry["StderrTail"]!);
             if (scenario == "malformed") Assert.StartsWith("Json", (string)entry["DiagnosticReportIssue"]!);
         }

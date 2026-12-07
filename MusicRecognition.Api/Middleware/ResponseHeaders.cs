@@ -13,8 +13,15 @@ internal static class ResponseHeaders
         {
             context.Response.Headers.XContentTypeOptions = "nosniff";
             context.Response.Headers["Referrer-Policy"] = "same-origin";
+            context.Response.Headers["X-Frame-Options"] = "DENY";
+            context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
             // 只有 /api 下的接口禁止缓存，静态资源仍可被浏览器缓存。
-            if (context.Request.Path.StartsWithSegments("/api")) context.Response.Headers.CacheControl = "private, no-store";
+            if (context.Request.Path.StartsWithSegments("/api"))
+            {
+                context.Response.Headers.CacheControl = "private, no-store";
+                // API 只返回 JSON、PDF 和 MusicXML 等数据，不需要脚本、样式或子资源。
+                context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+            }
             await next();
         });
     }

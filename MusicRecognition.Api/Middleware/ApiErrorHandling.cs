@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using MusicRecognition.Application.Exceptions;
+using MusicRecognition.Infrastructure.Diagnostics;
 
 namespace MusicRecognition.Api.Middleware;
 
@@ -29,9 +30,9 @@ internal static class ApiErrorHandling
             // 跟踪号优先用分布式追踪 Id，没有就用框架给本次请求的标识。
             var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
             // 5xx 记 Error，4xx 记 Warning：服务端 bug 要报警，客户端写错不必刷屏。
-            app.Logger.Log(status >= 500 ? LogLevel.Error : LogLevel.Warning, error,
-                "API 请求失败：操作 {Operation}，HTTP 状态 {HttpStatusCode}，错误码 {ErrorCode}，原因 {FailureReason}，任务 {ScoreId}，跟踪 {RequestTraceId}",
-                operation, status, code, error.Message, scoreId, traceId);
+            app.Logger.Log(status >= 500 ? LogLevel.Error : LogLevel.Warning,
+                "API 请求失败：操作 {Operation}，HTTP 状态 {HttpStatusCode}，错误码 {ErrorCode}，原因 {FailureReason}，异常 {ExceptionDetail}，任务 {ScoreId}，跟踪 {RequestTraceId}",
+                operation, status, code, LogRedaction.Text(error.Message), LogRedaction.Exception(error), scoreId, traceId);
             // 返回统一错误体：title 是错误码，detail 是给人看的说明。
             // 5xx 时 detail 换成通用文案，真实异常只留在服务端日志里。
             await Results.Problem(statusCode: status, title: code, detail: status < 500 ? error.Message : "An internal error occurred. Use traceId to find server logs.", extensions: new Dictionary<string, object?> { { "traceId", traceId } }).ExecuteAsync(context);

@@ -43,6 +43,8 @@ export function useScoreServer(active: Ref<RecentScore | null>, pageNumber: Ref<
   }))
 // data 可能还没返回，用 null 表示还不知道，界面据此显示加载中。
   const documentJob = computed(() => documentQuery.data.value ?? null)
+// 任务在服务器上已不存在（404）时，本地历史应标记为失效而不是一直显示旧状态。
+  const jobMissing = computed(() => (documentQuery.error.value as { statusCode?: number } | null)?.statusCode === 404)
 // 页数大于 1 说明是多页 PDF，前端要额外维护当前页的概念。
   const multiPage = computed(() => (documentJob.value?.pageCount ?? 1) > 1)
 // 多页时每一页是独立任务，取当前页的任务 id；单页时整份文档就是一个任务。
@@ -135,7 +137,7 @@ export function useScoreServer(active: Ref<RecentScore | null>, pageNumber: Ref<
   const queryError = computed(() => documentQuery.error.value || pageQuery.error.value || revisionQuery.error.value || layoutQuery.error.value || sourceQuery.error.value || exportQuery.error.value)
 // 对外的接口清单：状态是只读数据，动作是 mutation 或普通异步函数。
   return {
-    job, documentJob, multiPage, currentJobId, revision, annotations: computed(() => layoutQuery.data.value ?? null), documentExport: computed(() => exportQuery.data.value ?? null),
+    job, documentJob, jobMissing, multiPage, currentJobId, revision, annotations: computed(() => layoutQuery.data.value ?? null), documentExport: computed(() => exportQuery.data.value ?? null),
     sourceBlob: sourceQuery.data, queryError, importMutation, revisionMutation, exportMutation, commandMutation, refresh, artifact, musicXml
   }
 }

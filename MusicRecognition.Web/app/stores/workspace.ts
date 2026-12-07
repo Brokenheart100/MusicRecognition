@@ -235,6 +235,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (statusCode && statusCode >= 500) return t('store.serviceUnavailable')
     return value.data?.detail || value.detail || value.message || (cause instanceof Error ? cause.message : '') || t('store.connectionLost')
   }
+// 更新最近乐谱里的一条状态；值没变时不替换数组，避免轮询反复触发本地存储写入。
+  function remember(id: string, patch: Partial<RecentScore>) {
+    const index = recent.value.findIndex(item => item.id === id)
+    if (index < 0) return
+    const current = recent.value[index]
+    if (!current || Object.entries(patch).every(([key, value]) => (current as unknown as Record<string, unknown>)[key] === value)) return
+    recent.value = recent.value.map((item, i) => i === index ? { ...item, ...patch } : item)
+  }
 // 草稿存储键：不同任务、不同修订各自独立，切页或切版本不会串草稿。
   function draftKey() { return currentJobId.value && revision.value ? `pujian:draft:${currentJobId.value}:${revision.value.version}` : '' }
 // 草稿变化时同步写入浏览器存储：有未保存改动才写，没有就删掉。
@@ -256,6 +264,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
 // 任一服务器查询出错，就写进全局错误文案。
   watch(server.queryError, value => { if (value) error.value = problem(value) })
+// 当前任务的服务器状态变化时同步到最近列表，刷新页面后仍能看到上次的进度或失败。
+  watch(documentJob, value => {
+    if (!value || !active.value) return
+    remember(active.value.id, { state: value.state, currentRevision: value.currentRevision, errorCode: value.errorCode, updatedAt: value.updatedAt })
+  }, { immediate: true })
+// 任务在服务器上已被清理时，本地记录标成失效，避免一直显示“识别中”。
+  watch(server.jobMissing, value => {
+    if (value && active.value) remember(active.value.id, { state: 'Missing', errorCode: 'not-found', updatedAt: new Date().toISOString() })
+  })
 // 原稿 Blob 或当前任务变化时更新画布数据源；旧的临时 URL 要立即释放。
   watch([server.sourceBlob, currentJobId], ([blob, id]) => {
     if (source.value?.url) URL.revokeObjectURL(source.value.url)
@@ -331,7 +348,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 // 真正调用上传接口，得到任务 id 和文件名。
       const value = await server.importMutation.mutateAsync({ file, preprocessing, token: pending.token, key: pending.key })
       if (ticket !== epoch) return
-      const item = { id: value.id, name: value.fileName, token: pending.token, date: new Date().toISOString() }
+      const now = new Date().toISOString()
+      const item: RecentScore = { id: value.id, name: value.fileName, token: pending.token, date: now, state: 'Queued', currentRevision: 0, errorCode: null, updatedAt: now }
 // 把新任务插到最近列表最前面，同 id 去重，最多保留 40 条。
       recent.value = [item, ...recent.value.filter(r => r.id !== item.id)].slice(0, 40)
       await open(item)
@@ -597,6 +615,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     try { await server.commandMutation.mutateAsync({ action, id, region }); await server.refresh(); return true }
     catch (cause) { error.value = problem(cause); return false }
   }
+// 从最近列表重试失败或取消的任务：先切到该任务，再走统一的重试命令。
+  async function retry(item: RecentScore) {
+    if (active.value?.id !== item.id) await open(item)
+    if (active.value?.id !== item.id) return false
+    return command('retry', item.id)
+  }
 // 重新识别当前页：已经识别过或有未保存改动时先确认。
 // 成功后退回最新修订并清空选择，等待新的识别结果。
   async function rerecognizePage() {
@@ -633,7 +657,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, draft, canUndo, canRedo, uploading, enhanceScan, saving, imageExporting, groupExporting, groupExportProgress, error, ready,
     currentJobId, layoutPreview, musicXml: server.musicXml,
     notes, selected, selectedNotes, selection, selectionRegion, historical, dirty, processing, exporting, editable, pending, hiddenCount,
-    init, open, upload, select, toggle, selectRegion, selectStaffMeasure, clearSelection, styleOf, styleOverridden, styleTargets, setStyle, resetStyle, example, selectPage, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, undo, redo, save, addManualNote, removeManualNote, showVersion, download, exportImage, exportPageGroups, exportDocument, downloadDocument, command, rerecognizePage, rerecognizeSelection, home, forget, dispose, poll
+    init, open, upload, select, toggle, selectRegion, selectStaffMeasure, clearSelection, styleOf, styleOverridden, styleTargets, setStyle, resetStyle, example, selectPage, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, undo, redo, save, addManualNote, removeManualNote, showVersion, download, exportImage, exportPageGroups, exportDocument, downloadDocument, command, retry, rerecognizePage, rerecognizeSelection, home, forget, dispose, poll
   }
 })
 

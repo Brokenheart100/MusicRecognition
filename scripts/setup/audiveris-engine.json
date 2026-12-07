@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "engine": "audiveris",
+  "version": "5.11.0",
+  "platform": "windows-x64",
+  "license": "AGPL-3.0-only",
+  "source": {
+    "type": "msi",
+    "url": "https://github.com/Audiveris/audiveris/releases/download/5.11.0/Audiveris-5.11.0-windowsConsole-x86_64.msi",
+    "sha256": "5f1b4e96a12c53c7da426814b76e599363c4181e291855996e0a6878dda95f71",
+    "sizeBytes": 85062430
+  },
+  "install": {
+    "mode": "administrative-msi",
+    "engineDirectory": "Audiveris",
+    "target": "%LOCALAPPDATA%/MusicRecognition/engines/audiveris/5.11.0"
+  },
+  "requiredFiles": [
+    "Audiveris.exe",
+    "runtime/bin/java.exe",
+    "app/audiveris.jar"
+  ],
+  "adapter": {
+    "version": "1.0.0",
+    "source": "scripts/runtime/ExportNotes.java"
+  }
+}

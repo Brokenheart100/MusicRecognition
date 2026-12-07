@@ -13,6 +13,7 @@ using MusicRecognition.Domain.Enums;
 using MusicRecognition.Domain.Services;
 using MusicRecognition.Domain.ValueObjects;
 using MusicRecognition.Infrastructure.Configuration;
+using MusicRecognition.Infrastructure.Diagnostics;
 using MusicRecognition.Infrastructure.Observability;
 
 namespace MusicRecognition.Infrastructure.Recognition;
@@ -33,6 +34,9 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         "MUSICRECOGNITION_CLEF_REVIEW_SESSION",
     ];
 
+    // 只允许调用仓库内固定的运行脚本；脚本名来自内部动作，不接受外部输入。
+    private static readonly string[] RuntimeScripts = ["pipeline.py", "document.py"];
+
     // 所有识谱操作的公共执行器：拼参数、起 Python 进程、写日志、处理超时和失败。
     // operation 是动作名（prepare/recognize/render/merge），其余参数由调用方追加。
     internal async Task Run(string operation, Guid id, string[] args, CancellationToken ct, string script = "pipeline.py", string? jobDirectory = null)
@@ -52,8 +56,19 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         // 总超时取配置值（默认 300 秒）；到点没结束就强制终止，防止任务永远卡住。
         timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
         // 统一参数格式：脚本路径、动作名、仓库根、任务目录，再加各操作自己的参数。
-        string[] arguments = ["-u", Path.Combine(options.RepositoryRoot, "scripts", "runtime", script),
-            operation, "--root", options.RepositoryRoot, "--job", dir, .. args];
+        // 脚本名只接受 RuntimeScripts 白名单，并强制路径落在 scripts/runtime 内，避免执行任意路径。
+        if (Array.IndexOf(RuntimeScripts, script) < 0) throw new InvalidOperationException("Unsupported recognition script.");
+        var runtimeDirectory = Path.GetFullPath(Path.Combine(options.RepositoryRoot, "scripts", "runtime"));
+        var scriptPath = Path.GetFullPath(Path.Combine(runtimeDirectory, script));
+        if (!string.Equals(Path.GetDirectoryName(scriptPath), runtimeDirectory, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Recognition script is outside the runtime directory.");
+        // 识谱/渲染流水线需要引擎和适配器路径；document.py 不认这两个参数，不能无脑传。
+        List<string> arguments = ["-u", scriptPath, operation, "--root", options.RepositoryRoot, "--job", dir];
+        if (script == "pipeline.py")
+        {
+            arguments.AddRange(["--audiveris-root", options.AudiverisPath, "--adapter-classes", options.AdapterClassesPath]);
+        }
+        arguments.AddRange(args);
         // 子进程输出同时落到日志文件；两条管道回调可能并发，下面用信号量保证串行写。
         await using var log = new StreamWriter(logPath);
         // 每写一行立刻落盘：进程被杀时日志也尽量完整。
@@ -111,11 +126,11 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         // 开启一个 OpenTelemetry 追踪片段（span），把这次操作接进监控。
         using var activity = ProcessingTelemetry.Activities.StartActivity("score." + operation);
         activity?.SetTag("operation", operation);
-        // outcome 记录结果（success/timeout/error/cancelled），peakRootMemory 记录内存峰值。
-        var outcome = "error"; long peakRootMemory = 0;
+        // outcome 记录结果（success/timeout/error/cancelled），peakMemoryBytes/cpuSeconds 记录整棵工具进程树的资源峰值。
+        var outcome = "error"; long peakMemoryBytes = 0; double cpuSeconds = 0;
         using var progressStop = new CancellationTokenSource();
-        // 后台进度线程：每秒记一次子进程内存峰值，每 20 秒打一条“仍在运行”的日志。
-        async Task ReportProgress(int processId)
+        // 后台进度线程：每秒记一次工具进程树的内存/CPU 峰值，每 20 秒打一条“仍在运行”的日志。
+        async Task ReportProgress(int processId, ToolProcessMetrics? metrics)
         {
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             var ticks = 0;
@@ -123,9 +138,19 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
             {
                 try
                 {
-                    // 读不到进程（已退出或权限不足）就忽略，下一轮再试。
-                    using var process = Process.GetProcessById(processId);
-                    peakRootMemory = Math.Max(peakRootMemory, process.WorkingSet64);
+                    if (metrics is not null)
+                    {
+                        var sample = metrics.Sample();
+                        peakMemoryBytes = Math.Max(peakMemoryBytes, sample.PeakMemoryBytes);
+                        cpuSeconds = Math.Max(cpuSeconds, sample.CpuSeconds);
+                    }
+                    else
+                    {
+                        // 非 Windows 平台没有 Job Object 账本，退回根进程采样并明确保留这个局限。
+                        using var process = Process.GetProcessById(processId);
+                        peakMemoryBytes = Math.Max(peakMemoryBytes, process.WorkingSet64);
+                        cpuSeconds = Math.Max(cpuSeconds, process.TotalProcessorTime.TotalSeconds);
+                    }
                 }
                 catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
                 // 20 是按每秒一次算的：每 20 秒才打一条进度日志，避免长任务刷满日志。
@@ -135,9 +160,10 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
             }
         }
         Task? progress = null;
+        ToolProcessMetrics? metrics = null;
         try
         {
-            logger.LogInformation("🔧 {ScoreName}：启动脚本 {Script}，操作 {OperationName}，参数数 {ArgumentCount}（任务 {ScoreId}，操作 {Operation}）", name, script, operationName, arguments.Length, id, operation);
+            logger.LogInformation("🔧 {ScoreName}：启动脚本 {Script}，操作 {OperationName}，参数数 {ArgumentCount}（任务 {ScoreId}，操作 {Operation}）", name, script, operationName, arguments.Count, id, operation);
             // A failure before Python imports/initialization must not inherit an earlier attempt's report.
             // 执行前先删掉上一次留下的 error.json，防止旧失败信息被误用。
             File.Delete(Path.Combine(dir, "error.json"));
@@ -145,7 +171,8 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
             var result = await ToolCommand.ExecuteAsync(command, timeout.Token, logger, processId =>
             {
                 logger.LogInformation("▶️ {ScoreName}：开始{OperationName}，进程 {ProcessId}，超时 {TimeoutSeconds} 秒（任务 {ScoreId}，操作 {Operation}）", name, operationName, processId, options.TimeoutSeconds, id, operation);
-                progress = ReportProgress(processId);
+                metrics = ToolProcessMetrics.TryAttach(processId);
+                progress = ReportProgress(processId, metrics);
             });
             // 非 0 退出：先找诊断报告 error.json，拿错误码和原因。
             if (result.ExitCode != 0)
@@ -178,8 +205,8 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
                         }
                     }
                 }
-                catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { reportIssue = $"{e.GetType().Name}: {e.Message}"; }
-                reason = reason[..Math.Min(reason.Length, 4000)];
+                catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { reportIssue = $"{e.GetType().Name}: {LogRedaction.Text(e.Message, options.RepositoryRoot, options.DataRoot)}"; }
+                reason = LogRedaction.Text(reason[..Math.Min(reason.Length, 4000)], options.RepositoryRoot, options.DataRoot);
                 // 把错误码翻译成用户看得懂的中文提示，前端直接展示这段文字。
                 var message = code switch
                 {
@@ -194,12 +221,12 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
                     _ => $"{operationName}失败，请使用任务 ID {id} 查看服务器诊断日志。"
                 };
                 logger.LogWarning("❌ {ScoreName}：{OperationName}失败，退出码 {ExitCode}，错误码 {ErrorCode}，原因 {FailureReason}；诊断日志 {DiagnosticLog}；标准错误末尾 {StderrTail}；诊断报告问题 {DiagnosticReportIssue}（任务 {ScoreId}，操作 {Operation}）",
-                    name, operationName, result.ExitCode, code, reason, logPath, stderrSummary, reportIssue, id, operation);
+                    name, operationName, result.ExitCode, code, reason, LogRedaction.Path(logPath, options.DataRoot), LogRedaction.Text(stderrSummary, options.RepositoryRoot, options.DataRoot), reportIssue, id, operation);
                 // 抛出统一异常：上层据此把任务标成 Failed 并记录错误码。
                 throw new ToolFailure(code, message, reason);
             }
-            logger.LogInformation("⏹️ {ScoreName}：{OperationName}完成，用时 {ElapsedMs} 毫秒，退出码 {ExitCode}，输出 {OutputLines} 行（任务 {ScoreId}，操作 {Operation}）",
-                name, operationName, stopwatch.ElapsedMilliseconds, result.ExitCode, Interlocked.Read(ref lines), id, operation);
+            logger.LogInformation("⏹️ {ScoreName}：{OperationName}完成，用时 {ElapsedMs} 毫秒，CPU {CpuSeconds} 秒，内存峰值 {PeakMemoryMiB} MiB，退出码 {ExitCode}，输出 {OutputLines} 行（任务 {ScoreId}，操作 {Operation}）",
+                name, operationName, stopwatch.ElapsedMilliseconds, cpuSeconds, peakMemoryBytes / 1024 / 1024, result.ExitCode, Interlocked.Read(ref lines), id, operation);
             outcome = "success";
         }
         // 只有“超时”才走这里（外部主动取消不算）；记日志并抛可展示的超时错误。
@@ -207,14 +234,14 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         {
             outcome = "timeout";
             logger.LogError("⏱️ {ScoreName}：{OperationName}超时，限制 {TimeoutSeconds} 秒，已用 {ElapsedMs} 毫秒，输出 {OutputLines} 行；诊断日志 {DiagnosticLog}（任务 {ScoreId}，操作 {Operation}）",
-                name, operationName, options.TimeoutSeconds, stopwatch.ElapsedMilliseconds, Interlocked.Read(ref lines), logPath, id, operation);
+                name, operationName, options.TimeoutSeconds, stopwatch.ElapsedMilliseconds, Interlocked.Read(ref lines), LogRedaction.Path(logPath, options.DataRoot), id, operation);
             throw new ToolFailure("processing-timeout", $"{operationName}超过 {options.TimeoutSeconds} 秒，处理已终止。");
         }
         // 其它意外异常：记日志后原样抛出，细节只进服务器日志。
         catch (Exception e) when (e is not OperationCanceledException and not ToolFailure)
         {
-            logger.LogError(e, "💥 {ScoreName}：{OperationName}异常，用时 {ElapsedMs} 毫秒，输出 {OutputLines} 行（任务 {ScoreId}，操作 {Operation}）",
-                name, operationName, stopwatch.ElapsedMilliseconds, Interlocked.Read(ref lines), id, operation);
+            logger.LogError("💥 {ScoreName}：{OperationName}异常，用时 {ElapsedMs} 毫秒，输出 {OutputLines} 行，异常 {ExceptionDetail}（任务 {ScoreId}，操作 {Operation}）",
+                name, operationName, stopwatch.ElapsedMilliseconds, Interlocked.Read(ref lines), LogRedaction.Exception(e, options.RepositoryRoot, options.DataRoot), id, operation);
             throw;
         }
         finally
@@ -223,9 +250,17 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
             progressStop.Cancel();
             if (progress is not null)
                 try { await progress; } catch (OperationCanceledException) { }
+            // 短操作可能不到 1 秒，收尾时再读一次 Job 账本，避免把 prepare 记成 0 CPU。
+            if (metrics is not null)
+            {
+                var final = metrics.Sample();
+                peakMemoryBytes = Math.Max(peakMemoryBytes, final.PeakMemoryBytes);
+                cpuSeconds = Math.Max(cpuSeconds, final.CpuSeconds);
+                metrics.Dispose();
+            }
             // 外部要求取消时覆盖结果标记，指标里区分“取消”和“失败”。
             if (ct.IsCancellationRequested) outcome = "cancelled";
-            ProcessingTelemetry.Record(operation, outcome, stopwatch.Elapsed, peakRootMemory);
+            ProcessingTelemetry.Record(operation, outcome, stopwatch.Elapsed, peakMemoryBytes, cpuSeconds);
             activity?.SetTag("outcome", outcome);
             // 只把失败和超时标成追踪错误；取消属于正常操作。
             if (outcome is "error" or "timeout") activity?.SetStatus(ActivityStatusCode.Error);
