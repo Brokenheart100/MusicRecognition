@@ -22,7 +22,7 @@
 
 ## 部署资源与入口
 
-Compose 从 `MusicRecognition.AppHost/AppHost.cs` 生成，部署说明见 [deploy/README.md](../deploy/README.md)。已执行 `aspire deploy --environment p5`，项目名为 `aspire-compose-5bf6d3bd`。
+Compose 从 `MusicRecognition.AppHost/AppHost.cs` 生成，部署说明见 [deploy/README.md](../../deploy/README.md)。已执行 `aspire deploy --environment p5`，项目名为 `aspire-compose-5bf6d3bd`。
 
 | 资源 | 运行方式与约束 |
 | --- | --- |
@@ -36,7 +36,7 @@ Compose 从 `MusicRecognition.AppHost/AppHost.cs` 生成，部署说明见 [depl
 
 工具使用固定 Audiveris 5.11.0 与 OpenCV 4.13.0.92；官方 Linux 发布包摘要见 `deploy/toolchain.lock.json`。Linux 库安装在 `/opt/recognition/.tools`，不依赖 Windows 路径。Worker 启动检查会验证 PDF 栅格化、字体、Java、适配器和 OpenCV。运行期间不下载工具。
 
-首次迁移暴露的 OpenCV 缺失、Qt 显示依赖、临时挂载遮挡安装路径和 JNA 映射限制均已修复，随后重新执行真实样本验收。服务端实际镜像 ID、UID、只读设置、端口和资源限制记录于 [运行快照](../output/p5-validation/runtime-report.json)。
+首次迁移暴露的 OpenCV 缺失、Qt 显示依赖、临时挂载遮挡安装路径和 JNA 映射限制均已修复，随后重新执行真实样本验收。服务端实际镜像 ID、UID、只读设置、端口和资源限制记录于 [运行快照](../../output/p5-validation/runtime-report.json)。
 
 开发环境也已恢复运行，入口仍为 `http://localhost:3000`；本机 Aspire 开发仪表板与 Compose 仪表板独立。
 
@@ -61,15 +61,15 @@ Web 流式转发上传，Kestrel / multipart 均限制请求包，图片最多 2
 
 写入预算为单 API 实例全局默认 20 次/分钟、并发 4，普通任务查询和下载不占此预算。`Operations:WritesPerMinute`、`Operations:ConcurrentWrites`、`Recognition:WorkerCount` 和 `Recognition:MinimumFreeSpaceMiB` 可配置。识谱/导出单次超时 900 秒，磁盘低于默认 512 MiB 时 readiness 失败。磁盘健康状态须由运维监控处理，不代表数据会自动清理。
 
-证据：[HTTP 与恢复结果](../output/p5-validation/live-report.json)、[标注 PDF](../output/p5-validation/Minuet-annotated.pdf)、[像素检查](../output/p5-validation/job/revisions/1/verification.json)、[谱面图](../output/p5-validation/job/revisions/1/annotated-render.png)。已查看渲染图，未建立全页人工音高真值。
+证据：[HTTP 与恢复结果](../../output/p5-validation/live-report.json)、[标注 PDF](../../output/p5-validation/Minuet-annotated.pdf)、[像素检查](../../output/p5-validation/job/revisions/1/verification.json)、[谱面图](../../output/p5-validation/job/revisions/1/annotated-render.png)。已查看渲染图，未建立全页人工音高真值。
 
 这些数据覆盖单 Worker 和少量本机样本；读取延迟不等于 OMR 吞吐，不推断高并发生产容量。
 
-本机 Edge 还通过部署 Web 的真实页面打开《小步舞曲》，完成 202 上传、生成 SDK 读取 Ready 修订和 PDF.js 画布渲染，未捕获 pageerror。保存 [桌面截图](../output/p5-validation/workbench-desktop.png) 与 [390 px 视口截图](../output/p5-validation/workbench-mobile.png)，390 px 视口的文档宽度也为 390 px；此检查不替代真实 iOS 设备或人员使用验收。
+本机 Edge 还通过部署 Web 的真实页面打开《小步舞曲》，完成 202 上传、生成 SDK 读取 Ready 修订和 PDF.js 画布渲染，未捕获 pageerror。保存 [桌面截图](../../output/p5-validation/workbench-desktop.png) 与 [390 px 视口截图](../../output/p5-validation/workbench-mobile.png)，390 px 视口的文档宽度也为 390 px；此检查不替代真实 iOS 设备或人员使用验收。
 
 ## 备份、还原与过期清理
 
-新增入口位于 [scripts/ops](../scripts/ops/README.md)，均需明确 Compose 文件、环境文件和项目名。备份会短暂停止指定部署的 Web / API / Worker，以同一停写窗口保存 PostgreSQL custom dump 与谱面卷 tar，并在 `finally` 恢复原本运行的服务。
+新增入口位于 [scripts/ops](../../scripts/ops/README.md)，均需明确 Compose 文件、环境文件和项目名。备份会短暂停止指定部署的 Web / API / Worker，以同一停写窗口保存 PostgreSQL custom dump 与谱面卷 tar，并在 `finally` 恢复原本运行的服务。
 
 - 已生成 `output/p5-backups/20261024-verified`，两份数据均通过 SHA256 检查；没有覆盖开发数据库。
 - 最终还原到新的 `musicrecognition-restore-p5-final20261024`，先恢复空白数据库与谱面卷，再单独启动还原 API。
@@ -77,7 +77,7 @@ Web 流式转发上传，Kestrel / multipart 均限制请求包，图片最多 2
 - 对已有目标再次运行恢复被拒绝。演练 API / PostgreSQL 已停止，卷保留供复核；未删除原部署、开发卷或用户任务。
 - 清理默认仅预览，按整份文档及其子页检查年龄和所有任务/修订状态。专用 40 天前的夹具预览为 1 个，创建完整备份后应用清理，仅删除该夹具，候选归零；当前真实样本仍可读取。
 
-证据：[还原报告](../output/p5-validation/restore-report.json)、[还原后 PDF](../output/p5-validation/restored-Minuet.pdf)、[清理演练](../output/p5-validation/retention-report.json)。备份是本机快照，不等于已有独立备份介质、定时保留策略或经过故障场景验证的 RPO / RTO。
+证据：[还原报告](../../output/p5-validation/restore-report.json)、[还原后 PDF](../../output/p5-validation/restored-Minuet.pdf)、[清理演练](../../output/p5-validation/retention-report.json)。备份是本机快照，不等于已有独立备份介质、定时保留策略或经过故障场景验证的 RPO / RTO。
 
 ## 可观测性
 
@@ -85,7 +85,7 @@ Web 流式转发上传，Kestrel / multipart 均限制请求包，图片最多 2
 
 root_process 指标仅指 Python 主进程，不能当成 Java 子进程或整个容器的峰值；上述 664 MiB 来自 Docker cgroup。自定义指标发出由 MeterListener 测试覆盖；本轮 CLI 检查覆盖日志/追踪，未导出仪表板的指标图表或配置持续告警。
 
-证据：[日志](../output/p5-validation/telemetry-logs.json)、[追踪](../output/p5-validation/telemetry-traces.json)。部署密码和仪表板密钥仅位于忽略的 `.env.p5` / 本机配置，不复制到报告。
+证据：[日志](../../output/p5-validation/telemetry-logs.json)、[追踪](../../output/p5-validation/telemetry-traces.json)。部署密码和仪表板密钥仅位于忽略的 `.env.p5` / 本机配置，不复制到报告。
 
 ## 自动检查与复跑
 
@@ -107,4 +107,4 @@ pwsh -File tests/acceptance/validate-p5-retention.ps1 -ComposeFile output/p5-com
 2. 前端已知漏洞、容器 OS 扫描与生产发布门禁。
 3. 六页及更大质量集的持续容量、OOM / 磁盘耗尽、硬中断恢复与恢复时间目标；本轮覆盖正常 Worker 停止恢复，未模拟宿主机突然断电。
 4. 持续告警、长期遥测保留、多个 API / Worker 副本的共享限额与存储验证。
-5. [初学者与教师使用验收](p5-user-acceptance.md)、实际 iOS / Safari 和打印反馈。尚无实际参与者签收，P5 整阶段保持未验收。
+5. [初学者与教师使用验收](../reports/p5-user-acceptance.md)、实际 iOS / Safari 和打印反馈。尚无实际参与者签收，P5 整阶段保持未验收。

@@ -24,4 +24,4 @@ P2 仍只支持一次处理一页；本次修复输入反馈，不把多页 PDF 
 
 证据：`output/pdf-input-validation/browser-result.json`、`backend-result.json`、`single-page-browser-result.json`。目录中的 `six-pages.json` 含本机测试能力凭据，不公开分享。原任务旧日志保持原有错误；重新提交会按新校验处理。
 
-[上传前的明确提示](../output/playwright/six-page-pdf-warning.png)
+[上传前的明确提示](../../output/playwright/six-page-pdf-warning.png)

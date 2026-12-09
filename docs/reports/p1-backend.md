@@ -93,7 +93,7 @@ C# 生成 `NumberedLabel(Degree, Alteration, OctaveDots)`。Python 正式适配�
 
 ## 本地启动与验证
 
-本次运行环境：Windows，.NET SDK 10.0.402，Docker，Aspire SDK 13.6.2，Audiveris 5.11.0。Python 依赖与工具固定流程见 [P0 复跑](../tests/acceptance/README.md)。先完成一次 P0 工具准备，再使用下面的运行时准备；Worker 不会在处理用户文件时下载 JDK / Audiveris。
+本次运行环境：Windows，.NET SDK 10.0.402，Docker，Aspire SDK 13.6.2，Audiveris 5.11.0。Python 依赖与工具固定流程见 [P0 复跑](../../tests/acceptance/README.md)。先完成一次 P0 工具准备，再使用下面的运行时准备；Worker 不会在处理用户文件时下载 JDK / Audiveris。
 
 ```powershell
 # 创建项目独立环境、安装固定依赖并检查工具。AppHost 默认选择 .tools/poc-python。

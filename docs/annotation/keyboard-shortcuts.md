@@ -43,5 +43,5 @@ Windows 使用 Ctrl，macOS 使用 ⌘。按 `Ctrl / ⌘ K` 或 `?` 打开工作
 
 原有草稿跨页/刷新恢复、撤销/重做分支、50 步历史上限、页/修订历史隔离、输入框内保存、损坏草稿容错、终态停止轮询与后台刷新不覆盖草稿检查全部通过；页面错误 0。旧测试夹具同时补齐当前 Zod 契约要求的 `style` 和 `annotationStyle` 字段。类型检查和 ESLint 通过。macOS 原生环境尚未验证，Meta 组合键由同一事件分支支持。
 
-- [浏览器验证记录](../output/playwright/shortcuts-browser-report.json)
-- [快捷键帮助截图](../output/playwright/shortcuts-help.png)
+- [浏览器验证记录](../../output/playwright/shortcuts-browser-report.json)
+- [快捷键帮助截图](../../output/playwright/shortcuts-help.png)

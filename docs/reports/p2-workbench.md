@@ -2,9 +2,9 @@
 
 日期：2026-10-22。Nuxt 4 工作台已接入真实 P1 后端；设计与本地验证记录如下。多页和生产部署仍按后续阶段执行。
 
-后续补充：已修复重启后误用系统 Python 缺包的问题，并增加默认关闭的 OpenCV 光照增强入口。真实样本六组 A/B 为四组成功、两组增强扫描失败，未证明精度提升；详见 [Python 修复与 OpenCV 验证](opencv-validation.md)。以下保留原 P2 验收记录。
+后续补充：已修复重启后误用系统 Python 缺包的问题，并增加默认关闭的 OpenCV 光照增强入口。真实样本六组 A/B 为四组成功、两组增强扫描失败，未证明精度提升；详见 [Python 修复与 OpenCV 验证](../recognition/opencv-validation.md)。以下保留原 P2 验收记录。
 
-输入反馈补充：6 页 PDF 原先只返回通用 ToolFailure，现增加上传前页数检查及后台明确错误码；单页流程已回归验证。[问题与验证记录](pdf-input-validation.md)。
+输入反馈补充：6 页 PDF 原先只返回通用 ToolFailure，现增加上传前页数检查及后台明确错误码；单页流程已回归验证。[问题与验证记录](../recognition/pdf-input-validation.md)。
 
 ## 视觉与交互
 
@@ -95,8 +95,8 @@ Revision 2 的实际 PDF 经 Poppler 独立渲染复核：10,384 个变化像素
 - `output/validation/p2-full-geometry.json`、`p2-crop-geometry.json`、`p2-responsive.json`。
 - `output/validation/p2-summary.json` 汇总实际文件检查与浏览器几何数据。
 - `output/backend/4948386bf39641c48e8f33aa6942fb83/revisions/2/verification.json`，以及各修订 annotations / metrics。
-- [桌面入口](../output/playwright/p2-welcome-desktop.png)、[桌面校对](../output/playwright/p2-editor-1440.png)、[手机校对](../output/playwright/p2-editor-390.png)。
-- [页面下载的 Revision 4 PDF](../output/pdf/p2-minuet-reviewed-r4.pdf)。此样本含人为测试改音，不能当作教学校订版。
+- [桌面入口](../../output/playwright/p2-welcome-desktop.png)、[桌面校对](../../output/playwright/p2-editor-1440.png)、[手机校对](../../output/playwright/p2-editor-390.png)。
+- [页面下载的 Revision 4 PDF](../../output/pdf/p2-minuet-reviewed-r4.pdf)。此样本含人为测试改音，不能当作教学校订版。
 
 复跑浏览器使用 Playwright CLI，而非另建测试框架：`tests/e2e/p2-browser-acceptance.js` 从新示例 Revision 1 开始；`p2-editor-check.js` 接着检查 Revision 2；`p2-geometry-check.js` 检查当前 PDF；`p2-responsive-check.js` 检查尺寸。用 `playwright-cli run-code --filename ...` 执行；本机没有 Chrome，验证使用 `--browser msedge`。脚本依赖真实后端和工具，运行会创建真实任务 / 修订。
 

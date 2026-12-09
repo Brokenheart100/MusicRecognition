@@ -27,7 +27,7 @@ Python 依赖故障已修复，原有真实 PDF 闭环恢复。OpenCV 已接入�
 
 ## 真实样本与方法
 
-两份独立原件的来源、许可和 SHA-256 见 [样谱记录](../samples/README.md)：Mutopia 单页矢量《小步舞曲》和 Audiveris 公开扫描 `BachInvention5.jpg`。第三个案例来自同一真实扫描的**受控光照变体**：每个 RGB 通道乘水平 0.65…1.00 的线性亮度，不改变几何。它不是第三份独立乐谱，也不代表真实相机拍摄验收。
+两份独立原件的来源、许可和 SHA-256 见 [样谱记录](../../samples/README.md)：Mutopia 单页矢量《小步舞曲》和 Audiveris 公开扫描 `BachInvention5.jpg`。第三个案例来自同一真实扫描的**受控光照变体**：每个 RGB 通道乘水平 0.65…1.00 的线性亮度，不改变几何。它不是第三份独立乐谱，也不代表真实相机拍摄验收。
 
 阴影变体 SHA-256：`6cb0aebcd5749d5b9085f7316e36ba6e562c6ba1441a915904d76b60430e4567`。
 
@@ -100,7 +100,7 @@ aspire describe --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.cspr
 - `output/opencv-validation/python-recovery.json`：修复后最初的完整闭环证据；此文件含本机测试凭据，不公开分享。
 - `output/opencv-validation/retry-settings.json`、`persisted-settings.json`：真实重试及 API 重启后的模式保持。
 - `output/validation/opencv-browser-geometry.json`、`opencv-ui-download.json`：增强模式浏览器几何与下载证据。
-- [增强模式桌面工作台](../output/playwright/opencv-editor-1440.png)、[手机工作台](../output/playwright/opencv-editor-390.png)、[浏览器下载 PDF](../output/pdf/opencv-ui-minuet.pdf)。
+- [增强模式桌面工作台](../../output/playwright/opencv-editor-1440.png)、[手机工作台](../../output/playwright/opencv-editor-390.png)、[浏览器下载 PDF](../../output/pdf/opencv-ui-minuet.pdf)。
 
 官方依据：[OpenCV 自适应阈值](https://docs.opencv.org/4.13.0/d7/d4d/tutorial_py_thresholding.html)、[OpenCV 几何变换](https://docs.opencv.org/4.13.0/da/d6e/tutorial_py_geometric_transformations.html)、[固定 headless 包](https://pypi.org/project/opencv-python-headless/4.13.0.92/)。
 

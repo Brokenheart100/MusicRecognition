@@ -186,7 +186,7 @@ aspire start --apphost $appHost --non-interactive
 aspire describe --apphost $appHost --non-interactive
 ~~~
 
-开发入口通常为 **http://localhost:3000**，实际端口以 **aspire describe** 输出为准。日志查看与代理排障见 [Aspire 支持说明](docs/aspire-agent-support.md)。
+开发入口通常为 **http://localhost:3000**，实际端口以 **aspire describe** 输出为准。日志查看与代理排障见 [Aspire 支持说明](docs/operations/aspire-agent-support.md)。
 
 ### 测试
 
@@ -211,7 +211,7 @@ dotnet build MusicRecognition.slnx
 aspire deploy --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.csproj --environment p5 --output-path output/p5-compose --non-interactive
 ~~~
 
-默认 Web 监听 **http://127.0.0.1:3080**，API、Worker 和 PostgreSQL 只在内网；Aspire Dashboard 监听 **127.0.0.1:18888**。远程 HTTPS、反向代理、容量和备份策略见 [deploy/README.md](deploy/README.md) 与 [P5 运维说明](docs/p5-operations.md)。不要用 **docker compose down -v** 作为日常停止方式，它可能删除持久数据。
+默认 Web 监听 **http://127.0.0.1:3080**，API、Worker 和 PostgreSQL 只在内网；Aspire Dashboard 监听 **127.0.0.1:18888**。远程 HTTPS、反向代理、容量和备份策略见 [deploy/README.md](deploy/README.md) 与 [P5 运维说明](docs/operations/p5-operations.md)。不要用 **docker compose down -v** 作为日常停止方式，它可能删除持久数据。
 
 ## 识别质量与失败处理
 
@@ -229,69 +229,21 @@ aspire deploy --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.csproj
 
 **P0–P3 的本机闭环已经打通：** 上传、拆分页任务、Audiveris 识别、坐标映射、简谱音高、留白布局、逐页校对、不可变修订、整份合并导出和浏览器下载均有真实样本验证。前端通过生成的 hey-api SDK、类型和 Zod 校验访问 API；TanStack Query 管理任务轮询和服务端状态，Pinia 管理本机草稿与撤销历史。
 
-同一份六页真实 PDF 已重新跑通上传、逐页打开校对、保存修订、整份黑色标注合并与浏览器下载，独立验证保留原谱内容与页序。仍有漏识别、节奏/声部不确定及待人工放置的标注；全曲人工音高真值、真实 iOS / Safari 与生产发布尚未验收，依赖审计剩余问题见 [P3 多页报告](docs/p3-multipage.md)。
+同一份六页真实 PDF 已重新跑通上传、逐页打开校对、保存修订、整份黑色标注合并与浏览器下载，独立验证保留原谱内容与页序。仍有漏识别、节奏/声部不确定及待人工放置的标注；全曲人工音高真值、真实 iOS / Safari 与生产发布尚未验收，依赖审计剩余问题见 [P3 多页报告](docs/reports/p3-multipage.md)。
 
 **P5 已完成本机 Docker Compose 部署、Linux 工具链、持久卷、限流、Worker 正常中断恢复、成对备份/隔离还原与过期清理演练。** 部署 Web 默认 **http://127.0.0.1:3080**，开发入口仍为 **http://localhost:3000**。P5 整阶段尚未验收：前端已知漏洞、远程主机与 HTTPS、生产容量、持续备份告警和实际使用反馈仍待完成。
 
-> 这是一个可运行、可验收的工程原型，不是生产就绪的在线服务。涉及真实用户谱面时，请先阅读 [隐私说明](docs/privacy.md)，并在本机或受控环境中验证。
+> 这是一个可运行、可验收的工程原型，不是生产就绪的在线服务。涉及真实用户谱面时，请先阅读 [隐私说明](docs/operations/privacy.md)，并在本机或受控环境中验证。
 
 ## 文档地图
 
-### 产品与设计
+完整索引、状态说明和按主题的阅读顺序见 [docs/README.md](docs/README.md)。
 
-- [设计方案与产品边界](docs/design.md)
-- [分阶段实施与验收](docs/implementation-plan.md)
-- [标注字号、颜色与样式](docs/annotation-style.md)
-- [工作台快捷键](docs/keyboard-shortcuts.md)
-
-### 识别、坐标与质量
-
-- [P0 可行性报告](docs/poc-report.md)
-- [P1 后端设计与复跑](docs/p1-backend.md)
-- [P1 验证报告](docs/p1-report.md)
-- [音高一致性失败修复与三页真实谱验证](docs/pitch-consistency-fix.md)
-- [谱号补检与 courtesy clef 处理](docs/clef-review.md)
-- [Ninelie 页眉八度误识别修复](docs/octave-header-fix.md)
-- [Python 修复与 OpenCV A/B 验证](docs/opencv-validation.md)
-- [Poppler 路径、启动依赖检查与两页真实谱验证](docs/poppler-runtime-validation.md)
-- [PDF 输入校验](docs/pdf-input-validation.md)
-- [失败诊断与任务目录](docs/failure-diagnostics.md)
-- [后端诊断日志](docs/backend-diagnostics.md)
-- [下方优先标注与真实谱验证](docs/below-first-layout.md)
-- [自适应字号与密集和弦验证](docs/adaptive-font-sizing.md)
-
-### 工作台与接口
-
-- [P2 工作台设计与验证](docs/p2-workbench.md)
-- [P3 多页识别与导出](docs/p3-multipage.md)
-- [P3 OpenAPI、SDK 与 Query 验证](docs/p3-api-query.md)
-- [MusicXML 网页渲染试用](docs/musicxml-preview.md)
-
-### 部署、安装与运维
-
-- [P5 Docker Compose 部署与运维](docs/p5-operations.md)
-- [P5 初学者与教师使用验收](docs/p5-user-acceptance.md)
-- [本地 Audiveris 引导、安装与分发](docs/local-audiveris-bootstrap.md)
-- [本地分发包安装与更新](docs/local-distribution.md)
-- [代码签名与 SmartScreen 评估](docs/release-signing.md)
-- [隐私说明](docs/privacy.md)
-- [依赖版本集中管理](docs/dependency-management.md)
-- [TickerQ / Hangfire 评估](docs/scheduler-evaluation.md)
-- [GitHub Actions 持续集成](docs/ci.md)
-- [脚本目录整理与验证](docs/repository-layout.md)
-- [Aspire AI 代理支持与运行检查](docs/aspire-agent-support.md)
-- [CliWrap 工具调用验证](docs/cliwrap-validation.md)
-- [Docker Compose 部署说明](deploy/README.md)
-- [部署 CI/CD](deploy/ci-cd.md)
-- [备份、恢复与清理](scripts/ops/README.md)
-
-### 样谱、环境与测试
-
-- [样谱出处与许可](samples/README.md)
-- [环境准备与运行工具](scripts/README.md)
-- [测试与验收入口](tests/README.md)
-- [一键复跑说明](tests/acceptance/README.md)
-- [识谱质量评估](tools/evaluation/README.md)
+- 产品与架构：[设计方案](docs/architecture/design.md)、[分阶段实施](docs/architecture/implementation-plan.md)、[脚本与测试目录](docs/architecture/repository-layout.md)
+- 标注与工作台：[自适应字号](docs/annotation/adaptive-font-sizing.md)、[下方优先布局](docs/annotation/below-first-layout.md)、[谱号补检](docs/recognition/clef-review.md)、[快捷键](docs/annotation/keyboard-shortcuts.md)
+- 本地运行与发布：[本地 Audiveris](docs/local/local-audiveris-bootstrap.md)、[安装与更新](docs/local/local-distribution.md)、[路径布局](docs/architecture/layout-modularization.md)、[隐私](docs/operations/privacy.md)、[签名](docs/operations/release-signing.md)
+- 运维与验收：[P5 部署](docs/operations/p5-operations.md)、[P5 使用验收](docs/reports/p5-user-acceptance.md)、[CI](docs/operations/ci.md)
+- 其他入口：[样谱出处](samples/README.md)、[环境准备](scripts/README.md)、[测试与验收](tests/README.md)、[部署](deploy/README.md)、[备份恢复](scripts/ops/README.md)
 
 ## 第三方组件与许可
 

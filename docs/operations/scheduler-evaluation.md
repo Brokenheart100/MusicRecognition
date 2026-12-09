@@ -11,7 +11,7 @@
 | 持久任务与取消 | 文档提供持久化、取消、重试和多节点说明 | 已实测 API 重启保留任务、Worker 正常停止恢复、运行中取消、显式重试 |
 | 性能决策 | 调度开销优势需要使用同版本、同数据库和实际负载测量 | 当前耗时主要在 Python / Java 的 Audiveris 识别，不应把调用微基准当作端到端吞吐 |
 
-前两项依据：[TickerQ 10.4.0 包说明](https://www.nuget.org/packages/TickerQ/10.4.0)、[TickerQ EF Core 文档](https://tickerq.net/docs/entity-framework)。当前项目实测见 [P1 报告](p1-report.md)。Hangfire 的取消与正常停止重排队行为也有[官方说明](https://docs.hangfire.io/en/latest/background-methods/using-cancellation-tokens.html)。
+前两项依据：[TickerQ 10.4.0 包说明](https://www.nuget.org/packages/TickerQ/10.4.0)、[TickerQ EF Core 文档](https://tickerq.net/docs/entity-framework)。当前项目实测见 [P1 报告](../reports/p1-report.md)。Hangfire 的取消与正常停止重排队行为也有[官方说明](https://docs.hangfire.io/en/latest/background-methods/using-cancellation-tokens.html)。
 
 “主要耗时来自识谱”是基于当前处理链路和 P1 日志的工程判断；尚未执行两个调度器的本项目对照基准。换调度器也不能自动解决原谱识别准确率、PDF 坐标或标注碰撞。
 

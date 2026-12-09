@@ -96,7 +96,7 @@
 
 - SDK 版本看 `global.json`，NuGet 版本集中在 `Directory.Packages.props`。前端从 `MusicRecognition.Web` 运行 `npm ci`，依赖以仓库中的 lockfile 为准。Python 及外部工具使用 [环境准备脚本](scripts/README.md) 中的清单和锁定文件。
 - Windows 首次准备识谱工具链可在根目录运行 `pwsh -File scripts/setup/setup.ps1`。Audiveris 是默认引擎，由项目内的 `.tools/` 提供。工具与模型的安装在准备阶段完成。
-- 本机开发通过 Aspire AppHost 启动，先确认 Docker 可用于运行 PostgreSQL。启动后用 `aspire describe` 查当前端点，等 API 和 Worker 就绪再跑识谱流程。运行时与日志操作见 [项目 Aspire 技能](.agents/skills/aspire/SKILL.md) 和 [日志查询说明](docs/aspire-agent-support.md#复查命令)。
+- 本机开发通过 Aspire AppHost 启动，先确认 Docker 可用于运行 PostgreSQL。启动后用 `aspire describe` 查当前端点，等 API 和 Worker 就绪再跑识谱流程。运行时与日志操作见 [项目 Aspire 技能](.agents/skills/aspire/SKILL.md) 和 [日志查询说明](docs/operations/aspire-agent-support.md#复查命令)。
 
 ```powershell
 $appHost = 'MusicRecognition.AppHost/MusicRecognition.AppHost.csproj'
@@ -109,7 +109,7 @@ aspire logs worker --apphost $appHost --tail 50 --non-interactive
 
 ## 修改契约与识谱流程
 
-- 后端 OpenAPI 是前端契约的来源。从 `MusicRecognition.Web` 依次运行 `npm run api:pull -- <开发 API 根地址>`、`npm run api:generate` 和 `npm run api:check` 来更新快照与 SDK。由生成器维护 `shared/api/generated/`，遵守 `.gitattributes` 的换行约定。详见 [OpenAPI 与前端集成](docs/p3-api-query.md)。
+- 后端 OpenAPI 是前端契约的来源。从 `MusicRecognition.Web` 依次运行 `npm run api:pull -- <开发 API 根地址>`、`npm run api:generate` 和 `npm run api:check` 来更新快照与 SDK。由生成器维护 `shared/api/generated/`，遵守 `.gitattributes` 的换行约定。详见 [OpenAPI 与前端集成](docs/reports/p3-api-query.md)。
 - 修改原谱标注时检查音高、声部和原图符头坐标的对应关系。Audiveris 坐标从 `.omr` 通过 `ExportNotes.java` 提取。验证导出保留原谱绘图、页序、旋转与裁剪几何，默认标注为黑色。
 - 复现任务错误时，先用文件名、页码和任务 ID 查 Worker 日志，再查看任务目录中的受保护工具日志。访问令牌、数据库连接串、上传源文件和诊断内容应留在本地。提交前检查变更，避免纳入 `.tools/`、`output/`、`tmp/` 中的本机数据。
 
@@ -118,4 +118,4 @@ aspire logs worker --apphost $appHost --tail 50 --non-interactive
 - 从仓库根目录运行 `dotnet build MusicRecognition.slnx` 验证构建。已有服务运行时，可用 `--artifacts-path` 指定 `output/validation/` 下的独立构建目录。
 - 恢复依赖后，从根目录运行 `pwsh -File tests/run.ps1`。脚本执行 Python、.NET、前端契约、布局、SDK 生成一致性、类型和 Lint 检查。需要实际 Python 工具和超时终止覆盖时，按 [测试说明](tests/README.md) 使用 `-Integration`。
 - 改动识谱、坐标或导出时，按 [验收说明](tests/acceptance/README.md) 使用专用真实样本任务复跑。根据影响范围核查逐页识别、人工校对、整份标注导出或拼谱导出。识谱准确率需要人工真值，导出完整性用原谱与产物对照验证。
-- GitHub Actions 以 [.github/workflows/ci.yml](.github/workflows/ci.yml) 为准。在报告中说明实际通过的是本地检查、真实样本验收还是远端运行结果。参见 [CI 说明](docs/ci.md)。
+- GitHub Actions 以 [.github/workflows/ci.yml](.github/workflows/ci.yml) 为准。在报告中说明实际通过的是本地检查、真实样本验收还是远端运行结果。参见 [CI 说明](docs/operations/ci.md)。
