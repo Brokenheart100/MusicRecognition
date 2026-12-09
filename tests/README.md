@@ -12,7 +12,7 @@ pwsh -File tests/run.ps1
 
 `-Integration` 另外运行真实 Python 失败诊断、缺失依赖和超时终止测试，需要完整识谱依赖，以及 `output/poc-pdf/input/Minuet-xpose-a4.pdf` 样本。测试只操作专用目录，不替代真实业务验收。
 
-`ToolProcessTests` 使用临时 Python 夹具检查 CliWrap 的中文 / 空格路径和引号参数、UTF-8 输出、日志上限、超时及主动取消后的子 / 孙进程清理；只需设置 `MUSICRECOGNITION_PYTHON` 为实际解释器路径。单独执行：`dotnet test tests/MusicRecognition.Infrastructure.Tests --filter FullyQualifiedName~ToolProcessTests`。Linux 容器运行时应启用 `--init`，及时回收被终止的后代进程。详情见 [接入报告](../docs/cliwrap-validation.md)。
+`ToolProcessTests` 使用临时 Python 夹具检查 CliWrap 的中文 / 空格路径和引号参数、UTF-8 输出、日志上限、超时及主动取消后的子 / 孙进程清理；只需设置 `MUSICRECOGNITION_PYTHON` 为实际解释器路径。单独执行：`dotnet test tests/MusicRecognition.Infrastructure.Tests --filter FullyQualifiedName~ToolProcessTests`。Linux 容器运行时应启用 `--init`，及时回收被终止的后代进程。详情见 [接入报告](../docs/recognition/cliwrap-validation.md)。
 
 | 位置 | 用途 / 执行方式 |
 | --- | --- |
@@ -34,4 +34,4 @@ pwsh -File tests/run.ps1
 .tools/poc-python/Scripts/python.exe tests/acceptance/verify-p3-export.py --source <原PDF> --pdf <整份标注PDF> --evidence <验收输出目录>
 ```
 
-P5 的 `tests/e2e/validate-p5.py` 覆盖真实 PDF、Worker 中断、幂等、413/429、权限和有界读取。`tests/acceptance/validate-p5-retention.ps1` 会创建专用过期夹具、备份并应用清理，`verify-p5-restore.py` 在新的还原项目验证原凭据与 PDF 字节一致。它们需专用 Compose 部署，必须与停写备份串行执行，见 [P5 运维报告](../docs/p5-operations.md)。
+P5 的 `tests/e2e/validate-p5.py` 覆盖真实 PDF、Worker 中断、幂等、413/429、权限和有界读取。`tests/acceptance/validate-p5-retention.ps1` 会创建专用过期夹具、备份并应用清理，`verify-p5-restore.py` 在新的还原项目验证原凭据与 PDF 字节一致。它们需专用 Compose 部署，必须与停写备份串行执行，见 [P5 运维报告](../docs/operations/p5-operations.md)。

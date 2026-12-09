@@ -32,15 +32,15 @@
 
 《Snow Halation》新版七页样本按原页序合并，共有 3,798 个标注和 140 个待放置。新旧版各 7 页以及真实《小步舞曲》各 1 页通过 Poppler 独立栅格检查。标注框重叠、框外变更、原深色墨迹覆盖、黑色混合异常及已放置标注缺失均为零。检查对象为布局和导出，音高沿用原识谱结果。
 
-- [整份新版示例 PDF](../output/validation/chord-readability/snow-halation/annotated-v2.pdf)
-- [旧版局部](../output/validation/chord-readability/chords-before.png) 与 [新版局部](../output/validation/chord-readability/chords-after.png)
-- [布局对比基线](../output/validation/chord-readability/baseline.json) 与 [新版逐页数据](../output/validation/chord-readability/final-pages.json)
-- [密集第 2 页独立导出检查](../output/validation/chord-readability/snow-halation/page-2/revisions/2/verification.json)
+- [整份新版示例 PDF](../../output/validation/chord-readability/snow-halation/annotated-v2.pdf)
+- [旧版局部](../../output/validation/chord-readability/chords-before.png) 与 [新版局部](../../output/validation/chord-readability/chords-after.png)
+- [布局对比基线](../../output/validation/chord-readability/baseline.json) 与 [新版逐页数据](../../output/validation/chord-readability/final-pages.json)
+- [密集第 2 页独立导出检查](../../output/validation/chord-readability/snow-halation/page-2/revisions/2/verification.json)
 
 76 项 Python 测试及前端布局、类型和变更文件的 ESLint 检查通过。实际 AppHost 和 Edge 浏览器中，上传真实《小步舞曲》后用「重新计算标注」生成 v2。曲谱数据一致，201 个标注全部放置，下载 PDF 与 Worker 产物的 SHA-256 一致。浏览器另用一音至八音的 SVG 用例验证字号递减、整组共列、无重叠及八度点完整。
 
-- [浏览器下载的 PDF](../output/validation/chord-readability/minuet-browser-v2.pdf)
-- [重新计算后的工作台](../output/playwright/chord-readability-workbench.png)
+- [浏览器下载的 PDF](../../output/validation/chord-readability/minuet-browser-v2.pdf)
+- [重新计算后的工作台](../../output/playwright/chord-readability-workbench.png)
 
 ## 2026-10-24：按音符数量分级
 
@@ -76,12 +76,12 @@ Python 布局与前端重排使用相同曲线；原谱工作台继续显示服�
 
 真实小步舞曲专用任务 `9f3781cf-b60c-4ba8-a24f-4ec793d83f80` 验证「重新计算标注」：无草稿修改时由 v1 生成 v2，保存的完整 ScoreSnapshot 一致，新版规则为 `adaptive-chord-count-v2`，201 个标注全部放置。最初上传被过期 Java 编译产物拦截；执行现有 `scripts/setup/prepare.ps1 -WithOpenCV` 重新编译适配器、通过依赖检查后，同一任务重试成功。本次未修改 Java 源码。
 
-- [新版真实 PDF](../output/chord-count-validation/ninelie-page1/revisions/2/annotated.pdf)
-- [真实和弦局部](../output/chord-count-validation/ninelie-chords-detail.png)
-- [字号分布对比](../output/chord-count-validation/ninelie-page1/chord-size-comparison.json)
-- [独立导出检查](../output/chord-count-validation/ninelie-page1/revisions/2/verification.json)
-- [浏览器分级验证](../output/chord-count-validation/browser-report.json)
-- [重新计算入口验证](../output/chord-count-validation/recalculate-report.json) / [工作台截图](../output/playwright/chord-count-workbench.png)
+- [新版真实 PDF](../../output/chord-count-validation/ninelie-page1/revisions/2/annotated.pdf)
+- [真实和弦局部](../../output/chord-count-validation/ninelie-chords-detail.png)
+- [字号分布对比](../../output/chord-count-validation/ninelie-page1/chord-size-comparison.json)
+- [独立导出检查](../../output/chord-count-validation/ninelie-page1/revisions/2/verification.json)
+- [浏览器分级验证](../../output/chord-count-validation/browser-report.json)
+- [重新计算入口验证](../../output/chord-count-validation/recalculate-report.json) / [工作台截图](../../output/playwright/chord-count-workbench.png)
 - 浏览器复跑：`tests/e2e/chord-count-browser-check.js`；重新计算入口复跑：`tests/e2e/recalculate-layout-browser-check.js`。
 
 以下保留 2026-10-23 第一版自适应实现与验收记录。
@@ -112,10 +112,10 @@ Python 布局与前端重排使用相同曲线；原谱工作台继续显示服�
 
 两份 PDF 均通过独立 Poppler 栅格检查：标注区域外变化像素 0、原谱深色墨迹覆盖 0、标注重叠对 0、黑色混合异常 0、不可见的已放置标注 0；每个导出数字与权威标签一致。已查看两种导出的谱面局部。该比较衡量布局覆盖，不代表音高正确率或 OMR 召回率。
 
-- [对比数据](../output/adaptive-font-validation/ninelie-page1/comparison.json)
-- [自适应 PDF](../output/adaptive-font-validation/ninelie-page1/revisions/2/annotated.pdf)
-- [自适应局部](../output/adaptive-font-validation/ninelie-page1/adaptive-detail.png) / [10 pt 基线局部](../output/adaptive-font-validation/ninelie-page1/fixed10-detail.png)
-- [独立导出检查](../output/adaptive-font-validation/ninelie-page1/revisions/2/verification.json)
+- [对比数据](../../output/adaptive-font-validation/ninelie-page1/comparison.json)
+- [自适应 PDF](../../output/adaptive-font-validation/ninelie-page1/revisions/2/annotated.pdf)
+- [自适应局部](../../output/adaptive-font-validation/ninelie-page1/adaptive-detail.png) / [10 pt 基线局部](../../output/adaptive-font-validation/ninelie-page1/fixed10-detail.png)
+- [独立导出检查](../../output/adaptive-font-validation/ninelie-page1/revisions/2/verification.json)
 
 ## 浏览器及回归
 
@@ -125,9 +125,9 @@ Python 布局与前端重排使用相同曲线；原谱工作台继续显示服�
 
 53 项 Python 测试、37 项领域测试通过。新增覆盖整组缩小、保留八度点、固定字号不缩、逐音自动覆盖、完全阻塞及手动位置。前端布局规则、契约、SDK 可复现、类型检查和 ESLint 通过。API / Worker 已重新构建并通过 Aspire 健康检查。
 
-- [浏览器验证数据](../output/adaptive-font-validation/browser-report.json)
-- [工作台截图](../output/playwright/adaptive-font-workbench.png)
-- [浏览器下载的 PDF](../output/adaptive-font-validation/minuet-adaptive.pdf)
+- [浏览器验证数据](../../output/adaptive-font-validation/browser-report.json)
+- [工作台截图](../../output/playwright/adaptive-font-workbench.png)
+- [浏览器下载的 PDF](../../output/adaptive-font-validation/minuet-adaptive.pdf)
 - 自动化入口：`tests/e2e/adaptive-font-browser-check.js`，仅对专用真实小步舞曲任务运行。
 
 真实对比复跑（输出目录必须不存在）：

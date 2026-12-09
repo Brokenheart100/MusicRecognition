@@ -6,7 +6,7 @@
 
 用户最新上传的《MY HEART WILL GO ON》为 **3 页**，原文档任务 `71dfe3d0-f306-44ba-9957-60e710bbc564`。前两页的 `pitch-consistency-failed` 已在保存的失败输出中复现并修复。用相同原始 PDF 重新上传创建独立任务 `32f7df19-0dff-4aac-82c6-3ed971899a07`，完成拆页、逐页识谱、逐页标注与整份合并；所有页和导出均为 Ready。
 
-[整份黑色标注 PDF](../output/pdf/p3-three-page-pitch-fixed.pdf)，970,442 字节；SHA256：`9e551a06927005b32a037575b72deabfe30b350c57447fa10331dc5abaec6b9f`。
+[整份黑色标注 PDF](../../output/pdf/p3-three-page-pitch-fixed.pdf)，970,442 字节；SHA256：`9e551a06927005b32a037575b72deabfe30b350c57447fa10331dc5abaec6b9f`。
 
 原任务与历史修订未被改写。Worker 启动的下一次工具进程使用新编译的适配器，失败任务可在工作台重试；无需重启整个 Aspire。验证任务访问凭据仅存于忽略目录 `tmp/`，不写进文档或日志。
 

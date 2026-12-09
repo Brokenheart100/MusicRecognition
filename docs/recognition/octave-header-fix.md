@@ -50,12 +50,12 @@ XML 一致性是导出数据与引擎结果之间的检查，不能代替对照�
 
 ## 本地验证产物
 
-- [整份标注 PDF](../output/octave-header-fix/Ninelie-annotated.pdf)
-- [原任务工作台截图](../output/octave-header-fix/workbench-ready.png)
-- [逐页导出完整性记录](../output/octave-header-fix/live-report.json)
-- [候选拒绝与诊断证据](../output/octave-header-fix/octave-repairs.json)
-- [第一页一致性检查](../output/octave-header-fix/pitch-validation.json)
-- [六页回归记录](../output/octave-header-fix/regression/report.json)
-- [原任务成功日志](../output/octave-header-fix/original-task-logs.json)
+- [整份标注 PDF](../../output/octave-header-fix/Ninelie-annotated.pdf)
+- [原任务工作台截图](../../output/octave-header-fix/workbench-ready.png)
+- [逐页导出完整性记录](../../output/octave-header-fix/live-report.json)
+- [候选拒绝与诊断证据](../../output/octave-header-fix/octave-repairs.json)
+- [第一页一致性检查](../../output/octave-header-fix/pitch-validation.json)
+- [六页回归记录](../../output/octave-header-fix/regression/report.json)
+- [原任务成功日志](../../output/octave-header-fix/original-task-logs.json)
 
 输出目录为本地验证产物，不纳入源码版本管理。

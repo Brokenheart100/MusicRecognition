@@ -13,12 +13,13 @@ versioned portable bundle, installing it per user, updating it from a release ma
 | Path | Purpose |
 | --- | --- |
 | scripts/release/build-local-bundle.ps1 | Build/publish a versioned bundle and write bundle-manifest.json with SHA256 for every file. |
-| scripts/release/install-local.ps1 | Validate a bundle manifest and install it per user under LOCALAPPDATA, create launcher, Start Menu shortcut and HKCU uninstall entry. |
+| scripts/release/install-local.ps1 | Validate a bundle manifest and install it per user (default %LOCALAPPDATA%\MusicRecognition, or a chosen folder), create launcher, Start Menu shortcut and HKCU uninstall entry. |
 | scripts/release/update-local.ps1 | Verify a release manifest, download with retries and mirror fallback, stage, health-check, switch atomically, keep the previous version, support -Rollback and -OfflineBundle. |
 | scripts/release/uninstall-local.ps1 | Stop the local stack and remove the app, pointer, launcher, shortcut and uninstall entry; keep or remove data/runtime. |
 | scripts/release/launcher.ps1 | Installed launcher (bin/launcher.ps1) that starts or reports the current version. |
 | scripts/release/start-local.bundle.ps1 | Packaged start script; becomes scripts/local/start-local.ps1 inside the bundle. |
 | scripts/release/lib/release-common.ps1 | Shared helpers: hashing, manifest validation, state, pointer, shortcuts, registry, source download, health checks. |
+| scripts/lib/layout.ps1 | Shared path contract for development, bundle and installed entry points: default install/data/runtime roots, installation/repository/runtime layouts, path containment, version and runtime manifest checks. |
 | scripts/release/local-release.example.json | Release manifest template for update-local.ps1. Placeholders must be replaced. |
 | scripts/release/verify-release-tools.ps1 | Self-contained test harness: SkipBuild builds (including runtime-inclusive metadata), hash-validated install, idempotent reinstall, unsigned -RequireSignature refusal, tamper rejection, mirror-fallback update, rollback, offline update, uninstall with data retention. |
 | LICENSES/Audiveris-AGPL-3.0.txt | AGPL source offer and notice for the bundled Audiveris engine. |
@@ -49,6 +50,7 @@ MusicRecognition-0.1.0-win-x64/
   source/                     optional AGPL source archive (with -AgplSourceArchive)
   scripts/local/              start-local.ps1 (packaged) and stop-local.ps1
   scripts/release/            install/update/uninstall/launcher plus lib/
+  scripts/lib/                shared layout.ps1 used by the release and local scripts
   scripts/setup/              runtime and engine provisioning scripts
   scripts/runtime/            adapter sources and runtime helpers
   docs/local-distribution.md
@@ -67,9 +69,12 @@ Installed layout (default InstallRoot = %LOCALAPPDATA%\\MusicRecognition):
   bin/launcher.ps1            launcher copied from the bundle
   bin/uninstall-local.ps1     uninstaller referenced by the HKCU entry
   bin/lib/release-common.ps1
+  bin/lib/layout.ps1
   local/                      user data and logs (kept by default on uninstall)
   runtime/                    recognition runtime (kept by default on uninstall)
 ```
+
+The launcher, install/update/uninstall and both packaged start/stop scripts resolve these paths through scripts/lib/layout.ps1. The default and custom InstallRoot outputs are unchanged; state.json keeps its existing schemaVersion, product, current, previous, installedAt, installRoot and signingStatus fields. installRoot is diagnostic only: the launcher uses the -InstallRoot value or the detected root and never treats the recorded path as authoritative.
 
 Installing also writes:
 
@@ -136,6 +141,8 @@ explicit warning. Signed builds verify Authenticode after signing and record eac
 
 ```powershell
 pwsh -File scripts/release/install-local.ps1 -BundlePath output/local-release/MusicRecognition-0.1.0-win-x64
+# choose another folder interactively (Enter accepts the default; -Browse opens a picker):
+pwsh -File scripts/release/install-local.ps1 -BundlePath <bundle-or-zip> -Browse
 # test override and start immediately:
 pwsh -File scripts/release/install-local.ps1 -BundlePath <bundle-or-zip> -InstallRoot D:/tmp/mr-install `
   -StartMenuRoot D:/tmp/mr-menu -UninstallRegistryRoot HKCU:\\Software\\MusicRecognitionTest
@@ -143,13 +150,17 @@ pwsh -File scripts/release/install-local.ps1 -BundlePath <bundle-or-zip> -Instal
 
 Behavior:
 
+- The install root defaults to %LOCALAPPDATA%\MusicRecognition. In an interactive terminal
+  the installer asks once: press Enter for the default, or type another folder. -Browse opens
+  a folder picker. -InstallRoot skips the prompt; -Quiet, redirected stdin, or a non-interactive
+  host also skip it and use the default.
 - The bundle manifest is validated (all sizes and SHA256 hashes, no undeclared files)
   **before** anything is written into the install root.
 - Files are copied to app/.install-<guid>, validated again, then moved to app/<version>.
 - A health check runs before the current pointer changes. It defaults to the bundled
   scripts/local/start-local.ps1 -ValidateOnly -SkipRuntimeCheck -SkipCommandCheck; override
   with -HealthCheckCommand where %BUNDLE_ROOT% is replaced by the staged directory.
-- State is written first (app/state.json), then the app/current junction is switched.
+- State is written first (app/state.json), then the app/current junction is switched. installRoot remains diagnostic metadata; it is not used to resolve the active version.
 - Re-running the same bundle is idempotent (same manifest hash reuses the directory).
   A different bundle with the same version requires -Force.
 - -RequireSignature refuses unsigned bundles.
@@ -173,6 +184,8 @@ The launcher reads app/state.json, repairs the app/current junction if missing, 
 path traversal in the version string, and passes -DataRoot/-RuntimeRoot to the packaged
 start script. The packaged start script uses the same local-run.json state schema as
 scripts/local/start-local.ps1, so scripts/local/stop-local.ps1 also works against it.
+
+If you installed under a custom root, pass the same `-InstallRoot` to update-local.ps1 and uninstall-local.ps1, and replace `$env:LOCALAPPDATA\MusicRecognition` in the launcher and stop commands above with that root.
 
 ## 7. Update flow, mirrors, offline and rollback
 
@@ -321,8 +334,9 @@ a dead primary URL and a local mirror; manual rollback; offline update from -Off
 with unreachable URLs; automatic rollback when the new version fails to start; uninstall
 with data and runtime retention; forced data/runtime cleanup.
 It cleans up its temp root, prints PASS/FAIL per check plus result objects, and exits 0
-only when every check passed. On 2026-12-06 this harness passed 15/15 checks on
-PowerShell 7.7.0 in about 40–60 seconds with a synthetic staging tree.
+only when every check passed. On 2026-12-08 the P6 layout pass ran it on
+PowerShell 7.7.0 and it passed 15/15 checks in 191 seconds with a synthetic staging tree,
+including the launcher automatic-rollback check.
 
 Not exercised by this harness: a real `dotnet publish`/Nuxt build (the harness uses
 -SkipBuild), -IncludeRuntime against the full multi-GB staged runtime (only a two-file
@@ -344,8 +358,8 @@ by compressed JSON for machine consumption.
 
 ## 13. Privacy, security and signing
 
-- Privacy notes: [docs/privacy.md](privacy.md) describes local/server data, browser and Agent tokens, retention, redaction and telemetry defaults.
-- Signing evaluation: [docs/release-signing.md](release-signing.md) records the unsigned-build risks, SmartScreen/AV expectations, the Authenticode/Azure Trusted Signing recommendation, timestamp and verification commands.
+- Privacy notes: [docs/privacy.md](../operations/privacy.md) describes local/server data, browser and Agent tokens, retention, redaction and telemetry defaults.
+- Signing evaluation: [docs/release-signing.md](../operations/release-signing.md) records the unsigned-build risks, SmartScreen/AV expectations, the Authenticode/Azure Trusted Signing recommendation, timestamp and verification commands.
 - Local runner hardening: the local engine API and Nuxt proxy are loopback-only; `start-local.ps1` uses `npm run dev:local` so the Web server binds `127.0.0.1`, not all interfaces. The API adds CSP for `/api` and both API and Web set nosniff, frame denial, same-origin referrer and Permissions-Policy.
 - Engine downloads accept HTTPS plus a pinned SHA256 only; managed engine/tool paths must stay under the runtime root; adapter classes are checked against `classSha256`; agent artifacts are limited to five fixed names and checked for size, digest, and JSON/PDF/ZIP magic before completion.
 

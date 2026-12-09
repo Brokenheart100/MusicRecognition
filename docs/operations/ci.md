@@ -1,6 +1,6 @@
 # GitHub Actions 持续集成
 
-2026-10-25 接入，配置位于 [.github/workflows/ci.yml](../.github/workflows/ci.yml)。
+2026-10-25 接入，配置位于 [.github/workflows/ci.yml](../../.github/workflows/ci.yml)。
 
 ## 触发与检查
 
@@ -15,7 +15,7 @@
 
 后端测试只操作临时夹具，不连接开发 PostgreSQL，不启动 Aspire，不接触已有上传任务。可在缺少完整识谱工具链的 GitHub 托管 runner 上运行。
 
-以下验收不在默认 CI 中：真实 Audiveris 识谱、缺失 Poppler 启动检查、整份真实 PDF 流程、浏览器 / Safari、完整 Docker 工具链镜像、Compose 启动和线上发布。这些仍按 [测试说明](../tests/README.md) 和 [P5 报告](p5-operations.md) 单独执行。Python 用例中的模拟 PDF 处理不等于完整识谱验收。
+以下验收不在默认 CI 中：真实 Audiveris 识谱、缺失 Poppler 启动检查、整份真实 PDF 流程、浏览器 / Safari、完整 Docker 工具链镜像、Compose 启动和线上发布。这些仍按 [测试说明](../../tests/README.md) 和 [P5 报告](p5-operations.md) 单独执行。Python 用例中的模拟 PDF 处理不等于完整识谱验收。
 
 ## 依赖与权限
 

@@ -6,7 +6,7 @@
 
 ## 输入与范围
 
-使用 Audiveris 官方仓库公开样例，巴赫《二部创意曲》第 5 首，BWV 776。原图页脚注明 Public Domain；固定提交、哈希见 [样谱来源](../samples/README.md)。图像大小 1936 × 2592，双谱表、6 行系统、17 小节，调号为三个降号。
+使用 Audiveris 官方仓库公开样例，巴赫《二部创意曲》第 5 首，BWV 776。原图页脚注明 Public Domain；固定提交、哈希见 [样谱来源](../../samples/README.md)。图像大小 1936 × 2592，双谱表、6 行系统、17 小节，调号为三个降号。
 
 本次输入是原扫描 JPG。`original.pdf` 是将这张原图按 210 mm 页宽等比嵌入 PDF，`annotated.pdf` 在该 PDF 上叠加矢量文字与八度点。原图没有重排，也没有用重新渲染的五线谱替代。**这不代表已经支持任意上传 PDF 的原页面保真叠加。**
 
@@ -81,7 +81,7 @@ Python 是隔离的验证工具。此次没有新增正式 API、Nuxt 应用、�
 pwsh -NoProfile -File tests/acceptance/run-poc.ps1 -Python 'C:/Users/123/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe'
 ```
 
-上述 Python 路径仅是本机已验证环境；通用安装与复跑见 [脚本说明](../tests/acceptance/README.md)。
+上述 Python 路径仅是本机已验证环境；通用安装与复跑见 [脚本说明](../../tests/acceptance/README.md)。
 
 主要证据：
 
@@ -110,7 +110,7 @@ pwsh -NoProfile -File tests/acceptance/run-poc.ps1 -Python 'C:/Users/123/.cache/
 
 ### 输入与测试设计
 
-主验证谱为 Mutopia 的单页《小步舞曲》，BWV Anh. 114，下载原件 SHA-256 为 `5f167ba9902c6630514dbe63e4f2a99c04f9de6ff28d88470329b58804436ad7`。它是包含 4 个字体资源、3,858 条绘图指令、0 个图像 XObject 的真实矢量 PDF，原件页脚注明 Public Domain。出处及排版署名见 [样谱说明](../samples/README.md)。
+主验证谱为 Mutopia 的单页《小步舞曲》，BWV Anh. 114，下载原件 SHA-256 为 `5f167ba9902c6630514dbe63e4f2a99c04f9de6ff28d88470329b58804436ad7`。它是包含 4 个字体资源、3,858 条绘图指令、0 个图像 XObject 的真实矢量 PDF，原件页脚注明 Public Domain。出处及排版署名见 [样谱说明](../../samples/README.md)。
 
 9 个案例来自这一份真实原件及其受控几何变体，不能算 9 份独立识别样本。完整页与裁剪页分别运行一次 Audiveris；其余案例只有在临时正向识别图像素与相应基准完全一致时复用识别结果。
 
@@ -170,7 +170,7 @@ PDF 数字、升降号、八度点使用 RGB `(0,0,0)`；SVG 使用 `#000`；JSO
 pwsh -NoProfile -File tests/acceptance/run-pdf-matrix.ps1 -Python 'C:/Users/123/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe' -ReuseRecognition
 ```
 
-去掉 `-ReuseRecognition` 可从原 PDF 重新执行两次 OMR。通用 Python 依赖安装见 [脚本说明](../tests/acceptance/README.md)。
+去掉 `-ReuseRecognition` 可从原 PDF 重新执行两次 OMR。通用 Python 依赖安装见 [脚本说明](../../tests/acceptance/README.md)。
 
 新增产物：
 
@@ -193,4 +193,4 @@ P0 继续保持部分通过：本轮坐标 / 导出任务已完成；自动排�
 
 重跑后扫描谱仍为 393/395、PDF 完整页与裁剪页仍为 200/201 个自动放置；9 个导出案例继续与独立对照逐像素相同，墨迹遮挡与标注矩形交叠均为 0。浏览器实际字体为 17 SVG 单位，颜色 `rgb(0,0,0)`，字体正常加载。
 
-OpenCV 尚未接入。它的自适应阈值、形态学及仿射 / 透视变换可以用于验证扫描预处理、倾斜 / 斜拍矫正、符头轮廓和避让区域，但音高识别精度提升需要独立真值对比。现有真实矢量 PDF 的坐标映射已经由 PDF 原生坐标处理，不能把引入 OpenCV 本身当成坐标或语义准确率提升的证据。职责与官方资料见 [设计方案](design.md)。
+OpenCV 尚未接入。它的自适应阈值、形态学及仿射 / 透视变换可以用于验证扫描预处理、倾斜 / 斜拍矫正、符头轮廓和避让区域，但音高识别精度提升需要独立真值对比。现有真实矢量 PDF 的坐标映射已经由 PDF 原生坐标处理，不能把引入 OpenCV 本身当成坐标或语义准确率提升的证据。职责与官方资料见 [设计方案](../architecture/design.md)。

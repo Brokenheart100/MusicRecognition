@@ -6,7 +6,7 @@
 
 ### API 是契约来源
 
-P3 的 14 个原谱操作在 [ScoreEndpoints.cs](../MusicRecognition.Api/Endpoints/ScoreEndpoints.cs) 声明稳定的 `operationId`。上传、保存修订、创建整份导出、取消与重试均为资源化命令，返回 `202 + Location`。所有受保护操作声明 `X-Score-Token`，上传另声明 `Idempotency-Key`，包含服务端实际执行的长度限制。multipart 描述真实二进制文件和可选预处理值，工件下载声明二进制响应及 `206`。
+P3 的 14 个原谱操作在 [ScoreEndpoints.cs](../../MusicRecognition.Api/Endpoints/ScoreEndpoints.cs) 声明稳定的 `operationId`。上传、保存修订、创建整份导出、取消与重试均为资源化命令，返回 `202 + Location`。所有受保护操作声明 `X-Score-Token`，上传另声明 `Idempotency-Key`，包含服务端实际执行的长度限制。multipart 描述真实二进制文件和可选预处理值，工件下载声明二进制响应及 `206`。
 
 `ContractSchemaTransformer` 补齐状态枚举、数值限制、必有字段和标注几何元组；JSON 数值采用严格数字格式。响应允许正常的可空错误字段及尚未生成的页导出状态。错误契约为 ProblemDetails（400 / 401 / 404 / 409 / 413 / 415 / 500）；框架直接返回的无正文错误也转换为 ProblemDetails。
 

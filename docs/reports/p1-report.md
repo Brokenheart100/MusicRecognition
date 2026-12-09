@@ -33,11 +33,11 @@ Aspire 编排实际 PostgreSQL、API 和独立 Worker；数据库采用命名卷
 - 独立 Poppler 渲染比较 Revision 2：10,460 个变化像素，**预留区域外变化 0、覆盖原谱深色墨迹 0、标注重叠 0、不可见标注 0**，黑色混合不一致像素 0。
 - 全部导出音符的 NoteId、数字、变化音、八度点及修订音高与 C# labels 一致。已打开栅格预览检查字形与原谱位置。
 
-导出样本：[纠错后的固定 C PDF](../output/pdf/p1-minuet-corrected-r2.pdf)。预览局部：[黑色标注](../output/p1/final/first-system.png)。这次人为改音只用于证明修订链路，不能当作乐谱校订后的教学版本。
+导出样本：[纠错后的固定 C PDF](../../output/pdf/p1-minuet-corrected-r2.pdf)。预览局部：[黑色标注](../../output/p1/final/first-system.png)。这次人为改音只用于证明修订链路，不能当作乐谱校订后的教学版本。
 
 ## 持久化与恢复
 
-扫描图也通过相同 API 重新运行：`BachInvention5.jpg`，Score `5f54393d-bef7-4cf2-9724-1902ccc2ea32`，395 个符头、393 个自动放置、2 个待人工放置，完成识别、音高纠错、不可变修订和导出。证据位于 `output/p1/final-scan/flow.json`，维持黑色和约 5.23 pt 字号。独立栅格检查：29,183 个变化像素，预留区域外变化 / 深色原墨迹覆盖 / 标注重叠均为 0，黑色混合不一致像素 0。纸张带色，抗锯齿边缘仍保留纸张色度，这是黑色透明混合的预期结果；不以边缘必须纯灰作为黑色判据。[扫描图修订 PDF](../output/pdf/p1-bach-scan-corrected-r2.pdf)。
+扫描图也通过相同 API 重新运行：`BachInvention5.jpg`，Score `5f54393d-bef7-4cf2-9724-1902ccc2ea32`，395 个符头、393 个自动放置、2 个待人工放置，完成识别、音高纠错、不可变修订和导出。证据位于 `output/p1/final-scan/flow.json`，维持黑色和约 5.23 pt 字号。独立栅格检查：29,183 个变化像素，预留区域外变化 / 深色原墨迹覆盖 / 标注重叠均为 0，黑色混合不一致像素 0。纸张带色，抗锯齿边缘仍保留纸张色度，这是黑色透明混合的预期结果；不以边缘必须纯灰作为黑色判据。[扫描图修订 PDF](../../output/pdf/p1-bach-scan-corrected-r2.pdf)。
 
 | 场景 | 操作与结果 |
 | --- | --- |
@@ -58,7 +58,7 @@ Revision 1 / 2 固定 C 路径 200 / 201 个自动放置。之后创建 Revision
 
 Revision 3 的数字字符串变短，布局结果为 201 / 201 自动放置；这只是本次首调配置的布局结果，不表示所有配置都能放下。原旋转、裁剪、页面起点和 3,861 个原绘图操作保留。Poppler 独立比较：9,669 个变化像素，**预留区域外变化 / 深色原墨迹覆盖 / 标注重叠均为 0**，所有放置标注可见且为黑色。C# labels / NoteId / 音高与导出 JSON 相符。保持原 `/Rotate`，所以打开时页面本身仍为横转方向。
 
-证据：`output/backend/64a62a0fc0cb4680800bfc343c986131/revisions/3/{metrics,verification,annotations}.json`。[旋转裁剪后的首调 PDF](../output/pdf/p1-minuet-crop-rotate-movable-r3.pdf)。P1 不重复宣称整个 P0 九案例矩阵都通过了新的 API；本次 API 完整覆盖原页与这个组合变体。
+证据：`output/backend/64a62a0fc0cb4680800bfc343c986131/revisions/3/{metrics,verification,annotations}.json`。[旋转裁剪后的首调 PDF](../../output/pdf/p1-minuet-crop-rotate-movable-r3.pdf)。P1 不重复宣称整个 P0 九案例矩阵都通过了新的 API；本次 API 完整覆盖原页与这个组合变体。
 
 ## HTTP 负例与诊断
 
@@ -66,7 +66,7 @@ Revision 3 的数字字符串变短，布局结果为 201 / 201 自动放置；�
 
 复杂 `SchbAvMaSample.pdf` 通过 API 重新实际执行，结果 Failed / `pitch-consistency-failed` / CurrentRevision=0。Score `358eb076-30c5-4b21-ae8d-85131a18e7e8`；HeadInter 与 MusicXML 的不一致保持失败，未生成可下载的合格导出，也没有按顺序凑音符。详细原因保留在该任务日志及 error.json。
 
-> 2026-10-22 追加：后续已针对渐强导出异常和无效调号上下文不一致加入兼容修复，并用新的三页上传任务完成验收，见 [音高一致性修复报告](pitch-consistency-fix.md)。上文保留 P1 当时的实际失败结果；历史 Score 和修订不会自动变更。新的回放证据与全新识谱结果应分别判断，不能据此推断任意旧样本已恢复或音高达到人工真值。
+> 2026-10-22 追加：后续已针对渐强导出异常和无效调号上下文不一致加入兼容修复，并用新的三页上传任务完成验收，见 [音高一致性修复报告](../recognition/pitch-consistency-fix.md)。上文保留 P1 当时的实际失败结果；历史 Score 和修订不会自动变更。新的回放证据与全新识谱结果应分别判断，不能据此推断任意旧样本已恢复或音高达到人工真值。
 
 ## 仍未覆盖
 

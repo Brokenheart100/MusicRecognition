@@ -37,10 +37,10 @@ MusicRecognition.Web/
 
 ## 执行入口
 
-- 环境准备：[scripts/README.md](../scripts/README.md)。便携工具下载与哈希校验单独归入 `scripts/setup/provision-tools.ps1`。
-- 自动化检查：`pwsh -File tests/run.ps1`；完整基础设施集成测试使用 `-Integration`，前提见 [tests/README.md](../tests/README.md)。
-- 原谱独立验收：[tests/acceptance/README.md](../tests/acceptance/README.md)。
-- 质量评估：[tools/evaluation/README.md](../tools/evaluation/README.md)。
+- 环境准备：[scripts/README.md](../../scripts/README.md)。便携工具下载与哈希校验单独归入 `scripts/setup/provision-tools.ps1`。
+- 自动化检查：`pwsh -File tests/run.ps1`；完整基础设施集成测试使用 `-Integration`，前提见 [tests/README.md](../../tests/README.md)。
+- 原谱独立验收：[tests/acceptance/README.md](../../tests/acceptance/README.md)。
+- 质量评估：[tools/evaluation/README.md](../../tools/evaluation/README.md)。
 - 前端 npm 入口：`test:contract`、`test:sdk-live`。
 
 复跑发现旧 P0 独立入口没有同步后续八度线恢复步骤。已复用现有 `octaves.recover` / `apply_to_notes` 补齐，继续执行严格校验；Java 适配器在工作副本上运行，避免覆盖供复用的原始 OMR。未放宽音高、声部或坐标一致性规则。
