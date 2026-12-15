@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover - 只在没装 OpenCV 的环境走到
 PREFIX = "clef-missing:"
 CORRECTED_PREFIX = "clef-corrected:"
 SCORE_MIN = 0.60
-TEMPLATE_GRADE = 0.55
+TEMPLATE_GRADE = 0.65
 AUTO_FIX_SCORE = 0.70
 CONFIRM_CONFIDENCE = 0.85
 MAX_PER_TEMPLATE = 8
@@ -252,6 +252,8 @@ def _dedupe(candidates, interline):
 
 def _match(gray, data):
     """在每条谱表带里做多尺度模板匹配，返回去重后的候选。"""
+    if cv2 is None or np is None:
+        return []
     interline = _number(data.get("interline"), 20.0) or 20.0
     patches = templates(data, gray)
     if not patches:
@@ -352,6 +354,8 @@ def confirm(candidates, data, image, ask):
 def scan(data, image, ask=None, confirm_candidates=True):
     """扫描一页识别图，返回引擎漏认的谱号候选（不改 data、不改音高）。"""
     if not available():
+        return []
+    if cv2 is None or np is None:
         return []
     gray = np.asarray(image.convert("L"))
     found = _match(gray, data)

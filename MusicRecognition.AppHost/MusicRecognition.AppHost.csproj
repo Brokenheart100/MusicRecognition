@@ -15,6 +15,7 @@
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
     <PackageReference Include="Aspire.Hosting.EntityFrameworkCore" />
     <ProjectReference Include="../MusicRecognition.Api/MusicRecognition.Api.csproj" />
+    <ProjectReference Include="../MusicRecognition.Infrastructure/MusicRecognition.Infrastructure.csproj" IsAspireProjectResource="false" />
     <ProjectReference Include="../MusicRecognition.Worker/MusicRecognition.Worker.csproj" />
   </ItemGroup>
 </Project>

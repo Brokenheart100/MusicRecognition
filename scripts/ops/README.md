@@ -1,6 +1,6 @@
 # 运维入口
 
-先由 Aspire 生成和构建部署资源，命令和实际结果见 [P5 报告](../../docs/p5-operations.md)。本目录使用 PowerShell 7 和 Docker CLI，不读取或打印容器密码，不使用全局 PostgreSQL 客户端。
+先由 Aspire 生成和构建部署资源，命令和实际结果见 [P5 报告](../../docs/operations/p5-operations.md)。本目录使用 PowerShell 7 和 Docker CLI，不读取或打印容器密码，不使用全局 PostgreSQL 客户端。
 
 ```powershell
 pwsh scripts/ops/backup.ps1 -ComposeFile output/p5-compose/docker-compose.yaml -EnvFile output/p5-compose/.env.p5 -Project musicrecognition-p5 -Destination output/p5-backups/<新备份目录>

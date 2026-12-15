@@ -47,13 +47,10 @@ try {
     . $libPath
     Assert-ReleaseWindows
 
-    if (!$InstallRoot) {
-        $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
-        if (!$localAppData) { throw (New-ReleaseException 'INSTALL_ROOT_UNKNOWN' 'Could not resolve LOCALAPPDATA. Pass -InstallRoot explicitly.') }
-        $InstallRoot = Join-Path $localAppData 'MusicRecognition'
-    }
+    if (!$InstallRoot) { $InstallRoot = Get-LayoutDefaultInstallRoot }
     $installRoot = Assert-ReleaseInstallRoot $InstallRoot
-    $stateFile = Join-Path $installRoot 'app/state.json'
+    $installLayout = Get-LayoutInstallation -InstallRoot $installRoot
+    $stateFile = $installLayout.StatePath
     if (!(Test-Path -LiteralPath $stateFile -PathType Leaf)) {
         throw (New-ReleaseException 'NOT_INSTALLED' "MusicRecognition is not installed under '$installRoot'. Run scripts/release/install-local.ps1 first.")
     }
@@ -62,8 +59,8 @@ try {
     $previous = [string](Get-ReleaseJsonProperty -Object $state -Name 'previous' -Default '')
     if (!$current) { throw (New-ReleaseException 'STATE_INVALID' "Install state '$stateFile' has no current version.") }
     Assert-ReleaseVersion $current 'installed version'
-    $appRoot = Join-Path $installRoot 'app'
-    $binRoot = Join-Path $installRoot 'bin'
+    $appRoot = $installLayout.AppRoot
+    $binRoot = $installLayout.BinRoot
     if (!(Test-Path -LiteralPath (Join-Path $binRoot 'launcher.ps1') -PathType Leaf)) {
         throw (New-ReleaseException 'INSTALL_INCOMPLETE' "The launcher is missing from '$binRoot'. Reinstall with install-local.ps1.")
     }
@@ -71,7 +68,8 @@ try {
     if ($Rollback) {
         if (!$previous) { throw (New-ReleaseException 'NO_ROLLBACK_TARGET' 'No previous version is recorded, so there is nothing to roll back to.') }
         Assert-ReleaseVersion $previous 'previous version'
-        $rollbackRoot = Join-Path $appRoot $previous
+        $rollbackLayout = Get-LayoutInstallation -InstallRoot $installRoot -Version $previous
+        $rollbackRoot = $rollbackLayout.VersionRoot
         if (!(Test-Path -LiteralPath $rollbackRoot -PathType Container)) {
             throw (New-ReleaseException 'ROLLBACK_TARGET_MISSING' "The previous version directory is missing: $rollbackRoot")
         }
@@ -200,7 +198,8 @@ try {
     $signingStatus = [string](Get-ReleaseJsonProperty -Object $sourceManifest.Signing -Name 'status' -Default 'unsigned')
     Write-ReleaseOk "Bundle $version verified: $($sourceManifest.FileCount) files, signing $signingStatus"
 
-    $targetRoot = Join-Path $appRoot $version
+    $versionLayout = Get-LayoutInstallation -InstallRoot $installRoot -Version $version
+    $targetRoot = $versionLayout.VersionRoot
     $alreadyInstalled = $false
     if (Test-Path -LiteralPath $targetRoot -PathType Container) {
         $existingHash = Get-ReleaseSha256 (Join-Path $targetRoot 'bundle-manifest.json')

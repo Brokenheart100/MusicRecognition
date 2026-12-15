@@ -45,10 +45,16 @@ function Assert-File([string]$Path, [string]$Code) {
     }
 }
 
+$layoutPath = Join-Path $PSScriptRoot '../lib/layout.ps1'
+if (!(Test-Path -LiteralPath $layoutPath -PathType Leaf)) {
+    throw (New-RuntimeException 'LOCAL_RUNTIME_LAYOUT_MISSING' "Layout library not found: $layoutPath")
+}
+. $layoutPath
+
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 if (!$IsWindows) { throw (New-RuntimeException 'LOCAL_RUNTIME_PLATFORM_UNSUPPORTED' 'This P0 runtime staging supports Windows only.') }
-if (!$RuntimeRoot) { $RuntimeRoot = Join-Path $env:LOCALAPPDATA 'MusicRecognition/runtime' }
-$RuntimeRoot = [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($RuntimeRoot))
+if (!$RuntimeRoot) { $RuntimeRoot = Get-LayoutDefaultRuntimeRoot }
+$RuntimeRoot = Get-LayoutNormalizedPath -Path $RuntimeRoot -BaseDirectory (Get-Location).ProviderPath
 
 try {
 $engineManifestPath = if ($EngineManifestPath) { [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($EngineManifestPath)) } else { Join-Path $PSScriptRoot 'audiveris-engine.json' }

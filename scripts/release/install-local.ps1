@@ -4,15 +4,18 @@
   Install a MusicRecognition bundle for the current user without administrator rights.
 .DESCRIPTION
   Validates the bundle manifest and every file SHA256 before copying anything.
-  Installs to <InstallRoot>/app/<version>, maintains app/state.json and the
-  app/current junction, copies the launcher and uninstall script to bin/, adds a
-  Start Menu shortcut and an HKCU uninstall entry. Services are only started
-  when -Start is passed.
+  The install root defaults to %LOCALAPPDATA%\MusicRecognition. In an interactive
+  terminal the script asks once; -Browse opens a folder picker, and -InstallRoot
+  skips the prompt. It installs to <InstallRoot>/app/<version>, maintains
+  app/state.json and the app/current junction, copies the launcher and uninstall
+  script to bin/, adds a Start Menu shortcut and an HKCU uninstall entry. Services
+  are only started when -Start is passed.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$BundlePath,
     [string]$InstallRoot = '',
+    [switch]$Browse,
     [string]$StartMenuRoot = '',
     [string]$UninstallRegistryRoot = '',
     [switch]$NoShortcut,
@@ -49,15 +52,23 @@ try {
     Assert-ReleaseWindows
 
     if (!$InstallRoot) {
-        $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
-        if (!$localAppData) {
-            throw (New-ReleaseException 'INSTALL_ROOT_UNKNOWN' 'Could not resolve the per-user LOCALAPPDATA directory. Pass -InstallRoot explicitly.')
+        $defaultInstallRoot = Get-LayoutDefaultInstallRoot
+        $canPrompt = -not $Quiet -and [Environment]::UserInteractive
+        if ($canPrompt) {
+            try { $canPrompt = -not [Console]::IsInputRedirected } catch { $canPrompt = $false }
         }
-        $InstallRoot = Join-Path $localAppData 'MusicRecognition'
+        if ($canPrompt) {
+            $InstallRoot = Read-ReleaseInstallRoot -DefaultRoot $defaultInstallRoot -Browse:$Browse
+        }
+        elseif ($Browse) {
+            throw (New-ReleaseException 'INVALID_ARGUMENT' '-Browse requires an interactive terminal. Omit -Browse to use the default install root.')
+        }
+        if (!$InstallRoot) { $InstallRoot = $defaultInstallRoot }
     }
     $installRoot = Assert-ReleaseInstallRoot $InstallRoot
-    $appRoot = Join-Path $installRoot 'app'
-    $binRoot = Join-Path $installRoot 'bin'
+    $installLayout = Get-LayoutInstallation -InstallRoot $installRoot
+    $appRoot = $installLayout.AppRoot
+    $binRoot = $installLayout.BinRoot
     New-Item -ItemType Directory -Force -Path $appRoot, $binRoot | Out-Null
 
     $tempRoot = [System.IO.Path]::GetTempPath()
@@ -78,10 +89,11 @@ try {
         Assert-ReleaseSignature -Manifest $source.Raw -BundleRoot $sourceBundle
     }
     $version = $source.Version
+    $versionLayout = Get-LayoutInstallation -InstallRoot $installRoot -Version $version
     $signingStatus = [string](Get-ReleaseJsonProperty -Object $source.Signing -Name 'status' -Default 'unsigned')
     Write-ReleaseOk "Bundle $version verified: $($source.FileCount) files, $($source.TotalBytes) bytes, signing $signingStatus"
 
-    $targetRoot = Join-Path $appRoot $version
+    $targetRoot = $versionLayout.VersionRoot
     $alreadyInstalled = $false
     if (Test-Path -LiteralPath $targetRoot -PathType Container) {
         Write-ReleaseStep "Version $version already exists under $targetRoot"
@@ -141,6 +153,11 @@ try {
         throw (New-ReleaseException 'PREREQUISITE_MISSING' "Installed version is missing lib/release-common.ps1: $commonSource")
     }
     Copy-Item -LiteralPath $commonSource -Destination (Join-Path $binRoot 'lib/release-common.ps1') -Force
+    $layoutSource = Join-Path $targetRoot 'scripts/lib/layout.ps1'
+    if (!(Test-Path -LiteralPath $layoutSource -PathType Leaf)) {
+        throw (New-ReleaseException 'PREREQUISITE_MISSING' "Installed version is missing scripts/lib/layout.ps1: $layoutSource")
+    }
+    Copy-Item -LiteralPath $layoutSource -Destination (Join-Path $binRoot 'lib/layout.ps1') -Force
 
     $state = Read-ReleaseState -InstallRoot $installRoot -AllowMissing
     $currentBefore = ''
@@ -179,7 +196,7 @@ try {
     $started = $false
     if ($Start) {
         Write-ReleaseStep 'Starting the local stack because -Start was passed'
-        $launcherPath = Join-Path $binRoot 'launcher.ps1'
+        $launcherPath = $versionLayout.LauncherPath
         $pwsh = Get-ReleasePwshPath
         & $pwsh -NoProfile -ExecutionPolicy Bypass -File $launcherPath -InstallRoot $installRoot -Quiet
         if ($LASTEXITCODE) {

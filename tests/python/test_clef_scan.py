@@ -9,7 +9,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
 from clef_scan import (AUTO_FIX_SCORE, CORRECTED_PREFIX, PREFIX, _append_candidate,
     _has_notes_after, _near_known, _near_notehead, _next_system_has_clef, confirm, describe,
-    fixable, override_spec, scan, should_correct, should_fail, uncorrectable, warnings)
+    fixable, override_spec, scan, should_correct, should_fail, templates, uncorrectable, warnings)
 
 
 def candidate(**overrides):
@@ -18,6 +18,25 @@ def candidate(**overrides):
              "confirmed": False, "confidence": 0.0}
     value.update(overrides)
     return value
+
+
+class TemplateQualityTests(unittest.TestCase):
+    class _Patch:
+        shape = (20, 20)
+
+    class _Gray:
+        shape = (200, 200)
+
+        def __getitem__(self, key):
+            return TemplateQualityTests._Patch()
+
+    def test_low_grade_clef_is_not_used_as_template(self):
+        data = {"clefs": [
+            {"shape": "BASS F_CLEF", "grade": 0.571, "x": 50, "y": 50, "w": 20, "h": 20},
+            {"shape": "TREBLE G_CLEF", "grade": 0.799, "x": 100, "y": 100, "w": 20, "h": 20},
+        ]}
+        result = templates(data, self._Gray())
+        self.assertEqual([item["kind"] for item in result], ["treble"])
 
 
 class NearKnownTests(unittest.TestCase):

@@ -1,4 +1,5 @@
 using Aspire.Hosting.Docker.Resources.ComposeNodes;
+using MusicRecognition.Infrastructure.Configuration.Layout;
 
 // 这个文件是整套系统的“总开关”：决定 API、Worker、网页和数据库怎么一起启动。
 // Aspire 是 .NET 的编排工具，可以理解成一张启动清单，按顺序拉起每个服务并配好连接。
@@ -37,7 +38,9 @@ var postgres = builder.AddPostgres("recognition-postgres", port: 5432)
 var database = postgres.AddDatabase("recognitiondb");
 
 // root 是仓库根目录：后面按相对路径找 Dockerfile、Python 环境和输出目录。
-var root = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, ".."));
+// 路径形状由 Infrastructure 的 RepositoryLayout 统一，避免 AppHost 自己再拼一套。
+var repository = LayoutResolver.ResolveRepository(Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..")));
+var root = repository.Root;
 // 发布模式：全部用容器运行，由 Docker Compose 统一管理。
 if (publishing)
 {
@@ -85,7 +88,7 @@ if (publishing)
     return;
 }
 // 本地开发模式：先确定 Python 解释器路径。
-var projectPython = Path.Combine(root, ".tools", "poc-python", OperatingSystem.IsWindows() ? "Scripts" : "bin", OperatingSystem.IsWindows() ? "python.exe" : "python");
+var projectPython = Path.Combine(repository.ToolsRoot, "poc-python", OperatingSystem.IsWindows() ? "Scripts" : "bin", OperatingSystem.IsWindows() ? "python.exe" : "python");
 // 优先级：显式配置 > 环境变量 MUSICRECOGNITION_PYTHON > 项目自带环境。
 var python = builder.Configuration["Recognition:Python"] ?? Environment.GetEnvironmentVariable("MUSICRECOGNITION_PYTHON") ?? projectPython;
 // 自带环境不存在就报错，提示先跑准备脚本，避免启动后才出现难懂的失败。
@@ -99,7 +102,7 @@ var api = builder.AddProject<Projects.MusicRecognition_Api>("api")
     // 健康检查打 /health；Aspire 靠它判断 API 是否可用。
     .WithHttpHealthCheck("/health")
     // 告诉后端仓库根在哪，识别工具和脚本按相对路径查找。
-    .WithEnvironment("Recognition__RepositoryRoot", root)
+    .WithEnvironment("Recognition__RepositoryRoot", repository.Root)
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName)
     // 识别产物落到 output/backend，开发时方便直接查看。
     .WithEnvironment("Recognition__DataRoot", Path.Combine(root, "output", "backend"))
@@ -124,7 +127,7 @@ builder.AddProject<Projects.MusicRecognition_Worker>("worker")
     .WithHttpEndpoint(name: "http")
     .WithHttpHealthCheck("/health")
     // 仓库根、环境和输出目录与 API 保持一致，两边读写同一批文件。
-    .WithEnvironment("Recognition__RepositoryRoot", root)
+    .WithEnvironment("Recognition__RepositoryRoot", repository.Root)
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName)
     .WithEnvironment("Recognition__DataRoot", Path.Combine(root, "output", "backend"))
     // Python 路径也一致，Worker 真正调用识别脚本。
