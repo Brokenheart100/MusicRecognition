@@ -21,6 +21,19 @@ $script:ReleaseManifestName = 'bundle-manifest.json'
 $script:ReleaseStateRelative = 'app/state.json'
 $script:ReleaseRegistryKeyName = 'MusicRecognition'
 
+# Resolve the shared layout library in both the repository
+# (scripts/lib/layout.ps1) and the installed launcher copy (bin/lib/layout.ps1).
+$layoutCandidates = @(
+    (Join-Path $PSScriptRoot 'layout.ps1'),
+    (Join-Path $PSScriptRoot '../../lib/layout.ps1')
+)
+foreach ($layoutCandidate in $layoutCandidates) {
+    if (Test-Path -LiteralPath $layoutCandidate -PathType Leaf) {
+        . $layoutCandidate
+        break
+    }
+}
+
 function New-ReleaseException {
     param(
         [Parameter(Mandatory = $true)][string]$Code,
@@ -159,6 +172,54 @@ function Assert-ReleaseInstallRoot {
         throw (New-ReleaseException 'INSTALL_ROOT_INVALID' "Refusing to use filesystem root as install root: $resolved")
     }
     return $resolved
+}
+
+function Get-ReleaseDefaultInstallRoot {
+    if (Get-Command Get-LayoutDefaultInstallRoot -ErrorAction SilentlyContinue) {
+        return Get-LayoutDefaultInstallRoot
+    }
+    $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
+    if ([string]::IsNullOrWhiteSpace($localAppData)) {
+        throw (New-ReleaseException 'INSTALL_ROOT_UNKNOWN' 'Could not resolve the per-user LOCALAPPDATA directory. Pass -InstallRoot explicitly.')
+    }
+    return (Get-ReleaseNormalizedPath (Join-Path $localAppData 'MusicRecognition'))
+}
+
+function Read-ReleaseInstallRoot {
+    param(
+        [Parameter(Mandatory = $true)][string]$DefaultRoot,
+        [switch]$Browse
+    )
+
+    if ($Browse) {
+        try {
+            Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+            $dialog = [System.Windows.Forms.FolderBrowserDialog]::new()
+            try {
+                $dialog.Description = 'Select the MusicRecognition install folder'
+                $dialog.UseDescriptionForTitle = $true
+                $dialog.SelectedPath = $DefaultRoot
+                $dialog.ShowNewFolderButton = $true
+                if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+                    return $dialog.SelectedPath
+                }
+                return $DefaultRoot
+            }
+            finally {
+                $dialog.Dispose()
+            }
+        }
+        catch {
+            Write-Warning "Folder picker is unavailable: $($_.Exception.Message). Falling back to the console prompt."
+        }
+    }
+
+    Write-Host ''
+    Write-Host 'MusicRecognition install location' -ForegroundColor Cyan
+    Write-Host "  Default: $DefaultRoot"
+    $answer = Read-Host 'Press Enter to use the default, or enter another folder'
+    if ([string]::IsNullOrWhiteSpace($answer)) { return $DefaultRoot }
+    return $answer.Trim()
 }
 
 function Get-ReleaseSha256 {

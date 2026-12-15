@@ -24,7 +24,7 @@ CI/CD 使用 GitHub Actions 构建 GHCR 镜像，并在 `production` Environment
 
 API / Worker 以 UID 1654、Web 以 Node 用户运行，限制 CPU / 内存，丢弃额外 Linux capabilities，禁止提权，并限制日志轮转。Worker 使用经 SHA256 校验的 Linux Audiveris。
 
-生成的 `.env.p5` 含部署密码，整个 `output/` 被 Git 忽略；不要把它纳入源码、截图或报告。备份与恢复说明见 [ops](../scripts/ops/README.md)，真实验收状态见 [P5 报告](../docs/p5-operations.md)。不使用 `docker compose down -v` 或 `aspire destroy` 做日常停止，它们可能删除持久数据。
+生成的 `.env.p5` 含部署密码，整个 `output/` 被 Git 忽略；不要把它纳入源码、截图或报告。备份与恢复说明见 [ops](../scripts/ops/README.md)，真实验收状态见 [P5 报告](../docs/operations/p5-operations.md)。不使用 `docker compose down -v` 或 `aspire destroy` 做日常停止，它们可能删除持久数据。
 
 Compose 仪表板的登录令牌取自 `.env.p5` 中的 `DASHBOARD_API_KEY`，CLI 读取遥测时使用同值作为 `--api-key`。
 

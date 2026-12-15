@@ -1,3 +1,5 @@
+using MusicRecognition.Infrastructure.Configuration.Layout;
+
 namespace MusicRecognition.Infrastructure.Configuration;
 
 // 识谱服务的全部可调参数，在配置文件里对应 Recognition 配置节。
@@ -13,23 +15,19 @@ public sealed class RecognitionOptions
     // PDF 转图片工具；留空就用仓库 .tools/poppler 目录里自带的那一份。
     public string Pdftoppm { get; set; } = "";
     // 上面留空时同理，按操作系统拼出可执行文件的位置。
-    public string PdftoppmPath => string.IsNullOrWhiteSpace(Pdftoppm)
-        ? Path.Combine(RepositoryRoot, ".tools", "poppler", "bin", OperatingSystem.IsWindows() ? "pdftoppm.exe" : "pdftoppm")
-        : Path.GetFullPath(Pdftoppm, RepositoryRoot);
+    public string PdftoppmPath => Paths.PdftoppmPath;
     // Audiveris 安装目录；留空就用仓库 .tools/audiveris/Audiveris。
     // 本地 runtime 可以指向 %LOCALAPPDATA% 下的独立副本，不必把工具放进仓库。
     public string AudiverisRoot { get; set; } = "";
-    public string AudiverisPath => string.IsNullOrWhiteSpace(AudiverisRoot)
-        ? Path.Combine(RepositoryRoot, ".tools", "audiveris", "Audiveris")
-        : Path.GetFullPath(AudiverisRoot, RepositoryRoot);
+    public string AudiverisPath => Paths.AudiverisPath;
     // 预编译 Java 适配器的 classes 根目录；留空就用仓库 .tools/poc-classes。
     public string AdapterClasses { get; set; } = "";
-    public string AdapterClassesPath => string.IsNullOrWhiteSpace(AdapterClasses)
-        ? Path.Combine(RepositoryRoot, ".tools", "poc-classes")
-        : Path.GetFullPath(AdapterClasses, RepositoryRoot);
+    public string AdapterClassesPath => Paths.AdapterClassesPath;
     // Audiveris 自带 Java 运行时和音符坐标导出适配器的固定文件位置。
-    public string JavaPath => Path.Combine(AudiverisPath, "runtime", "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
-    public string AdapterClassPath => Path.Combine(AdapterClassesPath, "musicrecognition", "poc", "ExportNotes.class");
+    public string JavaPath => Paths.JavaPath;
+    public string AdapterClassPath => Paths.AdapterClassPath;
+    // 路径计算集中在 Layout/RecognitionPaths；这里保留原有公开属性名和默认值。
+    public RecognitionPaths Paths => RecognitionPaths.Resolve(RepositoryRoot, Pdftoppm, AudiverisRoot, AdapterClasses);
     // 往谱面上写简谱数字用的字体，默认是 Windows 自带的音乐符号字体。
     public string Font { get; set; } = "C:/Windows/Fonts/seguisym.ttf";
     // 单个识谱或渲染进程最长运行秒数，默认 300 秒，超时会强制终止。

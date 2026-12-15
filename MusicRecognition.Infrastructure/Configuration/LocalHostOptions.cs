@@ -1,3 +1,5 @@
+using MusicRecognition.Infrastructure.Configuration.Layout;
+
 namespace MusicRecognition.Infrastructure.Configuration;
 
 // 本机运行器的管理面配置，只在 API 与浏览器同机运行时开启。
@@ -17,19 +19,7 @@ public sealed class LocalHostOptions
     public string EngineManifestUrl { get; set; } = "";
     public string EngineManifestSha256 { get; set; } = "";
 
-    public string ResolveRuntimeRoot()
-    {
-        var value = string.IsNullOrWhiteSpace(RuntimeRoot)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MusicRecognition", "runtime")
-            : Environment.ExpandEnvironmentVariables(RuntimeRoot);
-        return Path.GetFullPath(value);
-    }
+    public string ResolveRuntimeRoot() => RuntimeLayout.ResolveRoot(RuntimeRoot);
 
-    public string ResolveSetupScript(string repositoryRoot)
-    {
-        var value = string.IsNullOrWhiteSpace(SetupScript)
-            ? Path.Combine(repositoryRoot, "scripts", "setup", "bootstrap-local-runtime.ps1")
-            : Environment.ExpandEnvironmentVariables(SetupScript);
-        return Path.GetFullPath(value, repositoryRoot);
-    }
+    public string ResolveSetupScript(string repositoryRoot) => RepositoryLayout.ResolveSetupScript(repositoryRoot, SetupScript);
 }

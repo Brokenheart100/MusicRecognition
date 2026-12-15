@@ -21,12 +21,24 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$layoutCandidates = @(
+    (Join-Path $PSScriptRoot 'lib/layout.ps1'),
+    (Join-Path $PSScriptRoot '../lib/layout.ps1'),
+    (Join-Path $PSScriptRoot '../../scripts/lib/layout.ps1')
+)
+$layoutPath = $null
+foreach ($candidate in $layoutCandidates) {
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $layoutPath = $candidate; break }
+}
+if (!$layoutPath) {
+    Write-Host 'ERROR [LAYOUT_LIBRARY_MISSING]: scripts/lib/layout.ps1 was not found next to the launcher.' -ForegroundColor Red
+    exit 1
+}
+. $layoutPath
+
 function Resolve-LauncherRoot([string]$Candidate) {
-    if ($Candidate) {
-        return [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($Candidate))
-    }
-    $parent = Split-Path -Parent $PSScriptRoot
-    return [System.IO.Path]::GetFullPath($parent)
+    $root = if ($Candidate) { $Candidate } else { Split-Path -Parent $PSScriptRoot }
+    return (Get-LayoutInstallation -InstallRoot $root).InstallRoot
 }
 
 function Get-LauncherPwsh {
@@ -78,27 +90,30 @@ function Invoke-LauncherStart([string]$PowerShell, [string]$StartScript, [string
 
 try {
     $root = Resolve-LauncherRoot $InstallRoot
-    $statePath = Join-Path $root 'app/state.json'
-    if (!(Test-Path -LiteralPath $statePath -PathType Leaf)) {
-        throw "MusicRecognition is not installed under '$root'. Run scripts/release/install-local.ps1 first."
-    }
-    $state = Read-LauncherJson $statePath
+    $validated = Assert-LayoutInstallation -InstallRoot $root
+    $state = $validated.State
+    $statePath = $validated.Layout.StatePath
     $current = [string]$state.current
     if ($Version) { $current = $Version }
-    if ($current -notmatch '^\d+\.\d+\.\d+$') {
-        throw "Install state at '$statePath' has an invalid current version '$current'."
-    }
-    $appRoot = Join-Path $root ('app/' + $current)
+    $versionLayout = Get-LayoutInstallation -InstallRoot $root -Version $current
+    $appRoot = $versionLayout.VersionRoot
     $manifestPath = Join-Path $appRoot 'bundle-manifest.json'
     if (!(Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         throw "The installed version '$current' is incomplete: missing $manifestPath."
     }
     $manifest = Read-LauncherJson $manifestPath
+    $manifestVersion = [string](Get-LayoutJsonProperty -Object $manifest -Name 'version' -Default '')
+    if ([string]::IsNullOrWhiteSpace($manifestVersion)) {
+        throw (New-LayoutException 'LAYOUT_VERSION_INVALID' "The installed version '$current' has no version in $manifestPath.")
+    }
+    if (![string]::Equals($manifestVersion, $current, (Get-LayoutPathComparison))) {
+        throw (New-LayoutException 'LAYOUT_VERSION_MISMATCH' "Install state current version '$current' does not match bundle manifest version '$manifestVersion' at $manifestPath.")
+    }
     $startScript = Join-Path $appRoot 'scripts/local/start-local.ps1'
     if (!(Test-Path -LiteralPath $startScript -PathType Leaf)) {
         throw "The installed version '$current' is incomplete: missing $startScript."
     }
-    $pointer = Join-Path $root 'app/current'
+    $pointer = $versionLayout.CurrentPointer
     try {
         $pointerOk = $false
         if (Test-Path -LiteralPath $pointer) {
@@ -120,7 +135,7 @@ try {
         Write-Warning "Could not repair the current pointer '$pointer': $($_.Exception.Message)"
     }
 
-    $dataRoot = Join-Path $root 'local'
+    $dataRoot = $versionLayout.DataRoot
     $runState = Read-LauncherJson (Join-Path $dataRoot 'local-run.json')
     $signing = $manifest.signing
     $signingStatus = if ($null -ne $signing -and $signing.PSObject.Properties['status']) { [string]$signing.status } else { 'unknown' }
@@ -150,6 +165,13 @@ try {
         exit 0
     }
 
+    $runtimeManifestPath = Join-Path (Join-Path $root 'runtime') 'runtime.json'
+    $validationArguments = @{ InstallRoot = $root; CheckDataRoot = $true }
+    if (Test-Path -LiteralPath $runtimeManifestPath -PathType Leaf) {
+        $validationArguments.CheckRuntime = $true
+        $validationArguments.RuntimeRoot = (Join-Path $root 'runtime')
+    }
+    $null = Assert-LayoutInstallation @validationArguments
     $pwsh = Get-LauncherPwsh
     Invoke-LauncherStart -PowerShell $pwsh -StartScript $startScript -InstallRoot $root -DataRoot $dataRoot -ExtraArguments $StartArguments
     $exitCode = $script:launcherExitCode
@@ -163,7 +185,8 @@ try {
         if (!$rollbackTo -or $rollbackTo -eq $current) {
             throw "The local stack failed to start (exit code $exitCode) and no previous version is available. See logs under '$dataRoot/logs'."
         }
-        $rollbackRoot = Join-Path $root ('app/' + $rollbackTo)
+        $rollbackLayout = Get-LayoutInstallation -InstallRoot $root -Version $rollbackTo
+        $rollbackRoot = $rollbackLayout.VersionRoot
         $rollbackManifestPath = Join-Path $rollbackRoot 'bundle-manifest.json'
         $rollbackStartScript = Join-Path $rollbackRoot 'scripts/local/start-local.ps1'
         if (!(Test-Path -LiteralPath $rollbackManifestPath -PathType Leaf) -or !(Test-Path -LiteralPath $rollbackStartScript -PathType Leaf)) {
@@ -208,8 +231,12 @@ try {
     exit 0
 }
 catch {
-    Write-Host ('ERROR: ' + $_.Exception.Message) -ForegroundColor Red
-    $result = [ordered]@{ status = 'failed'; message = $_.Exception.Message }
+    $code = 'LAUNCHER_ERROR'
+    if ($_.Exception -and $_.Exception.Data -and $_.Exception.Data.Contains('Code')) {
+        $code = [string]$_.Exception.Data['Code']
+    }
+    Write-Host ("ERROR [$code]: " + $_.Exception.Message) -ForegroundColor Red
+    $result = [ordered]@{ status = 'failed'; code = $code; message = $_.Exception.Message }
     Write-Output ('MUSICRECOGNITION_RESULT ' + ($result | ConvertTo-Json -Depth 6 -Compress))
     exit 1
 }

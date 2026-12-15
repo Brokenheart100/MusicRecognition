@@ -104,7 +104,7 @@ try {
     foreach ($name in $required) {
         if (!(Test-Path -LiteralPath (Join-Path $releaseRoot $name) -PathType Leaf)) { $missing += $name }
     }
-    foreach ($relative in @('docs/local-distribution.md', 'THIRD-PARTY-NOTICES.md', 'LICENSES/Audiveris-AGPL-3.0.txt', 'scripts/local/stop-local.ps1')) {
+    foreach ($relative in @('docs/local/local-distribution.md', 'THIRD-PARTY-NOTICES.md', 'LICENSES/Audiveris-AGPL-3.0.txt', 'scripts/local/stop-local.ps1')) {
         if (!(Test-Path -LiteralPath (Join-Path $repositoryRoot $relative) -PathType Leaf)) { $missing += $relative }
     }
     if ($missing.Count -gt 0) { throw ('Missing required inputs: ' + ($missing -join ', ')) }

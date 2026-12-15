@@ -44,7 +44,7 @@ pwsh -File scripts/setup/bootstrap-audiveris.ps1 -Force
 - 参数：`-ManifestPath`、`-InstallRoot`、`-CacheDirectory`、`-ExistingEngineRoot`、`-OfflineMsi`、`-Force`、`-ValidateOnly`、`-TimeoutSec`。
 - 默认缓存：`%LOCALAPPDATA%\MusicRecognition\cache\audiveris\5.11.0`。
 - 输出 JSON；失败退出码 1，`code` 字段用于自动化。
-- 这是 P0 引擎 POC；完整本地 Runner 见「本地识谱 Runner（P1）」。预编译适配器已完成；干净 Windows VM、失败回滚和只读/磁盘不足测试仍待完成。方案与验收见 [本地 Audiveris 方案](../docs/local-audiveris-bootstrap.md)。
+- 这是 P0 引擎 POC；完整本地 Runner 见「本地识谱 Runner（P1）」。预编译适配器已完成；干净 Windows VM、失败回滚和只读/磁盘不足测试仍待完成。方案与验收见 [本地 Audiveris 方案](../docs/local/local-audiveris-bootstrap.md)。
 
 ## 预编译 Java 适配器
 
@@ -121,7 +121,7 @@ pwsh -File scripts/local/stop-local.ps1
 - 健康检查：API `http://127.0.0.1:5080/health`，Worker `http://127.0.0.1:5081/health`；Web 通过 `NUXT_API_BASE` 代理到 API。
 - 已知限制：本机模式下识谱占用本机 CPU；`prepare` 等短操作可能记录 0 CPU / 0 内存；干净 Windows VM 和重新排版 PDF 导出尚未验证。
 
-验收记录与 P1 清单见 [本地 Audiveris 方案](../docs/local-audiveris-bootstrap.md)。
+验收记录与 P1 清单见 [本地 Audiveris 方案](../docs/local/local-audiveris-bootstrap.md)。
 
 ## 本地 Agent（P2）
 
@@ -151,7 +151,7 @@ dotnet run --project MusicRecognition.Agent -- `
 - 任务只允许单页、首次识别且未完成；领取后必须按 `heartbeatSeconds` 心跳，租约默认 300 秒。取消由心跳返回，Agent 会终止本地工具进程并上报 `agent-cancelled`。
 - 服务端校验上传哈希、产物结构、notes/annotations 对应关系、metrics 和引擎版本；错误会返回 400/422，任务不会被标记完成。错误码 `agent-offline/upload-failed/lease-lost/agent-timeout` 回队列，其它错误进失败。
 - 离线语义：服务器是唯一权威。每次领取清空本次 staging 并重新下载原谱；断网或失去租约后任务回 `Queued`，本地未上传产物不会覆盖服务端结果；当前没有离线队列。
-- 限制：Windows 单页任务；未接入账号体系，EnrollmentToken 和反向代理 TLS 由部署方负责；租约回收只在 API 进程运行。验收记录见 [本地 Audiveris 方案](../docs/local-audiveris-bootstrap.md)。
+- 限制：Windows 单页任务；未接入账号体系，EnrollmentToken 和反向代理 TLS 由部署方负责；租约回收只在 API 进程运行。验收记录见 [本地 Audiveris 方案](../docs/local/local-audiveris-bootstrap.md)。
 
 ## 本机引擎管理（P3）
 
@@ -162,18 +162,21 @@ dotnet run --project MusicRecognition.Agent -- `
 - 存储：`GET /api/local/engine/storage` 返回缓存和日志的字节数/文件数；`POST /api/local/engine/storage/cleanup` 清理下载缓存和 `logs/*.log`，正在写入的日志可能因占用而保留。
 - 限制：只允许本机回环地址；界面不展示本机路径、下载链接或令牌。混合模式登录、设备绑定和同步尚未实现；本地历史保存在浏览器 localStorage，但已记录 Queued/Processing/Ready/Failed 等状态，并可对失败或取消的任务直接重试。
 
-验收记录见 [本地 Audiveris 方案](../docs/local-audiveris-bootstrap.md)。
+验收记录见 [本地 Audiveris 方案](../docs/local/local-audiveris-bootstrap.md)。
 
 ## 本地分发（P4）
 
-scripts/release/ 提供不含管理员的每用户安装、完整包更新、回滚和卸载。命令与安全边界见 [本地分发文档](../docs/local-distribution.md)。
+scripts/release/ 提供不含管理员的每用户安装、完整包更新、回滚和卸载。命令与安全边界见 [本地分发文档](../docs/local/local-distribution.md)。
 
 ```powershell
 # 构建 0.1.0 完整包（publish API/Worker/Agent + Nuxt production build）
 pwsh -File scripts/release/build-local-bundle.ps1 -Version 0.1.0 -Zip
 
-# 安装到 %LOCALAPPDATA%\MusicRecognition（不要求管理员）
+# 安装到 %LOCALAPPDATA%\MusicRecognition（不要求管理员；交互时回车用默认，或 -Browse 选择其他目录）
 pwsh -File scripts/release/install-local.ps1 -BundlePath output/local-release/MusicRecognition-0.1.0-win-x64.zip
+
+# 自定义安装位置（跳过询问）
+pwsh -File scripts/release/install-local.ps1 -BundlePath <bundle-or-zip> -InstallRoot D:/Apps/MusicRecognition
 
 # 从 release manifest 更新；url 失败时按 mirrors 回退
 pwsh -File scripts/release/update-local.ps1 -ManifestPath D:/release/MusicRecognition-0.1.0-win-x64-release.json
@@ -185,7 +188,9 @@ pwsh -File scripts/release/update-local.ps1 -Rollback
 pwsh -File scripts/release/uninstall-local.ps1
 ```
 
-- 自测：`pwsh -File scripts/release/verify-release-tools.ps1`，2026-12-06 本机 15/15 通过（约 56 秒）；覆盖安装/幂等/安装后 launcher 状态/篡改拒绝/未签名拒绝/镜像回退/离线更新/手动回滚/新版本启动失败自动回滚/卸载保留与清理。
+- 自测：`pwsh -File scripts/release/verify-release-tools.ps1`，2026-12-08 P6 本机 15/15 通过（191 秒）；覆盖安装/幂等/安装后 launcher 状态/篡改拒绝/未签名拒绝/镜像回退/离线更新/手动回滚/新版本启动失败自动回滚/卸载保留与清理。
+- 路径布局：`scripts/lib/layout.ps1` 是 PowerShell 侧的唯一默认路径来源；C# 对应 `MusicRecognition.Infrastructure/Configuration/Layout/`。`tests/layout/layout-cases.json` 由两边共用。
+- 布局验证：`pwsh -File tests/layout/verify-layout.ps1`（37 checks）和 `pwsh -File tests/layout/verify-launcher-errors.ps1`（12 checks）；`state.json` 的 `installRoot` 只作诊断，不作为解析依据。
 - 默认构建是 framework-dependent、未签名；没有证书，SmartScreen 和发布者身份未验收。签名用 `-Sign -SignCertificate`，安装/更新可用 `-RequireSignature` 强制。
 - 真实构建：2026-12-06 用 dotnet publish + Nuxt production build 生成 0.1.0 bundle，加入启动失败自动回滚、许可证正文和文档后重建最终 unsigned 包为 762 个文件、55,763,473 字节，zip 19,588,712 字节、SHA256 e16e53dcef6515d81aae271437f3fdadfcbab847dd3225111b36e7a9102cd6c6；在临时安装根完成 762 文件安装、launcher 状态检查（ready/unsigned）、LICENSES 9 个文件核对和卸载。scripts/local/stop-local.ps1 还增加了按监听端口回收 npm 子进程的兜底。 P5 加固后重新构建最终 unsigned 包为 764 个文件、55,869,601 字节，zip 19,642,947 字节、SHA256 656d2bfd9bfe80bdd017da8f8b08de521b4a6425843606e660a0a3fe9412cb77，包内加入 docs/privacy.md 与 docs/release-signing.md，并复验安装、launcher 和卸载。
 - 远程引擎清单：`scripts/setup/resolve-engine-manifest.ps1` 要求 HTTPS URL 加固定的 64 位 SHA256，校验清单后才能供 `bootstrap-local-runtime.ps1`/P3 安装使用；不是自动刷新。
@@ -198,14 +203,14 @@ pwsh -File scripts/release/uninstall-local.ps1
 - 路径：本机引擎的受管文件必须在 runtime 根内，适配器要求 `classSha256` 与 `ExportNotes.class` 一致；缓存/日志跳过 reparse point；任务源文件固定为 `source.<ext>`。
 - 本机接口：`/api/local/engine` 和 Nuxt 代理只接受回环地址；`start-local.ps1` 用 `npm run dev:local` 让 Web 只监听 `127.0.0.1:3000`。API `/api` 与 Nuxt 页面都返回 nosniff、DENY、same-origin 和 Permissions-Policy，API 额外返回 CSP。
 - 日志：`LogRedaction` 把仓库/数据/runtime 根替换为 `<root>`、其它绝对路径替换为 `<path>`、`token=`/`password=` 替换为 `***`；新增异常日志不再直接传异常对象。
-- 遥测：默认关闭，只有 `Telemetry:Enabled=true` 且设置 `OTEL_EXPORTER_OTLP_ENDPOINT` 才导出 OTLP。
+- 遥测：默认不配置 OTLP 端点；宿主显式设置 `OTEL_EXPORTER_OTLP_ENDPOINT` 时导出 OTLP（Aspire Dashboard 走这条路径）。
 - 产物上传：只允许 5 个固定文件名，上传阶段校验大小、哈希、JSON/PDF/ZIP 魔数，完成阶段再校验结构、页几何、音符和版本。
-- 文档：[隐私说明](../docs/privacy.md)、[代码签名与 SmartScreen 评估](../docs/release-signing.md)、[第三方许可证](../THIRD-PARTY-NOTICES.md) 和 [LICENSES](../LICENSES/)。
+- 文档：[隐私说明](../docs/operations/privacy.md)、[代码签名与 SmartScreen 评估](../docs/operations/release-signing.md)、[第三方许可证](../THIRD-PARTY-NOTICES.md) 和 [LICENSES](../LICENSES/)。
 - 未完成：代码签名证书、项目自身 LICENSE、`seguisym.ttf` 再分发、Poppler 原生 DLL/Java JAR/npm 逐项审计；Python 依赖按精确版本安装但没有 `--require-hashes`。
 
 ## 测试与验收（P6）
 
-2026-12-06 在本机 Windows 11 普通用户环境执行，详细记录见 [本地 Audiveris 方案](../docs/local-audiveris-bootstrap.md) 的 P6 记录。
+2026-12-06 在本机 Windows 11 普通用户环境执行，详细记录见 [本地 Audiveris 方案](../docs/local/local-audiveris-bootstrap.md) 的 P6 记录。
 
 - 安装矩阵：P5 包安装到短路径、中文/空格路径和 163 字符长路径，均 769 files、约 56.08 MB、27.6–28.3 秒，launcher ready，卸载成功；只读安装根会安全失败但返回 `UNEXPECTED_ERROR`。
 - 冷启动和健康检查：完整本机栈 26,373 ms 到 ready；1 TiB 低磁盘阈值和只读 DataRoot 都让 `/health` 返回 503。
@@ -220,4 +225,4 @@ pwsh -File scripts/release/uninstall-local.ps1
 
 Windows 下，`prepare.ps1` 找不到项目副本和 PATH 中的 Poppler 时，会调用 `provision-poppler.ps1`，下载并验证固定 26.07.0 发布包（约 42 MB），恢复完整 bin / DLL / etc / share 到 `.tools/poppler`。也可直接运行 `pwsh -File scripts/setup/provision-poppler.ps1` 修复部分缺失的安装。此动作仅发生在显式环境准备期间，Worker 启动检查不自动下载工具。
 
-漏认谱号的视觉补检与可选大模型抽查见 [docs/clef-review.md](../docs/clef-review.md)。视觉补检需要 OpenCV；没装时跳过，不会自动修正。
+漏认谱号的视觉补检与可选大模型抽查见 [谱号补检](../docs/recognition/clef-review.md)。视觉补检需要 OpenCV；没装时跳过，不会自动修正。

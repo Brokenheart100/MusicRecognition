@@ -41,7 +41,7 @@ if (!(Test-Path -LiteralPath $common -PathType Leaf)) {
 }
 . $common
 
-$bundleRoot = Get-ReleaseNormalizedPath ((Resolve-Path (Join-Path $PSScriptRoot '../..')).Path)
+$bundleRoot = Get-LayoutNormalizedPath -Path ((Resolve-Path (Join-Path $PSScriptRoot '../..')).Path)
 $manifestPath = Join-Path $bundleRoot 'bundle-manifest.json'
 $appRoot = Join-Path $bundleRoot 'app'
 $apiRoot = Join-Path $appRoot 'api'
@@ -126,7 +126,7 @@ function Get-ServiceCommand([string]$Root, [string]$Name) {
 }
 
 function Assert-Runtime {
-    $runtimeManifest = Join-Path $RuntimeRoot 'runtime.json'
+    $runtimeManifest = (Get-LayoutRuntime -RuntimeRoot $RuntimeRoot).ManifestPath
     if (!(Test-Path -LiteralPath $runtimeManifest -PathType Leaf)) {
         throw (New-ReleaseException 'RUNTIME_MISSING' "Runtime manifest not found: $runtimeManifest. Install a runtime with scripts/setup/bootstrap-local-runtime.ps1, pass -RuntimeRoot, or rebuild the bundle with -IncludeRuntime.")
     }
@@ -197,14 +197,15 @@ try {
     $manifest = Test-BundleEntrypoints
     $bundleVersion = [string](Get-ReleaseJsonProperty -Object $manifest -Name 'version' -Default '')
 
-    if (!$DataRoot) { $DataRoot = Join-Path $env:LOCALAPPDATA 'MusicRecognition/local' }
-    if (!$RuntimeRoot) { $RuntimeRoot = Join-Path $env:LOCALAPPDATA 'MusicRecognition/runtime' }
-    $DataRoot = Get-ReleaseNormalizedPath (Resolve-ReleaseFullPath $DataRoot)
-    $RuntimeRoot = Get-ReleaseNormalizedPath (Resolve-ReleaseFullPath $RuntimeRoot)
+    if (!$DataRoot) { $DataRoot = Get-LayoutDefaultDataRoot }
+    if (!$RuntimeRoot) { $RuntimeRoot = Get-LayoutDefaultRuntimeRoot }
+    $currentDirectory = (Get-Location).ProviderPath
+    $DataRoot = Get-LayoutNormalizedPath -Path $DataRoot -BaseDirectory $currentDirectory
+    $RuntimeRoot = Get-LayoutNormalizedPath -Path $RuntimeRoot -BaseDirectory $currentDirectory
     $statePath = Join-Path $DataRoot 'local-run.json'
     $logRoot = Join-Path $DataRoot 'logs'
 
-    $runtimeManifestPath = Join-Path $RuntimeRoot 'runtime.json'
+    $runtimeManifestPath = (Get-LayoutRuntime -RuntimeRoot $RuntimeRoot).ManifestPath
     if (!(Test-Path -LiteralPath $runtimeManifestPath -PathType Leaf)) {
         $bundledRuntime = Join-Path $bundleRoot 'runtime'
         if (Test-Path -LiteralPath (Join-Path $bundledRuntime 'runtime.json') -PathType Leaf) {
@@ -250,8 +251,8 @@ try {
     New-Item -ItemType Directory -Force -Path $DataRoot, $logRoot | Out-Null
 
     Write-ReleaseStep 'Checking local recognition runtime'
-    if ($BootstrapRuntime -and !(Test-Path -LiteralPath (Join-Path $RuntimeRoot 'runtime.json') -PathType Leaf)) {
-        $setupScript = Join-Path $bundleRoot 'scripts/setup/bootstrap-local-runtime.ps1'
+    if ($BootstrapRuntime -and !(Test-Path -LiteralPath (Get-LayoutRuntime -RuntimeRoot $RuntimeRoot).ManifestPath -PathType Leaf)) {
+        $setupScript = (Get-LayoutRepository -RepositoryRoot $bundleRoot).SetupScriptPath
         if (!(Test-Path -LiteralPath $setupScript -PathType Leaf)) {
             throw (New-ReleaseException 'SETUP_SCRIPT_MISSING' "Runtime bootstrap script not found: $setupScript")
         }
@@ -306,7 +307,7 @@ try {
     Set-ProcessEnv 'Recognition__ApplyMigrationsOnStart' 'true'
     Set-ProcessEnv 'LocalHost__Enabled' 'true'
     Set-ProcessEnv 'LocalHost__RuntimeRoot' $RuntimeRoot
-    Set-ProcessEnv 'LocalHost__SetupScript' (Join-Path $bundleRoot 'scripts/setup/bootstrap-local-runtime.ps1')
+    Set-ProcessEnv 'LocalHost__SetupScript' (Get-LayoutRepository -RepositoryRoot $bundleRoot).SetupScriptPath
     Set-ProcessEnv 'ASPNETCORE_ENVIRONMENT' $EnvironmentName
 
     $processes = [ordered]@{}

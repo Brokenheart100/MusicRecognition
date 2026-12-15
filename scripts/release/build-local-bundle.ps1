@@ -137,9 +137,9 @@ function Assert-RequiredInputs([string]$RepositoryRoot) {
         'scripts/release/update-local.ps1',
         'scripts/release/uninstall-local.ps1',
         'scripts/release/local-release.example.json',
-        'docs/local-distribution.md',
-        'docs/privacy.md',
-        'docs/release-signing.md',
+        'docs/local/local-distribution.md',
+        'docs/operations/privacy.md',
+        'docs/operations/release-signing.md',
         'THIRD-PARTY-NOTICES.md'
     )
     foreach ($relative in $requiredFiles) {
@@ -189,7 +189,7 @@ try {
     $repositoryRoot = Get-ReleaseNormalizedPath ((Resolve-Path (Join-Path $PSScriptRoot '../..')).Path)
     if (!$OutputRoot) { $OutputRoot = Join-Path $repositoryRoot 'output/local-release' }
     if (!$StagingRoot) { $StagingRoot = Join-Path $OutputRoot 'staging' }
-    if (!$RuntimeRoot) { $RuntimeRoot = Join-Path $env:LOCALAPPDATA 'MusicRecognition/runtime' }
+    if (!$RuntimeRoot) { $RuntimeRoot = Get-LayoutDefaultRuntimeRoot }
     $OutputRoot = Get-ReleaseNormalizedPath (Resolve-ReleaseFullPath $OutputRoot)
     $StagingRoot = Get-ReleaseNormalizedPath (Resolve-ReleaseFullPath $StagingRoot)
     $RuntimeRoot = Get-ReleaseNormalizedPath (Resolve-ReleaseFullPath $RuntimeRoot)
@@ -261,7 +261,7 @@ try {
     if (Test-Path -LiteralPath $bundleRoot) {
         Remove-ReleaseTree -Path $bundleRoot -Root $OutputRoot -Code 'BUNDLE_DELETE_REFUSED' | Out-Null
     }
-    foreach ($directory in @('app', 'scripts/local', 'scripts/release/lib', 'scripts/setup', 'scripts/runtime', 'docs', 'LICENSES')) {
+    foreach ($directory in @('app', 'scripts/local', 'scripts/release/lib', 'scripts/lib', 'scripts/setup', 'scripts/runtime', 'docs', 'LICENSES')) {
         New-Item -ItemType Directory -Force -Path (Join-Path $bundleRoot $directory) | Out-Null
     }
     foreach ($pair in @(
@@ -279,11 +279,12 @@ try {
         Copy-RequiredFile (Join-Path $repositoryRoot ('scripts/release/' + $name)) (Join-Path $bundleRoot ('scripts/release/' + $name))
     }
     Copy-RequiredFile (Join-Path $repositoryRoot 'scripts/release/lib/release-common.ps1') (Join-Path $bundleRoot 'scripts/release/lib/release-common.ps1')
+    Copy-RequiredFile (Join-Path $repositoryRoot 'scripts/lib/layout.ps1') (Join-Path $bundleRoot 'scripts/lib/layout.ps1')
     Copy-ReleaseDirectoryTree -Source (Join-Path $repositoryRoot 'scripts/setup') -Destination (Join-Path $bundleRoot 'scripts/setup') -ExcludeNames @('__pycache__') | Out-Null
     Copy-ReleaseDirectoryTree -Source (Join-Path $repositoryRoot 'scripts/runtime') -Destination (Join-Path $bundleRoot 'scripts/runtime') -ExcludeNames @('__pycache__') | Out-Null
-    Copy-RequiredFile (Join-Path $repositoryRoot 'docs/local-distribution.md') (Join-Path $bundleRoot 'docs/local-distribution.md')
-    Copy-RequiredFile (Join-Path $repositoryRoot 'docs/privacy.md') (Join-Path $bundleRoot 'docs/privacy.md')
-    Copy-RequiredFile (Join-Path $repositoryRoot 'docs/release-signing.md') (Join-Path $bundleRoot 'docs/release-signing.md')
+    Copy-RequiredFile (Join-Path $repositoryRoot 'docs/local/local-distribution.md') (Join-Path $bundleRoot 'docs/local-distribution.md')
+    Copy-RequiredFile (Join-Path $repositoryRoot 'docs/operations/privacy.md') (Join-Path $bundleRoot 'docs/privacy.md')
+    Copy-RequiredFile (Join-Path $repositoryRoot 'docs/operations/release-signing.md') (Join-Path $bundleRoot 'docs/release-signing.md')
     Copy-RequiredFile (Join-Path $repositoryRoot 'THIRD-PARTY-NOTICES.md') (Join-Path $bundleRoot 'THIRD-PARTY-NOTICES.md')
     Copy-ReleaseDirectoryTree -Source (Join-Path $repositoryRoot 'LICENSES') -Destination (Join-Path $bundleRoot 'LICENSES') | Out-Null
     Write-ReleaseTextAtomic -Path (Join-Path $bundleRoot 'VERSION') -Text ($Version + [Environment]::NewLine)

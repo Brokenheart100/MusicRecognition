@@ -18,8 +18,19 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-if (!$DataRoot) { $DataRoot = Join-Path $env:LOCALAPPDATA 'MusicRecognition/local' }
-$DataRoot = [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($DataRoot))
+$layoutCandidates = @(
+    (Join-Path $PSScriptRoot '../lib/layout.ps1'),
+    (Join-Path $PSScriptRoot '../../scripts/lib/layout.ps1')
+)
+$layoutPath = $null
+foreach ($candidate in $layoutCandidates) {
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $layoutPath = $candidate; break }
+}
+if (!$layoutPath) { throw 'scripts/lib/layout.ps1 was not found next to the local stop script.' }
+. $layoutPath
+
+if (!$DataRoot) { $DataRoot = Get-LayoutDefaultDataRoot }
+$DataRoot = Get-LayoutNormalizedPath -Path $DataRoot -BaseDirectory (Get-Location).ProviderPath
 $statePath = Join-Path $DataRoot 'local-run.json'
 
 function Get-ListenerProcessId([int]$Port) {
@@ -85,7 +96,7 @@ else {
 
 if ($RemoveData) {
     $resolved = [System.IO.Path]::GetFullPath($DataRoot)
-    $expected = [System.IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'MusicRecognition/local'))
+    $expected = Get-LayoutDefaultDataRoot
     if ($resolved -eq $expected) {
         Write-Host "    Removing local data directory $resolved" -ForegroundColor Yellow
         Remove-Item -LiteralPath $resolved -Recurse -Force

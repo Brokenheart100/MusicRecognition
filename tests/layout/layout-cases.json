@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "description": "Shared path contract for MusicRecognition.Infrastructure.Configuration.Layout and scripts/lib/layout.ps1.",
+  "installation": [
+    {
+      "name": "custom-root-trailing-separator",
+      "installRoot": "D:\\MusicRecognition\\",
+      "version": "1.2.3",
+      "expected": {
+        "installRoot": "D:\\MusicRecognition",
+        "appRoot": "D:\\MusicRecognition\\app",
+        "versionRoot": "D:\\MusicRecognition\\app\\1.2.3",
+        "currentPointer": "D:\\MusicRecognition\\app\\current",
+        "statePath": "D:\\MusicRecognition\\app\\state.json",
+        "dataRoot": "D:\\MusicRecognition\\local",
+        "binRoot": "D:\\MusicRecognition\\bin",
+        "launcherPath": "D:\\MusicRecognition\\bin\\launcher.ps1"
+      }
+    },
+    {
+      "name": "per-user-root",
+      "installRoot": "C:\\Users\\123\\AppData\\Local\\MusicRecognition",
+      "version": "0.1.0",
+      "expected": {
+        "installRoot": "C:\\Users\\123\\AppData\\Local\\MusicRecognition",
+        "appRoot": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\app",
+        "versionRoot": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\app\\0.1.0",
+        "currentPointer": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\app\\current",
+        "statePath": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\app\\state.json",
+        "dataRoot": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\local",
+        "binRoot": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\bin",
+        "launcherPath": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\bin\\launcher.ps1"
+      }
+    }
+  ],
+  "repository": [
+    {
+      "name": "repository-trailing-separator",
+      "repositoryRoot": "D:\\Code\\CSharp\\MusicRecognition\\",
+      "expected": {
+        "root": "D:\\Code\\CSharp\\MusicRecognition",
+        "scriptsRoot": "D:\\Code\\CSharp\\MusicRecognition\\scripts",
+        "runtimeScriptsRoot": "D:\\Code\\CSharp\\MusicRecognition\\scripts\\runtime",
+        "toolsRoot": "D:\\Code\\CSharp\\MusicRecognition\\.tools",
+        "setupScriptPath": "D:\\Code\\CSharp\\MusicRecognition\\scripts\\setup\\bootstrap-local-runtime.ps1",
+        "layoutLibraryPath": "D:\\Code\\CSharp\\MusicRecognition\\scripts\\lib\\layout.ps1"
+      }
+    }
+  ],
+  "runtime": [
+    {
+      "name": "runtime-trailing-separator",
+      "runtimeRoot": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\runtime\\",
+      "expected": {
+        "runtimeRoot": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\runtime",
+        "manifestPath": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\runtime\\runtime.json",
+        "engineRoot": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\runtime\\engines\\audiveris",
+        "adapterClasses": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\runtime\\adapter\\classes",
+        "python": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\runtime\\python\\Scripts\\python.exe",
+        "pdftoppm": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\runtime\\poppler\\bin\\pdftoppm.exe",
+        "font": "C:\\Users\\123\\AppData\\Local\\MusicRecognition\\runtime\\fonts\\seguisym.ttf"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "relative-install-root",
+      "operation": "installation",
+      "installRoot": "relative\\root",
+      "version": "1.0.0"
+    },
+    {
+      "name": "filesystem-root",
+      "operation": "installation",
+      "installRoot": "D:\\",
+      "version": "1.0.0"
+    },
+    {
+      "name": "short-version",
+      "operation": "installation",
+      "installRoot": "D:\\MusicRecognition",
+      "version": "1.2"
+    },
+    {
+      "name": "relative-repository-root",
+      "operation": "repository",
+      "repositoryRoot": "repo"
+    },
+    {
+      "name": "relative-runtime-root",
+      "operation": "runtime",
+      "runtimeRoot": "runtime"
+    }
+  ]
+}

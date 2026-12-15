@@ -45,17 +45,14 @@ try {
     if ($KeepData -and $RemoveData) { throw (New-ReleaseException 'INVALID_ARGUMENT' '-KeepData and -RemoveData cannot be combined.') }
     if ($KeepRuntime -and $RemoveRuntime) { throw (New-ReleaseException 'INVALID_ARGUMENT' '-KeepRuntime and -RemoveRuntime cannot be combined.') }
 
-    if (!$InstallRoot) {
-        $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
-        if (!$localAppData) { throw (New-ReleaseException 'INSTALL_ROOT_UNKNOWN' 'Could not resolve LOCALAPPDATA. Pass -InstallRoot explicitly.') }
-        $InstallRoot = Join-Path $localAppData 'MusicRecognition'
-    }
+    if (!$InstallRoot) { $InstallRoot = Get-LayoutDefaultInstallRoot }
     $installRoot = Assert-ReleaseInstallRoot $InstallRoot
-    $appRoot = Join-Path $installRoot 'app'
-    $binRoot = Join-Path $installRoot 'bin'
-    $dataRoot = Join-Path $installRoot 'local'
+    $installLayout = Get-LayoutInstallation -InstallRoot $installRoot
+    $appRoot = $installLayout.AppRoot
+    $binRoot = $installLayout.BinRoot
+    $dataRoot = $installLayout.DataRoot
     $runtimeRoot = Join-Path $installRoot 'runtime'
-    $stateFile = Join-Path $appRoot 'state.json'
+    $stateFile = $installLayout.StatePath
 
     $looksInstalled = (Test-Path -LiteralPath $stateFile -PathType Leaf) -or (Test-Path -LiteralPath $appRoot -PathType Container)
     if (!$looksInstalled -and !$Force) {
@@ -71,7 +68,8 @@ try {
     # Stop a running local stack through the installed stop script, if available.
     $stopScript = ''
     if ($current) {
-        $candidate = Join-Path (Join-Path $appRoot $current) 'scripts/local/stop-local.ps1'
+        $currentLayout = Get-LayoutInstallation -InstallRoot $installRoot -Version $current
+        $candidate = Join-Path $currentLayout.VersionRoot 'scripts/local/stop-local.ps1'
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { $stopScript = $candidate }
     }
     if (!$stopScript) {

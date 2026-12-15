@@ -33,10 +33,25 @@ $ProgressPreference = 'SilentlyContinue'
 
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 if (!$IsWindows) { throw 'The P1 local runner currently supports Windows only.' }
-if (!$DataRoot) { $DataRoot = Join-Path $env:LOCALAPPDATA 'MusicRecognition/local' }
-if (!$RuntimeRoot) { $RuntimeRoot = Join-Path $env:LOCALAPPDATA 'MusicRecognition/runtime' }
-$DataRoot = [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($DataRoot))
-$RuntimeRoot = [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($RuntimeRoot))
+
+$layoutCandidates = @(
+    (Join-Path $PSScriptRoot '../lib/layout.ps1'),
+    (Join-Path $PSScriptRoot '../../scripts/lib/layout.ps1')
+)
+$layoutPath = $null
+foreach ($candidate in $layoutCandidates) {
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $layoutPath = $candidate; break }
+}
+if (!$layoutPath) { throw 'scripts/lib/layout.ps1 was not found next to the local start script.' }
+. $layoutPath
+$repository = Get-LayoutRepository -RepositoryRoot $root
+$root = $repository.Root
+
+if (!$DataRoot) { $DataRoot = Get-LayoutDefaultDataRoot }
+if (!$RuntimeRoot) { $RuntimeRoot = Get-LayoutDefaultRuntimeRoot }
+$currentDirectory = (Get-Location).ProviderPath
+$DataRoot = Get-LayoutNormalizedPath -Path $DataRoot -BaseDirectory $currentDirectory
+$RuntimeRoot = Get-LayoutNormalizedPath -Path $RuntimeRoot -BaseDirectory $currentDirectory
 $statePath = Join-Path $DataRoot 'local-run.json'
 $logRoot = Join-Path $DataRoot 'logs'
 $databaseName = 'recognitiondb'
@@ -155,7 +170,7 @@ try {
     New-Item -ItemType Directory -Force -Path $DataRoot, $logRoot | Out-Null
 
     Write-Step 'Checking local recognition runtime'
-    $runtimeManifest = Join-Path $RuntimeRoot 'runtime.json'
+    $runtimeManifest = (Get-LayoutRuntime -RuntimeRoot $RuntimeRoot).ManifestPath
     if ($SkipRuntimeBootstrap -and !(Test-Path -LiteralPath $runtimeManifest)) {
         throw "Runtime manifest not found: $runtimeManifest. Run without -SkipRuntimeBootstrap first."
     }
@@ -213,7 +228,7 @@ try {
 
     # Shared recognition settings. Absolute paths keep the services independent of the current directory.
     Set-ProcessEnv 'ConnectionStrings__recognitiondb' $connectionString
-    Set-ProcessEnv 'Recognition__RepositoryRoot' $root
+    Set-ProcessEnv 'Recognition__RepositoryRoot' $repository.Root
     Set-ProcessEnv 'Recognition__DataRoot' $DataRoot
     Set-ProcessEnv 'Recognition__Python' ([string]$runtime.python.executable)
     Set-ProcessEnv 'Recognition__Pdftoppm' ([string]$runtime.poppler.executable)
@@ -227,7 +242,7 @@ try {
     # 本机引擎管理只对回环地址开放；普通服务器部署不设置这一节。
     Set-ProcessEnv 'LocalHost__Enabled' 'true'
     Set-ProcessEnv 'LocalHost__RuntimeRoot' $RuntimeRoot
-    Set-ProcessEnv 'LocalHost__SetupScript' (Join-Path $root 'scripts/setup/bootstrap-local-runtime.ps1')
+    Set-ProcessEnv 'LocalHost__SetupScript' $repository.SetupScriptPath
     Set-ProcessEnv 'ASPNETCORE_ENVIRONMENT' 'Development'
 
     $processes = [ordered]@{}
