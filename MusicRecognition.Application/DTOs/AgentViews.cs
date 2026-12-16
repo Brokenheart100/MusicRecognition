@@ -6,7 +6,7 @@ public sealed record AgentDeviceCredential(Guid DeviceId, string Token, DateTime
 
 // 可领取任务摘要；不返回服务器数据库或内部路径。
 public sealed record AgentTaskSummary(Guid TaskId, string FileName, string Extension, string State,
-    string Preprocessing, string Engine, long SizeBytes, DateTimeOffset CreatedAt);
+    string Preprocessing, string Engine, string MusicFamily, long SizeBytes, DateTimeOffset CreatedAt);
 
 public sealed record AgentArtifactSpec(string Name, long MaxBytes);
 public sealed record AgentLeaseView(string Token, DateTimeOffset ExpiresAt, int HeartbeatSeconds, int ClaimCount);
@@ -14,7 +14,7 @@ public sealed record AgentSourceReference(string Path, string Sha256, long SizeB
 
 // 任务 manifest：原谱地址、哈希、期望引擎、租约和允许上传的产物清单。
 public sealed record AgentTaskManifest(Guid TaskId, string FileName, string Extension,
-    AgentSourceReference Source, string ExpectedEngine, string Preprocessing,
+    AgentSourceReference Source, string ExpectedEngine, string Preprocessing, string MusicFamily,
     AgentLeaseView Lease, AgentArtifactSpec[] Artifacts);
 
 public sealed record AgentHeartbeatView(string State, bool CancelRequested, DateTimeOffset ExpiresAt);

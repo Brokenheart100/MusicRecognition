@@ -105,6 +105,7 @@ export type JobView = {
     pageCount: number;
     pages: null | Array<PageJobView>;
     engine: RecognitionEngineKind;
+    musicFamily: MusicFontFamily;
 };
 
 export type KeyChange = {
@@ -112,6 +113,8 @@ export type KeyChange = {
     tonic: Pitch;
     scale: ScaleKind;
 };
+
+export type MusicFontFamily = 'Auto' | 'Bravura' | 'Leland' | 'Primus';
 
 export type Note = {
     id: string;
@@ -282,6 +285,8 @@ export type ImportScoreData = {
         preprocessing?: '' | 'None' | 'Adaptive' | 'none' | 'adaptive';
     } & {
         engine?: '' | 'Audiveris' | 'audiveris';
+    } & {
+        musicFamily?: '' | 'Auto' | 'Bravura' | 'Leland' | 'Primus' | 'auto' | 'bravura' | 'leland' | 'primus';
     };
     headers: {
         'X-Score-Token': string;

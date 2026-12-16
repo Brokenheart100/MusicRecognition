@@ -2,7 +2,7 @@
 
 本目录是项目文档的唯一入口。根 [README](../README.md) 保留产品概览和常用入口；设计、验证记录和操作说明在这里按主题归档。
 
-> 最后整理：2026-12-09。docs 根目录只保留本索引和 6 个分类目录；开发用测试谱已移至 [samples/scores](../samples/scores/README.md)。
+> 最后整理：2026-12-15。docs 根目录只保留本索引和 6 个分类目录；开发用测试谱已移至 [samples/scores](../samples/scores/README.md)。
 
 ## 阅读顺序
 
@@ -55,6 +55,7 @@
 | --- | --- | --- |
 | [后端中文日志](recognition/backend-diagnostics.md) | 任务消息、结构化属性和进度日志 | 当前，2026-10-23 |
 | [谱号补检](recognition/clef-review.md) | 漏认谱号视觉补检、可选模型抽查和拦截规则 | 当前，默认关闭 |
+| [谱面字体选择](recognition/music-font.md) | Bravura/Leland/Primus 自动判断、手动指定与全音符漏认修复 | 当前，2026-12-15 |
 | [CliWrap 验证](recognition/cliwrap-validation.md) | 工具进程、超时、取消和 Windows 进程树 | 接入记录，2026-10-25 |
 | [失败诊断](recognition/failure-diagnostics.md) | 上传/识谱失败的任务目录、日志和定位顺序 | 当前指南，2026-10-22/23 |
 | [页眉八度修复](recognition/octave-header-fix.md) | Ninelie 页眉八度误识别与真实任务验证 | 修复记录，2026-10-23 |

@@ -1,6 +1,7 @@
 import { acceptHMRUpdate, defineStore, skipHydrate } from 'pinia'
 import { StorageSerializers, useSessionStorage, useStorage as useVueUseStorage } from '@vueuse/core'
 import { defaultAnnotationStyle, RecentScoreSchema, type Annotations, type AnnotationStyle, type Draft, type Note, type NoteAddition, type Numbering, type Pitch, type RecentScore, type Revision } from '~~/shared/types/score'
+import type { MusicFontFamily } from '~~/shared/api/generated/types.gen'
 import { previewNumberedLabel } from '~/utils/annotationPreview'
 import { renderAnnotatedPageToPng } from '~/utils/imageExport'
 import { applyDraftEdit, draftFingerprint, emptyDraft, normalizeDraft, parseStoredDraft, revisionBaseline, revisionPayload, snapshotPlacements, snapshotStyles, useDraftHistory } from '~/utils/draft'
@@ -100,6 +101,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const uploading = ref(false)
 // 是否对图片扫描件做自适应增强（Adaptive）；对拍照质量差的谱子有帮助。
   const enhanceScan = ref(false)
+// 谱面音乐字体：Auto 由识别运行时按图像判断 Bravura/Leland/Primus，也可在上传前手动指定。
+  const musicFamily = ref<MusicFontFamily>('Auto')
   const saving = ref(false)
 // 图片导出期间显示加载状态，避免重复点击生成多张画布。
   const imageExporting = ref(false)
@@ -332,11 +335,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     uploading.value = true; error.value = ''
 // 图片扫描件可以选择自适应增强预处理，提升识别率。
     const preprocessing = enhanceScan.value ? 'Adaptive' : 'None'
+    const musicFont = musicFamily.value
     try {
 // 身份相同说明是同一份文件的重试，可以复用上次生成的凭证。
       // Retrying the same interrupted upload reuses its capability and idempotency key.
-// 文件身份由文件名、大小、修改时间和预处理组成。
-      const identity = `${file.name}:${file.size}:${file.lastModified}:${preprocessing}`
+// 文件身份由文件名、大小、修改时间、预处理和谱面字体组成。
+      const identity = `${file.name}:${file.size}:${file.lastModified}:${preprocessing}:${musicFont}`
       let pending = pendingUpload.value
       if (!pending || pending.identity !== identity) {
 // 生成 32 字节随机访问令牌和幂等键：令牌证明这份文件是我的，
@@ -346,7 +350,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         pendingUpload.value = pending
       }
 // 真正调用上传接口，得到任务 id 和文件名。
-      const value = await server.importMutation.mutateAsync({ file, preprocessing, token: pending.token, key: pending.key })
+      const value = await server.importMutation.mutateAsync({ file, preprocessing, musicFamily: musicFont, token: pending.token, key: pending.key })
       if (ticket !== epoch) return
       const now = new Date().toISOString()
       const item: RecentScore = { id: value.id, name: value.fileName, token: pending.token, date: now, state: 'Queued', currentRevision: 0, errorCode: null, updatedAt: now }
@@ -654,7 +658,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function dispose() { ++epoch }
   return {
 // 对组件公开的全部状态和动作；未列出的内部变量只在 store 内部使用。
-    recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, draft, canUndo, canRedo, uploading, enhanceScan, saving, imageExporting, groupExporting, groupExportProgress, error, ready,
+    recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, draft, canUndo, canRedo, uploading, enhanceScan, musicFamily, saving, imageExporting, groupExporting, groupExportProgress, error, ready,
     currentJobId, layoutPreview, musicXml: server.musicXml,
     notes, selected, selectedNotes, selection, selectionRegion, historical, dirty, processing, exporting, editable, pending, hiddenCount,
     init, open, upload, select, toggle, selectRegion, selectStaffMeasure, clearSelection, styleOf, styleOverridden, styleTargets, setStyle, resetStyle, example, selectPage, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, undo, redo, save, addManualNote, removeManualNote, showVersion, download, exportImage, exportPageGroups, exportDocument, downloadDocument, command, retry, rerecognizePage, rerecognizeSelection, home, forget, dispose, poll

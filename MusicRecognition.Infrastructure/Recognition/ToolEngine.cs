@@ -284,14 +284,15 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         await Run("merge", id, ["--version", version.ToString(), "--manifest", manifest], ct, "document.py");
     }
     // 识谱主操作：校验参数 → 调引擎 → 把原始 JSON 转成领域对象（Note/Pitch/Label）。
-    public async Task<ScoreSnapshot> RecognizeAsync(Guid id, string extension, CancellationToken ct, PreprocessingMode preprocessing = PreprocessingMode.None, RecognitionEngineKind engine = RecognitionEngineKind.Audiveris, string? rawDirectory = null)
+    public async Task<ScoreSnapshot> RecognizeAsync(Guid id, string extension, CancellationToken ct, PreprocessingMode preprocessing = PreprocessingMode.None, RecognitionEngineKind engine = RecognitionEngineKind.Audiveris, MusicFontFamily musicFamily = MusicFontFamily.Auto, string? rawDirectory = null)
     {
-        // 枚举值先校验，防止调用方传入未定义的预处理模式或引擎。
+        // 枚举值先校验，防止调用方传入未定义的预处理模式、引擎或字体族。
         if (!Enum.IsDefined(preprocessing)) throw new ArgumentException("Invalid preprocessing mode.");
         if (!Enum.IsDefined(engine)) throw new ArgumentException("Invalid recognition engine.");
-        // 预处理模式和引擎名转小写传给 Python，与脚本参数约定一致。
+        if (!Enum.IsDefined(musicFamily)) throw new ArgumentException("Invalid music font family.");
+        // 预处理模式、引擎和字体族转小写传给 Python，与脚本参数约定一致。
         // rawDirectory 只在区域重识别时传入：强制把整页识别跑到临时目录，不覆盖 canonical raw。
-        var arguments = new List<string> { "--extension", extension, "--preprocess", preprocessing.ToString().ToLowerInvariant(), "--engine", engine.ToString().ToLowerInvariant() };
+        var arguments = new List<string> { "--extension", extension, "--preprocess", preprocessing.ToString().ToLowerInvariant(), "--engine", engine.ToString().ToLowerInvariant(), "--music-family", musicFamily.ToString().ToLowerInvariant() };
         if (rawDirectory is not null) { arguments.Add("--raw"); arguments.Add(rawDirectory); }
         await Run("recognize", id, [.. arguments], ct);
         // 读引擎产出的原始 JSON；区域识别读临时目录，普通识别读任务目录的 raw/notes-1.json。

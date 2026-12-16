@@ -3,7 +3,7 @@ import { createClient } from '~~/shared/api/generated/client'
 import { zRevisionRequest } from '~~/shared/api/generated/zod.gen'
 import * as sdk from '~~/shared/api/generated/sdk.gen'
 import type { RecentScore } from '~~/shared/types/score'
-import type { RevisionRequest, JobView, RevisionView, DocumentExportView, AnnotationsView, RecognitionRegion } from '~~/shared/api/generated/types.gen'
+import type { RevisionRequest, JobView, RevisionView, DocumentExportView, AnnotationsView, RecognitionRegion, MusicFontFamily } from '~~/shared/api/generated/types.gen'
 // 服务端数据层：把后端 HTTP 接口包装成 TanStack Query 的查询和变更，
 // 让界面拿到识别任务、修订、标注布局、原稿和导出文件，并自动轮询运行中的任务。
 // 界面只订阅这里的结果，不直接发请求；缓存、刷新和失效都集中在这一个文件。
@@ -103,8 +103,8 @@ export function useScoreServer(active: Ref<RecentScore | null>, pageNumber: Ref<
   }))
 // 上传并创建识别任务；Idempotency-Key 让网络重试不会重复建任务。
   const importMutation = useMutation({
-    mutationFn: async (input: { file: File; token: string; key: string; preprocessing: 'None' | 'Adaptive' }) =>
-      (await sdk.importScore({ client, body: { file: input.file, preprocessing: input.preprocessing }, headers: { 'X-Score-Token': input.token, 'Idempotency-Key': input.key }, throwOnError: true })).data
+    mutationFn: async (input: { file: File; token: string; key: string; preprocessing: 'None' | 'Adaptive'; musicFamily: MusicFontFamily }) =>
+      (await sdk.importScore({ client, body: { file: input.file, preprocessing: input.preprocessing, musicFamily: input.musicFamily }, headers: { 'X-Score-Token': input.token, 'Idempotency-Key': input.key }, throwOnError: true })).data
   })
 // 保存草稿：先按后端契约做 Zod 校验，再把相对上一版的修改提交成新修订。
   const revisionMutation = useMutation({ mutationFn: async (input: { id: string; body: RevisionRequest }) => (await sdk.createRevision({ ...access(input.id), body: zRevisionRequest.parse(input.body) })).data })

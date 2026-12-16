@@ -149,7 +149,7 @@ def _settings():
         return None
     base = os.environ.get("MUSICRECOGNITION_CLEF_REVIEW_BASE_URL", "").strip().rstrip("/")
     key = os.environ.get("MUSICRECOGNITION_CLEF_REVIEW_API_KEY", "").strip()
-    model = os.environ.get("MUSICRECOGNITION_CLEF_REVIEW_MODEL", "glm-5.3-flash").strip() or "glm-5.3-flash"
+    model = os.environ.get("MUSICRECOGNITION_CLEF_REVIEW_MODEL", "deepseek-v4.1-flash").strip() or "deepseek-v4.1-flash"
     if not base or not key:
         print("clef-review disabled: base URL or API key is missing", file=sys.stderr)
         return None

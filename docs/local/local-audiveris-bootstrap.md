@@ -183,6 +183,14 @@
 - 安全边界：Agent 只访问 `/api/agent/*`；数据库仍只在本机/容器网络，不向 Agent 暴露连接串或数据库端口。当前传输依赖反向代理 TLS，设备注册令牌由部署平台注入，尚未接入账号体系。
 - 限制：租约 reaper 只在 API 进程运行；服务端最低 `Agent:LeaseSeconds=30`；本机验证用 5090 API + 独立 p2server 库，未做干净 Windows VM、长时间断网和多页任务验收。
 
+### P2 谱面字体字段补充（2026-12-15）
+
+- `pipeline.py recognize` 新增 `--music-family auto|bravura|leland|primus`（默认 `auto`），按显式选择、PDF 字体提示、整音符模板图像分类、全音符证据不足时的高音谱号模板复核依次解析 Bravura/Leland/Primus，仍低置信则回落 Bravura；详见 [谱面字体选择](../recognition/music-font.md)。
+- 任务模型新增 `MusicFamily`（`Auto/Bravura/Leland/Primus`）；上传 API 字段 `musicFamily` 非法时返回 400 `invalid-music-family`，同一幂等键更换字体会返回 409 `idempotency-conflict`。
+- Agent 任务 manifest 增加 `musicFamily`（请求值小写）；`raw/manifest.json` 增加解析后的 `musicFamily`、`musicFamilyRequested`、`musicFamilySource`。
+- `metrics.json.toolchain` 增加 `musicFamily` 和 `musicFamilyRequested`。服务端校验请求值；`Auto` 任务的解析值必须是 `Bravura`、`Leland` 或 `Primus`，显式字体任务必须与请求一致。
+- 识别 raw 复用按 `musicFamilyRequested` 比较，旧 manifest 视为 `bravura`。
+
 ### 6. P3 用户界面
 
 - [x] 首次启动向导：自动下载、手动选择、修复三条路径

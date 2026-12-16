@@ -15,7 +15,7 @@
 | `MUSICRECOGNITION_CLEF_REVIEW` | 设为 `1`（或 `true` / `on`）才启用 |
 | `MUSICRECOGNITION_CLEF_REVIEW_BASE_URL` | OpenAI 兼容接口根地址，例如 `https://opencode.ai/inference/go/v1` |
 | `MUSICRECOGNITION_CLEF_REVIEW_API_KEY` | 接口密钥，只放在本机环境变量里，不要提交 |
-| `MUSICRECOGNITION_CLEF_REVIEW_MODEL` | 模型名，默认 `glm-5.3-flash` |
+| `MUSICRECOGNITION_CLEF_REVIEW_MODEL` | 模型名，默认 `deepseek-v4.1-flash` |
 | `MUSICRECOGNITION_CLEF_REVIEW_SESSION` | 可选；网关要求稳定会话头时填写，不填则每次识别随机生成 |
 
 启用后，每页最多抽 6 个谱号，每次请求超时 20 秒；官方 `openai` SDK 最多重试 2 次，整页抽查预算 60 秒。网络失败只记一行日志，识别继续。`openai` 已固定在 `scripts/setup/requirements.txt`；未安装时该功能跳过，不影响识别。
@@ -38,7 +38,7 @@
 $env:MUSICRECOGNITION_CLEF_REVIEW = '1'
 $env:MUSICRECOGNITION_CLEF_REVIEW_BASE_URL = 'https://opencode.ai/inference/go/v1'
 $env:MUSICRECOGNITION_CLEF_REVIEW_API_KEY = '<key>'
-$env:MUSICRECOGNITION_CLEF_REVIEW_MODEL = 'glm-5.3-flash'
+$env:MUSICRECOGNITION_CLEF_REVIEW_MODEL = 'deepseek-v4.1-flash'
 aspire start --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.csproj --non-interactive
 ```
 
@@ -56,8 +56,8 @@ python -u scripts/runtime/pipeline.py recognize --root . --job <任务目录> --
 Audiveris 还有一个更难发现的毛病：行中间的小号换谱号整个没被识别，MusicXML 里没有 clef 变更，后续音高就全按旧谱号算。识别阶段现在会先做一次视觉补检：
 
 - 依赖 OpenCV；用 `scripts/setup/setup.ps1 -WithOpenCV` 准备环境。没装 OpenCV 时补检跳过，按原识别结果继续。
-- 用本页把握度 ≥ 0.65 的高音/低音谱号做模板，在每条谱表带里做多尺度模板匹配；置信度更低的谱号本身可能被遮挡或框错，不能拿来当模板，否则密集符杠会被误匹配成谱号。行尾的 courtesy clef 不参与，因为它不影响本行音高。
-- 候选与引擎已识别的谱号对账：同位置已有谱号就交给上面的抽查；同位置没有谱号，才记为漏认。
+- 用本页把握度 ≥ 0.65 的高音/低音谱号做模板，在每条谱表带里做多尺度模板匹配；同种、同尺寸的谱号只保留最高分模板，尺度包含原尺寸 1.0，避免重复匹配和重采样损失。同种谱号若已有把握度高出 0.05 以上的模板，低分模板不再参与匹配：行中换谱号的低分模板在原生尺度容易把连续符头误匹配成谱号。置信度更低的谱号本身可能被遮挡或框错，不能拿来当模板，否则密集符杠会被误匹配成谱号。行尾的 courtesy clef 不参与，因为它不影响本行音高。
+- 候选与引擎已识别的谱号对账：同位置已有谱号就交给上面的抽查；同位置没有谱号，才记为漏认。候选中心靠近同谱表符头，或其包围盒覆盖某个符头至少四分之一，按密集符杠/符头误报丢弃；高谱号只是轻微擦过符头边缘时不丢。
 - 模板分数 ≥ 0.70（或模型明确确认）时，自动按补认到的谱号重算这一段的音高。重算由 `ExportNotes` 用谱号覆盖表完成，和引擎走同一套音高规则，不是对已有音高做 ±12 移调。
 - 分数不够且模型没有确认时，整页报 `clef-missing` 失败，不生成可能整段错的简谱。
 - 成功时写一条 `clef-corrected:measure=...;staff=...;kind=...;score=...;confirmed=...` 警告，前端在校对摘要里列出，并提供「选中这段」方便人工核对。

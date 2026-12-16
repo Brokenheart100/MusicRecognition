@@ -29,7 +29,9 @@ AUTO_FIX_SCORE = 0.70
 CONFIRM_CONFIDENCE = 0.85
 MAX_PER_TEMPLATE = 8
 MAX_CANDIDATES = 40
-SCALES = (0.65, 0.75, 0.85, 0.95, 1.05, 1.15)
+NOTEHEAD_OVERLAP = 0.25
+TEMPLATE_GRADE_MARGIN = 0.05
+SCALES = (0.65, 0.75, 0.85, 0.95, 1.0, 1.05, 1.15)
 VERSION = 1
 KIND_NAMES = {"treble": "高音谱号", "bass": "低音谱号", "alto": "中音谱号", "tenor": "次中音谱号", "baritone": "上低音谱号"}
 
@@ -116,7 +118,23 @@ def templates(data, gray):
         if patch.shape[0] < 8 or patch.shape[1] < 8:
             continue
         result.append({"kind": kind, "grade": grade, "image": patch, "w": patch.shape[1], "h": patch.shape[0]})
-    return result
+    # 同种谱号若已有明显更可靠的模板，低分模板在原生尺度容易把符头误匹配成谱号。
+    best_grade = {}
+    for item in result:
+        best_grade[item["kind"]] = max(best_grade.get(item["kind"], 0.0), item["grade"])
+    result = [item for item in result
+              if item["grade"] >= best_grade[item["kind"]] - TEMPLATE_GRADE_MARGIN]
+    # 同一页的同类谱号通常重复出现；按种类和尺寸聚类，只保留最高分代表。
+    tolerance = max(2, round(_number(data.get("interline"), 20.0) * 0.15))
+    deduped = []
+    for item in sorted(result, key=lambda item: item["grade"], reverse=True):
+        if any(item["kind"] == kept["kind"]
+               and abs(item["w"] - kept["w"]) <= tolerance
+               and abs(item["h"] - kept["h"]) <= tolerance
+               for kept in deduped):
+            continue
+        deduped.append(item)
+    return deduped
 
 
 def _measure_at(data, staff_id, x):
@@ -150,15 +168,29 @@ def _near_known(clef, staff_part, x, y, interline):
     return False
 
 
-def _near_notehead(data, staff, x, interline):
-    """候选中心几乎落在符头上时，模板通常匹配到了符头、符干或小节线。
+def _near_notehead(data, staff, x, interline, y=None, w=0.0, h=0.0):
+    """候选靠近，或包围盒压到符头时，模板通常匹配到了符头、符干或小节线。
 
-    真正的谱号会与首音留出间距；0.9 个间距离以内的“谱号”不参与音高判断。
+    中心距离判断保留原有的小范围规则；有候选 bbox 时，只有覆盖符头
+    bounds 至少四分之一的匹配才拒绝。高谱号与符头轻微擦边是正常排版，
+    不能像密集符杠误报那样整块压住符头。
     """
     for note in data.get("notes") or []:
         if int(note.get("staff", -1)) != staff:
             continue
         if abs(_number(note.get("chordX")) - x) <= 0.9 * interline:
+            return True
+        if y is None or w <= 0 or h <= 0:
+            continue
+        bounds = note.get("bounds")
+        if not isinstance(bounds, (list, tuple)) or len(bounds) != 4:
+            continue
+        nx, ny, nw, nh = (_number(value) for value in bounds)
+        if nw <= 0 or nh <= 0:
+            continue
+        overlap_w = min(x + w / 2.0, nx + nw) - max(x - w / 2.0, nx)
+        overlap_h = min(y + h / 2.0, ny + nh) - max(y - h / 2.0, ny)
+        if overlap_w > 0 and overlap_h > 0 and overlap_w * overlap_h >= NOTEHEAD_OVERLAP * nw * nh:
             return True
     return False
 
@@ -220,7 +252,7 @@ def _append_candidate(found, data, band, kind, score, x, y, w, h, interline):
     if _near_known(data.get("clefs") or [], band["staffInPart"], x, y, interline):
         return
     # 符头附近的高分模板匹配也可能是误报；谱号必须和首音留出间距。
-    if _near_notehead(data, band["staff"], x, interline):
+    if _near_notehead(data, band["staff"], x, interline, y=y, w=w, h=h):
         return
     # 行尾提示谱号后面没有本行音符；只有下一系统已有自己的谱号时才跳过，
     # 否则保留候选按“证据不足”拦下，避免把下一系统的音高悄悄读错。

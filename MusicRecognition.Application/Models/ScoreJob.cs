@@ -20,6 +20,7 @@ public sealed class ScoreJob
     public string Extension { get; set; } = "";
     public PreprocessingMode Preprocessing { get; set; } = PreprocessingMode.None;
     public RecognitionEngineKind Engine { get; set; } = RecognitionEngineKind.Audiveris;
+    public MusicFontFamily MusicFamily { get; set; } = MusicFontFamily.Auto;
     public Guid? ParentId { get; set; }
     public int PageNumber { get; set; } = 1;
     public int PageCount { get; set; } = 1;

@@ -17,6 +17,7 @@ public sealed class RecognitionEngineTests
         var service = new ScoreService(repo, files);
         var first = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "request-one", CancellationToken.None);
         Assert.Equal(RecognitionEngineKind.Audiveris, first.Engine);
+        Assert.Equal(MusicFontFamily.Auto, first.MusicFamily);
         var same = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "request-one", CancellationToken.None);
         Assert.Equal(first.Id, same.Id);
         var conflict = await Assert.ThrowsAsync<RequestFailure>(() => service.ImportAsync(Stream.Null, "piano.pdf", Token, "request-one", CancellationToken.None, preprocessing: PreprocessingMode.Adaptive));
@@ -24,6 +25,34 @@ public sealed class RecognitionEngineTests
         var adaptive = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "request-two", CancellationToken.None, preprocessing: PreprocessingMode.Adaptive);
         Assert.Equal(RecognitionEngineKind.Audiveris, adaptive.Engine);
         Assert.Equal(PreprocessingMode.Adaptive, repo.Jobs.Single(j => j.Id == adaptive.Id).Preprocessing);
+    }
+
+    [Fact]
+    public async Task Music_font_family_is_persisted_and_part_of_idempotency()
+    {
+        var repo = new MemoryRepository(); var files = new SourceStorage();
+        var service = new ScoreService(repo, files);
+        var first = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "font-one", CancellationToken.None, musicFamily: MusicFontFamily.Leland);
+        Assert.Equal(MusicFontFamily.Leland, first.MusicFamily);
+        Assert.Equal(MusicFontFamily.Leland, repo.Jobs.Single(j => j.Id == first.Id).MusicFamily);
+        var same = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "font-one", CancellationToken.None, musicFamily: MusicFontFamily.Leland);
+        Assert.Equal(first.Id, same.Id);
+        var conflict = await Assert.ThrowsAsync<RequestFailure>(() => service.ImportAsync(Stream.Null, "piano.pdf", Token, "font-one", CancellationToken.None));
+        Assert.Equal("idempotency-conflict", conflict.Code);
+        var bravura = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "font-two", CancellationToken.None, musicFamily: MusicFontFamily.Bravura);
+        Assert.Equal(MusicFontFamily.Bravura, bravura.MusicFamily);
+        var primus = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "font-four", CancellationToken.None, musicFamily: MusicFontFamily.Primus);
+        Assert.Equal(MusicFontFamily.Primus, primus.MusicFamily);
+    }
+
+    [Fact]
+    public async Task Undefined_music_family_is_rejected_before_source_storage()
+    {
+        var files = new SourceStorage();
+        var service = new ScoreService(new MemoryRepository(), files);
+        var error = await Assert.ThrowsAsync<RequestFailure>(() => service.ImportAsync(Stream.Null, "piano.pdf", Token, "font-three", CancellationToken.None, musicFamily: (MusicFontFamily)999));
+        Assert.Equal("invalid-music-family", error.Code);
+        Assert.Equal(0, files.Saves);
     }
 
     [Fact]
