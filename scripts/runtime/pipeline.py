@@ -25,6 +25,7 @@ parser.add_argument("--style", type=Path)
 parser.add_argument("--font", type=Path)
 parser.add_argument("--preprocess", choices=["none", "adaptive"], default="none")
 parser.add_argument("--engine", choices=["audiveris"], default="audiveris")
+parser.add_argument("--music-family", choices=["auto", "bravura", "leland", "primus"], default="auto")
 # 本机运行时把引擎和预编译适配器装在仓库外；未传时保持 .tools 下的开发布局。
 parser.add_argument("--audiveris-root", type=Path)
 parser.add_argument("--adapter-classes", type=Path)
@@ -42,6 +43,7 @@ from preprocess import prepare as preprocess, PreprocessingUnavailable, IDENTITY
 from octaves import recover as recover_octaves, apply_to_notes, OctaveRecoveryUnavailable, OctaveEvidenceError
 from clef_review import review_file as review_clefs
 from clef_scan import scan_file as scan_clefs, should_fail as clefs_should_fail, uncorrectable as uncorrectable_clefs, should_correct as clefs_should_correct, override_spec as clef_override_spec, warnings as clef_warnings, describe as describe_clefs
+from music_font import resolve_font as resolve_music_font, AUDIVERIS_MUSIC_FAMILY_QNAME
 # 这个文件是 Worker 调用的流水线（pipeline）入口：一次任务要么识谱，要么按修订渲染标注。
 # 它只负责跑外部工具、搬运和校验文件；音高、简谱等乐理判断全在 C# 领域层。
 # 生活类比：后厨传菜窗口——按单取菜、装盘、验菜，自己不发明菜谱。
@@ -128,8 +130,8 @@ try:
             validate(raw)
             manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
             # 引擎、预处理方式或源文件哈希变了就不能复用，否则产物口径不一致。
-            if manifest.get("engineKind", "audiveris") != args.engine or manifest.get("preprocessing", "none") != args.preprocess or manifest["sourceSha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
-                raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source or preprocessing mode")
+            if manifest.get("engineKind", "audiveris") != args.engine or manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest["sourceSha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
+                raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, or music font")
             # 复用也打一行日志，方便排查这次任务为什么这么快。
             print("Reusing previously validated recognition for this immutable source")
         else:
@@ -165,8 +167,12 @@ try:
             common = [java,"-Djava.awt.headless=true","-Dfile.encoding=UTF-8","-Djpackage.app-version=5.11.0",f"-Dmusicrecognition.output={attempt}",
                       "--add-exports=java.desktop/sun.awt.image=ALL-UNNAMED","--enable-native-access=ALL-UNNAMED","-cp",str(classes)+os.pathsep+str(app / "app" / "*"),"Audiveris","-batch"]
             omr = attempt / "omr"
+            # 字体族按 PDF 内嵌字体或谱面图像判断，低置信时回落 Bravura，不阻断识别。
+            music = resolve_music_font(source, attempt / "recognition.png", app, args.music_family)
+            print(f"music family: {music['family']} ({music['source']})", flush=True)
+            font_constant = f"{AUDIVERIS_MUSIC_FAMILY_QNAME}={music['family']}"
             # 第一步：跑 Audiveris 识别并导出 MusicXML，产物落在 omr/ 目录。
-            run(common + ["-transcribe","-export","-save","-output",omr,"--",attempt / "engine-input.png"])
+            run(common + ["-constant", font_constant, "-transcribe","-export","-save","-output",omr,"--",attempt / "engine-input.png"])
             # 把引擎产物复制成项目固定文件名，后续步骤不必关心引擎命名。
             shutil.copyfile(omr / "engine-input.omr",attempt / "score.omr")
             shutil.copyfile(omr / "engine-input.mxl",attempt / "score.mxl")
@@ -202,7 +208,7 @@ try:
             # 修复后再整体校验一次，确认数据仍然自洽。
             validate(attempt)
             # 记录 Audiveris 版本、预处理方式和耗时，写进 manifest。
-            (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"adapterRevision":6,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
+            (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
             attempt.rename(raw)
     else:
         # 渲染模式：必须有修订号（version）、C# 算好的简谱标注（label）和字体。

@@ -45,6 +45,13 @@ internal sealed class ContractOperationTransformer : IOpenApiOperationTransforme
                     foreach (var part in (form.AllOf ?? []).Append(form))
                         if (part.Properties?.TryGetValue("engine", out var property) == true && property is OpenApiSchema engine)
                             engine.Enum = new[] { "", "Audiveris", "audiveris" }.Select(x => (JsonNode)JsonValue.Create(x)!).ToList();
+        // 乐谱字形模板族：Auto 自动判断，Bravura/Leland/Primus 手动指定；同样兼容大小写和空值。
+        if (operation.OperationId is "ImportScore" && operation.RequestBody?.Content is { } fontImports)
+            foreach (var media in fontImports.Values)
+                if (media.Schema is OpenApiSchema form)
+                    foreach (var part in (form.AllOf ?? []).Append(form))
+                        if (part.Properties?.TryGetValue("musicFamily", out var property) == true && property is OpenApiSchema musicFamily)
+                            musicFamily.Enum = new[] { "", "Auto", "Bravura", "Leland", "Primus", "auto", "bravura", "leland", "primus" }.Select(x => (JsonNode)JsonValue.Create(x)!).ToList();
         // 原谱和成品 PDF 是二进制下载，200 是完整文件，206 表示按范围返回（断点续传）。
         if (operation.OperationId is "GetScoreSource" or "GetAnnotatedPdf")
             SetBinaryResponse(operation, ["200", "206"], operation.OperationId == "GetAnnotatedPdf" ? "application/pdf" : "application/octet-stream");

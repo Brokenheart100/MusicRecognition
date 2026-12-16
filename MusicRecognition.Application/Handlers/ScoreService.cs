@@ -19,7 +19,7 @@ namespace MusicRecognition.Application.Handlers;
 public sealed class ScoreService(IScoreRepository db, IScoreStorage files) : IScoreService
 {
     // 把任务实体转成接口视图（DTO），前端只依赖这个形状，实体字段改名不影响接口契约。
-    private static JobView View(ScoreJob j) => new(j.Id, j.FileName, j.State, j.Attempts, j.CurrentRevision, j.CancelRequested, j.ErrorCode, j.ErrorMessage, j.CreatedAt, j.UpdatedAt, j.Preprocessing, j.PageCount, Engine: j.Engine);
+    private static JobView View(ScoreJob j) => new(j.Id, j.FileName, j.State, j.Attempts, j.CurrentRevision, j.CancelRequested, j.ErrorCode, j.ErrorMessage, j.CreatedAt, j.UpdatedAt, j.Preprocessing, j.PageCount, Engine: j.Engine, MusicFamily: j.MusicFamily);
     // 多页文档的状态要由子任务汇总：任何一页还在排队或识别，整份就算进行中。
     // 单页任务直接返回，不必多查一次子任务表。
     private async Task<JobView> WithPages(ScoreJob job, CancellationToken ct)
@@ -37,11 +37,12 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files) : ISc
     }
     // 上传入口：校验参数 → 保存原稿 → 幂等查重 → 建任务入库，返回排队中的任务视图。
     // 幂等键（idempotencyKey）让网络抖动后的重试不会生成两个任务：同键同文件返回原任务。
-    public async Task<JobView> ImportAsync(Stream stream, string filename, string token, string idempotencyKey, CancellationToken ct, PreprocessingMode preprocessing = PreprocessingMode.None, RecognitionEngineKind engine = RecognitionEngineKind.Audiveris)
+    public async Task<JobView> ImportAsync(Stream stream, string filename, string token, string idempotencyKey, CancellationToken ct, PreprocessingMode preprocessing = PreprocessingMode.None, RecognitionEngineKind engine = RecognitionEngineKind.Audiveris, MusicFontFamily musicFamily = MusicFontFamily.Auto)
     {
         // 先挡掉枚举范围外的值，避免脏参数进入后台。
         if (!Enum.IsDefined(preprocessing)) throw new RequestFailure(400, "invalid-preprocessing", "Choose None or Adaptive preprocessing.");
         if (!Enum.IsDefined(engine)) throw new RequestFailure(400, "invalid-engine", "Choose Audiveris recognition.");
+        if (!Enum.IsDefined(musicFamily)) throw new RequestFailure(400, "invalid-music-family", "Choose Auto, Bravura, Leland, or Primus music font.");
         // 令牌只存哈希（SHA-256），数据库里不保留明文。
         var hash = ScoreAccess.TokenHash(token);
         // 幂等键长度限制 8~100：太短容易撞、太长没必要。
@@ -52,21 +53,21 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files) : ISc
         var saved = await files.SaveSourceAsync(id, stream, filename, ct);
         var existing = await db.FindRequestAsync(requestHash, ct);
         // 同键同文件同参数：删掉刚存的多余副本，直接返回已有任务。
-        if (existing is not null) { files.DiscardSource(id, saved.Extension); return Match(existing, saved.Hash, preprocessing, engine); }
+        if (existing is not null) { files.DiscardSource(id, saved.Extension); return Match(existing, saved.Hash, preprocessing, engine, musicFamily); }
         // 文件名只留最后一段并截到 200 字符，防止超长名字或路径片段进数据库。
-        var job = new ScoreJob { Id = id, TokenHash = hash, RequestHash = requestHash, FileHash = saved.Hash, Extension = saved.Extension, Preprocessing = preprocessing, Engine = engine, FileName = Path.GetFileName(filename)[..Math.Min(Path.GetFileName(filename).Length, 200)] };
+        var job = new ScoreJob { Id = id, TokenHash = hash, RequestHash = requestHash, FileHash = saved.Hash, Extension = saved.Extension, Preprocessing = preprocessing, Engine = engine, MusicFamily = musicFamily, FileName = Path.GetFileName(filename)[..Math.Min(Path.GetFileName(filename).Length, 200)] };
         db.Add(job);
         // 两个并发上传可能同时通过查重：唯一索引报 duplicate-request 时，回退到已有任务。
         try { await db.SaveAsync(ct); }
         catch (RequestFailure e) when (e.Code == "duplicate-request")
         {
             db.Clear(); files.DiscardSource(id, saved.Extension);
-            return Match((await db.FindRequestAsync(requestHash, ct))!, saved.Hash, preprocessing, engine);
+            return Match((await db.FindRequestAsync(requestHash, ct))!, saved.Hash, preprocessing, engine, musicFamily);
         }
         return View(job);
     }
-    // 幂等键命中但文件/预处理/引擎不一致：说明这个键被别的请求用过，返回 409，不能悄悄复用。
-    private static JobView Match(ScoreJob job, string fileHash, PreprocessingMode preprocessing, RecognitionEngineKind engine) => job.FileHash == fileHash && job.Preprocessing == preprocessing && job.Engine == engine ? View(job) : throw new RequestFailure(409, "idempotency-conflict", "This key already belongs to a different file, preprocessing mode or engine.");
+    // 幂等键命中但文件/预处理/引擎/字体族不一致：说明这个键被别的请求用过，返回 409，不能悄悄复用。
+    private static JobView Match(ScoreJob job, string fileHash, PreprocessingMode preprocessing, RecognitionEngineKind engine, MusicFontFamily musicFamily) => job.FileHash == fileHash && job.Preprocessing == preprocessing && job.Engine == engine && job.MusicFamily == musicFamily ? View(job) : throw new RequestFailure(409, "idempotency-conflict", "This key already belongs to a different file, preprocessing mode, engine or music font.");
     // 查询任务状态；多页文档会把各页状态一起带回去。
     public async Task<JobView> GetAsync(Guid id, string token, CancellationToken ct) => await WithPages(await ScoreAccess.AuthorizeAsync(db, id, token, ct), ct);
     // 读取指定版本的完整谱面快照，前端据此渲染校对页。

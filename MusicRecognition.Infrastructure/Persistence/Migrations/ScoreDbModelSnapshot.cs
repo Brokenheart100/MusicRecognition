@@ -162,6 +162,11 @@ namespace MusicRecognition.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int>("MusicFamily")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("PageCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")

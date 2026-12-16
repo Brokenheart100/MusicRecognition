@@ -55,8 +55,8 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
         // 从开始到结束计时，日志统一用毫秒，方便看每一步慢在哪。
         var stopwatch = Stopwatch.StartNew();
         // 开工日志：记录格式、预处理开关（None 显示“关闭”）和第几次尝试。
-        logger.LogInformation("⚙️ {ScoreName}：开始识谱，第 {Attempt} 次尝试，格式 {Extension}，预处理 {Preprocessing}（任务 {ScoreId}）",
-            name, job.Attempts, job.Extension, job.Preprocessing == PreprocessingMode.None ? "关闭" : "自适应增强", id);
+        logger.LogInformation("⚙️ {ScoreName}：开始识谱，第 {Attempt} 次尝试，格式 {Extension}，预处理 {Preprocessing}，字体族 {MusicFamily}（任务 {ScoreId}）",
+            name, job.Attempts, job.Extension, job.Preprocessing == PreprocessingMode.None ? "关闭" : "自适应增强", job.MusicFamily, id);
         // 把服务停机信号与“用户取消监视器”合成一个令牌，任一取消都能中断后续步骤。
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
         // 启动后台取消监视器（见下面的 WatchCancellation），用户点取消时最多 0.5 秒生效。
@@ -92,7 +92,8 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
                             FileName = job.FileName,
                             Extension = ".pdf",
                             Preprocessing = job.Preprocessing,
-                            Engine = job.Engine
+                            Engine = job.Engine,
+                            MusicFamily = job.MusicFamily
                         };
                         // 每个子任务有自己的任务目录，里面放 source.pdf 和识别产物。
                         var directory = files.JobDirectory(child.Id); Directory.CreateDirectory(directory);
@@ -128,7 +129,7 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
                 Directory.CreateDirectory(regionDirectory);
                 try
                 {
-                    var recognized = await engine.RecognizeAsync(id, job.Extension, cancelled.Token, job.Preprocessing, job.Engine, Path.Combine(regionDirectory, "raw"));
+                    var recognized = await engine.RecognizeAsync(id, job.Extension, cancelled.Token, job.Preprocessing, job.Engine, job.MusicFamily, Path.Combine(regionDirectory, "raw"));
                     try { snapshot = RegionMerge.Merge(baseSnapshot, recognized, region); }
                     catch (InvalidOperationException error) { throw new ToolFailure("region-empty", "选区内没有识别到音符，页面保持原样。", error.Message); }
                 }
@@ -144,7 +145,7 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
             else
             {
                 // 调识别引擎做真正的识谱，得到页面快照（snapshot：音符、页宽高等）。
-                snapshot = await engine.RecognizeAsync(id, job.Extension, cancelled.Token, job.Preprocessing, job.Engine);
+                snapshot = await engine.RecognizeAsync(id, job.Extension, cancelled.Token, job.Preprocessing, job.Engine, job.MusicFamily);
             }
             // 识谱可能很久，重新从数据库读任务行，看期间用户有没有点取消。
             await db.Entry(job).ReloadAsync(cancelled.Token);

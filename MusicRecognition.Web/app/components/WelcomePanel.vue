@@ -8,6 +8,14 @@ const emit = defineEmits<{ requestImport: [] }>()
 const store = useWorkspaceStore()
 // 文件是否正被拖到页面上，用来显示高亮边框。
 const dragOver = ref(false)
+// 谱面字体选项：默认自动判断，也可以按谱面实际字体手动指定。
+const { t } = useI18n()
+const musicFontItems = computed(() => [
+  { label: t('welcome.musicFontAuto'), value: 'Auto' as const },
+  { label: 'Bravura', value: 'Bravura' as const },
+  { label: 'Leland', value: 'Leland' as const },
+  { label: 'Primus', value: 'Primus' as const },
+])
 // 用户把文件拖进页面后：先取消高亮，再取第一个文件交给状态仓库上传。
 async function drop(event: DragEvent) {
   dragOver.value = false
@@ -53,6 +61,13 @@ async function drop(event: DragEvent) {
           <template #label>{{ $t('welcome.enhance') }} <em>{{ $t('welcome.experimental') }}</em></template>
           <template #description>{{ $t('welcome.enhanceHint') }}</template>
         </UCheckbox>
+<!-- 谱面字体选择：先限定谱面字体，再开始识别；默认由运行时自动判断。 -->
+        <div class="scan-enhancement scan-engine">
+          <span class="scan-engine-label">{{ $t('welcome.musicFont') }}</span>
+          <USelect v-model="store.musicFamily" :items="musicFontItems" :disabled="store.uploading" size="sm"
+            class="scan-engine-select" :aria-label="$t('welcome.musicFontAria')" />
+        </div>
+        <p class="enhancement-status music-font-hint">{{ $t('welcome.musicFontHint') }}</p>
 <!-- 分隔线下面是"用示例乐谱试试"的快捷入口。 -->
         <div class="sample-divider"><span /> {{ $t('welcome.divider') }} <span /></div>
 <!-- 示例按钮：点一下直接加载内置示例乐谱，方便新用户先体验再上传自己的谱。 -->

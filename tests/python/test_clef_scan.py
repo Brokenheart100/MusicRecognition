@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_scan import (AUTO_FIX_SCORE, CORRECTED_PREFIX, PREFIX, _append_candidate,
+from clef_scan import (AUTO_FIX_SCORE, CORRECTED_PREFIX, PREFIX, SCALES, _append_candidate,
     _has_notes_after, _near_known, _near_notehead, _next_system_has_clef, confirm, describe,
     fixable, override_spec, scan, should_correct, should_fail, templates, uncorrectable, warnings)
 
@@ -38,6 +38,38 @@ class TemplateQualityTests(unittest.TestCase):
         result = templates(data, self._Gray())
         self.assertEqual([item["kind"] for item in result], ["treble"])
 
+    def test_duplicate_templates_keep_only_highest_grade(self):
+        data = {"interline": 17, "clefs": [
+            {"shape": "BASS F_CLEF", "grade": 0.79, "x": 50, "y": 50, "w": 20, "h": 20},
+            {"shape": "BASS F_CLEF", "grade": 0.80, "x": 100, "y": 100, "w": 20, "h": 20},
+        ]}
+        result = templates(data, self._Gray())
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["kind"], "bass")
+        self.assertAlmostEqual(result[0]["grade"], 0.80)
+
+    def test_low_grade_template_is_pruned_when_same_kind_is_more_reliable(self):
+        class SizedGray:
+            shape = (300, 300)
+
+            def __getitem__(self, key):
+                rows, cols = key
+                shape = (rows.stop - rows.start, cols.stop - cols.start)
+                return type("Patch", (), {"shape": shape})()
+
+        data = {"interline": 17, "clefs": [
+            {"shape": "BASS F_CLEF", "grade": 0.789, "x": 100, "y": 100, "w": 47, "h": 61},
+            {"shape": "BASS F_CLEF", "grade": 0.659, "x": 200, "y": 200, "w": 50, "h": 54},
+            {"shape": "TREBLE G_CLEF", "grade": 0.70, "x": 150, "y": 150, "w": 46, "h": 119},
+        ]}
+        result = templates(data, SizedGray())
+        self.assertEqual(
+            sorted((item["kind"], round(item["grade"], 3)) for item in result),
+            [("bass", 0.789), ("treble", 0.7)])
+
+    def test_native_scale_is_available(self):
+        self.assertIn(1.0, SCALES)
+
 
 class NearKnownTests(unittest.TestCase):
     def test_same_staff_position_is_known(self):
@@ -54,6 +86,17 @@ class NoteheadProximityTests(unittest.TestCase):
         self.assertTrue(_near_notehead({"interline": 19, "notes": [
             {"staff": 6, "chordX": 384.0},
         ]}, 6, 370.5, 19.0))
+
+    def test_candidate_bbox_overlapping_notehead_is_rejected(self):
+        self.assertTrue(_near_notehead({"interline": 19, "notes": [
+            {"staff": 6, "chordX": 400.0, "bounds": [380, 2358, 30, 20]},
+        ]}, 6, 370.5, 19.0, y=2365.5, w=43.0, h=47.0))
+
+    def test_edge_overlap_with_tall_clef_is_kept(self):
+        # 真实高音谱号会从符头边缘擦过；只有一小块重叠，不能当成符杠误报。
+        self.assertFalse(_near_notehead({"interline": 18, "notes": [
+            {"staff": 6, "chordX": 580.5, "bounds": [570, 1568, 21, 18]},
+        ]}, 6, 597.0, 18.0, y=1629.0, w=36.0, h=94.0))
 
     def test_candidate_with_clef_spacing_is_kept(self):
         found = []

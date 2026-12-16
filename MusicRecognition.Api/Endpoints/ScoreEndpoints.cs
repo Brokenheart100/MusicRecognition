@@ -26,7 +26,7 @@ internal static class ScoreEndpoints
         // 上传乐谱：multipart 表单（文件 + 可选预处理/引擎），返回 202 和任务地址。
         // 文件先落盘，再交给后台 Worker 排队识别，请求本身很快返回。
         // 接口没有 Cookie 登录态，所以关闭防伪令牌校验，改用下面的令牌头证明身份。
-        scores.MapPost("/", async (IFormFile file, [FromForm] string? preprocessing, [FromForm] string? engine, [FromHeader(Name = "X-Score-Token")] string token, [FromHeader(Name = "Idempotency-Key")] string idempotencyKey, IScoreService service, CancellationToken ct) =>
+        scores.MapPost("/", async (IFormFile file, [FromForm] string? preprocessing, [FromForm] string? engine, [FromForm] string? musicFamily, [FromHeader(Name = "X-Score-Token")] string token, [FromHeader(Name = "Idempotency-Key")] string idempotencyKey, IScoreService service, CancellationToken ct) =>
         {
             // preprocessing 决定识别前要不要先做图像预处理：默认不处理，Adaptive 由程序自动判断。
             // 同时接受大小写写法，空值按 None 处理，方便前端直接传下拉框的值。
@@ -42,9 +42,18 @@ internal static class ScoreEndpoints
                 null or "" or "Audiveris" or "audiveris" => RecognitionEngineKind.Audiveris,
                 _ => throw new RequestFailure(400, "invalid-engine", "Choose Audiveris recognition.")
             };
+            // musicFamily 选择乐谱字形模板族：默认 Auto 自动判断并低置信回退 Bravura；也可显式指定 Bravura/Leland/Primus。
+            var selectedFontFamily = musicFamily switch
+            {
+                null or "" or "Auto" or "auto" => MusicFontFamily.Auto,
+                "Bravura" or "bravura" => MusicFontFamily.Bravura,
+                "Leland" or "leland" => MusicFontFamily.Leland,
+                "Primus" or "primus" => MusicFontFamily.Primus,
+                _ => throw new RequestFailure(400, "invalid-music-family", "Choose Auto, Bravura, Leland, or Primus music font.")
+            };
             // 打开上传文件流交给业务层保存并排队；结果里带新乐谱 id 和初始修订号。
             // 202 表示“已接受、还在处理”，Location 头指向可以轮询的任务地址。
-            await using var stream = file.OpenReadStream(); var result = await service.ImportAsync(stream, file.FileName, token, idempotencyKey, ct, mode, selectedEngine);
+            await using var stream = file.OpenReadStream(); var result = await service.ImportAsync(stream, file.FileName, token, idempotencyKey, ct, mode, selectedEngine, selectedFontFamily);
             return TypedResults.Accepted($"/api/scores/{result.Id}", result);
         }).DisableAntiforgery().WithName("ImportScore").WithSummary("Upload a PDF (1–30 pages) or image; enqueue recognition.");
 

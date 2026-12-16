@@ -8,6 +8,6 @@ namespace MusicRecognition.Application.DTOs;
 public sealed record JobView(Guid Id, string FileName, string State, int Attempts, int CurrentRevision,
     bool CancelRequested, string? ErrorCode, string? ErrorMessage, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     PreprocessingMode Preprocessing = PreprocessingMode.None, int PageCount = 1, PageJobView[]? Pages = null,
-    RecognitionEngineKind Engine = RecognitionEngineKind.Audiveris);
+    RecognitionEngineKind Engine = RecognitionEngineKind.Audiveris, MusicFontFamily MusicFamily = MusicFontFamily.Auto);
 // 单页视图：页码、子任务 ID、状态、当前修订版本、错误码和该页的导出状态（ExportState）。
 public sealed record PageJobView(int Number, Guid Id, string State, int CurrentRevision, string? ErrorCode, string? ExportState);

@@ -21,6 +21,7 @@ internal sealed class ScoreJobConfiguration : IEntityTypeConfiguration<ScoreJob>
         // 老数据或调用方没指定时按“关闭预处理、Audiveris 引擎”处理。
         builder.Property(j => j.Preprocessing).HasDefaultValue(PreprocessingMode.None);
         builder.Property(j => j.Engine).HasDefaultValue(RecognitionEngineKind.Audiveris);
+        builder.Property(j => j.MusicFamily).HasDefaultValue(MusicFontFamily.Auto);
         // 页码和总页数默认 1，表示单页文档。
         builder.Property(j => j.PageNumber).HasDefaultValue(1);
         builder.Property(j => j.PageCount).HasDefaultValue(1);

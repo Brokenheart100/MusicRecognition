@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MusicRecognition.Application;
 using MusicRecognition.Application.DTOs;
+using MusicRecognition.Application.Enums;
 using MusicRecognition.Application.Exceptions;
 using MusicRecognition.Application.Interfaces;
 using MusicRecognition.Application.Serialization;
@@ -403,6 +404,17 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
             if (toolchain.TryGetProperty("preprocessing", out var preprocessing))
                 Require(string.Equals(preprocessing.GetString(), job.Preprocessing.ToString().ToLowerInvariant(), StringComparison.OrdinalIgnoreCase),
                     422, "invalid-metrics", "The reported preprocessing does not match the task.");
+            if (toolchain.TryGetProperty("musicFamilyRequested", out var requestedFamily))
+                Require(string.Equals(requestedFamily.GetString(), job.MusicFamily.ToString().ToLowerInvariant(), StringComparison.OrdinalIgnoreCase),
+                    422, "invalid-metrics", "The reported music font request does not match the task.");
+            if (toolchain.TryGetProperty("musicFamily", out var musicFamily))
+            {
+                var reportedFamily = musicFamily.GetString() ?? "";
+                var matchesTask = job.MusicFamily == MusicFontFamily.Auto
+                    ? string.Equals(reportedFamily, "Bravura", StringComparison.OrdinalIgnoreCase) || string.Equals(reportedFamily, "Leland", StringComparison.OrdinalIgnoreCase) || string.Equals(reportedFamily, "Primus", StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(reportedFamily, job.MusicFamily.ToString(), StringComparison.OrdinalIgnoreCase);
+                Require(matchesTask, 422, "invalid-metrics", "The reported music font does not match the task.");
+            }
         }
         catch (JsonException e)
         {
@@ -492,7 +504,7 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
     {
         var path = SourcePath(job);
         return new(job.Id, job.FileName, job.Extension, job.State, job.Preprocessing.ToString().ToLowerInvariant(),
-            job.Engine.ToString(), File.Exists(path) ? new FileInfo(path).Length : 0, job.CreatedAt);
+            job.Engine.ToString(), job.MusicFamily.ToString().ToLowerInvariant(), File.Exists(path) ? new FileInfo(path).Length : 0, job.CreatedAt);
     }
 
     private string SourcePath(ScoreJob job) => Path.Combine(files.JobDirectory(job.Id), "source" + job.Extension);
@@ -502,7 +514,7 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
         var path = SourcePath(job);
         var size = new FileInfo(path).Length;
         return new(job.Id, job.FileName, job.Extension, new("/api/agent/tasks/" + job.Id + "/source", job.FileHash, size),
-            options.ExpectedEngine, job.Preprocessing.ToString().ToLowerInvariant(),
+            options.ExpectedEngine, job.Preprocessing.ToString().ToLowerInvariant(), job.MusicFamily.ToString().ToLowerInvariant(),
             new(token, lease.ExpiresAt, Math.Max(10, options.LeaseSeconds / 3), lease.ClaimCount),
             ArtifactOrder.Select(n => new AgentArtifactSpec(n, ArtifactLimit(n))).ToArray());
     }

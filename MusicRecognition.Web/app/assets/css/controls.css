@@ -36,6 +36,15 @@
     font-style: normal
 }
 
+/* 谱面字体行：标签不换行，补充说明略收紧上间距。 */
+.scan-engine-label {
+    white-space: nowrap
+}
+
+.music-font-hint {
+    margin-top: 6px
+}
+
 /* 设置下方的状态说明（比如增强是否可用），小字灰色。 */
 .enhancement-status {
     margin: 8px 0 0;

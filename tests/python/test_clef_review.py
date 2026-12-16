@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_review import MAX_TOKENS, _ask, _client, candidates, parse_reply, review, review_file
+from clef_review import MAX_TOKENS, _ask, _client, _settings, candidates, parse_reply, review, review_file
 
 
 def clef(**overrides):
@@ -103,10 +103,10 @@ class RequestTests(unittest.TestCase):
         client.chat.completions.create.return_value = Mock(
             choices=[Mock(message=Mock(content='{"present": true, "clef": "bass", "confidence": 0.9}'))]
         )
-        reply = _ask(client, "glm-5.3-flash", b"png-bytes")
+        reply = _ask(client, "deepseek-v4.1-flash", b"png-bytes")
         self.assertEqual(reply, {"present": True, "clef": "bass", "confidence": 0.9})
         kwargs = client.chat.completions.create.call_args.kwargs
-        self.assertEqual(kwargs["model"], "glm-5.3-flash")
+        self.assertEqual(kwargs["model"], "deepseek-v4.1-flash")
         self.assertEqual(kwargs["temperature"], 0)
         self.assertEqual(kwargs["max_tokens"], MAX_TOKENS)
         self.assertEqual(kwargs["messages"][0]["role"], "system")
@@ -116,6 +116,16 @@ class RequestTests(unittest.TestCase):
             content[1]["image_url"]["url"],
             "data:image/png;base64," + "cG5nLWJ5dGVz",
         )
+
+    def test_default_model_is_deepseek_flash(self):
+        environment = {
+            "MUSICRECOGNITION_CLEF_REVIEW": "1",
+            "MUSICRECOGNITION_CLEF_REVIEW_BASE_URL": "http://localhost",
+            "MUSICRECOGNITION_CLEF_REVIEW_API_KEY": "test",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            settings = _settings()
+        self.assertEqual(settings[2], "deepseek-v4.1-flash")
 
     def test_ask_without_choices_returns_none(self):
         client = Mock()

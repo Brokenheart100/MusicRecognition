@@ -10,7 +10,7 @@ namespace MusicRecognition.Application.Interfaces;
 public interface IScoreService
 {
     // 上传文件：保存原件并创建任务；idempotencyKey 让重复提交不会生成两个任务。
-    Task<JobView> ImportAsync(Stream stream, string filename, string token, string idempotencyKey, CancellationToken ct, PreprocessingMode preprocessing = PreprocessingMode.None, RecognitionEngineKind engine = RecognitionEngineKind.Audiveris);
+    Task<JobView> ImportAsync(Stream stream, string filename, string token, string idempotencyKey, CancellationToken ct, PreprocessingMode preprocessing = PreprocessingMode.None, RecognitionEngineKind engine = RecognitionEngineKind.Audiveris, MusicFontFamily musicFamily = MusicFontFamily.Auto);
     Task<JobView> GetAsync(Guid id, string token, CancellationToken ct);
     // 读取指定版本的完整谱面快照，供前端渲染校对页。
     Task<RevisionView> RevisionAsync(Guid id, int version, string token, CancellationToken ct);

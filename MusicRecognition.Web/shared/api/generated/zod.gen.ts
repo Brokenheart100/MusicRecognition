@@ -78,6 +78,13 @@ export const zGlyphsView = z.object({
 
 export const zIFormFile = z.string();
 
+export const zMusicFontFamily = z.enum([
+    'Auto',
+    'Bravura',
+    'Leland',
+    'Primus'
+]).default('Auto');
+
 export const zNumberedLabel = z.object({
     degree: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
     alteration: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
@@ -167,7 +174,8 @@ export const zJobView = z.object({
     preprocessing: zPreprocessingMode,
     pageCount: z.int().gte(1).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).default(1),
     pages: z.array(zPageJobView).nullable(),
-    engine: zRecognitionEngineKind
+    engine: zRecognitionEngineKind,
+    musicFamily: zMusicFontFamily
 });
 
 export const zRecognitionRegion = z.object({
@@ -326,6 +334,18 @@ export const zImportScoreBody = z.object({
         '',
         'Audiveris',
         'audiveris'
+    ]).optional()
+})).and(z.object({
+    musicFamily: z.enum([
+        '',
+        'Auto',
+        'Bravura',
+        'Leland',
+        'Primus',
+        'auto',
+        'bravura',
+        'leland',
+        'primus'
     ]).optional()
 }));
 

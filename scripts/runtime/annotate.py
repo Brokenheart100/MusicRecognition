@@ -769,7 +769,7 @@ def main():
                "fontSizeRangePoints": [min(n['fontSize'] for n in annotations)*factor, max(n['fontSize'] for n in annotations)*factor],
                "coordinateTransform": geometry.as_dict() if geometry else {"pdfPointsPerSourcePixel": factor, "pdfHeightPoints": height, "pdfRotation": 0, "crop": None},
                "unsupported": data["unsupported"], "engineWarnings":data.get("warnings",[]), "fullPageRecognitionAccuracy": None,
-               "toolchain": {"engine": manifest.get("engine"), "adapterRevision": manifest.get("adapterRevision"), "preprocessing": manifest.get("preprocessing"), "recognitionElapsedSeconds": manifest.get("elapsedSeconds")},
+               "toolchain": {"engine": manifest.get("engine"), "adapterRevision": manifest.get("adapterRevision"), "preprocessing": manifest.get("preprocessing"), "musicFamily": manifest.get("musicFamily", "Bravura"), "musicFamilyRequested": manifest.get("musicFamilyRequested", "bravura"), "recognitionElapsedSeconds": manifest.get("elapsedSeconds")},
                "limitations": ["PDF supports single page, orthogonal metadata rotation, contained CropBox and UserUnit=1 only", "No human full-page ground truth", "OMR grade is not a correctness probability", "Octave recovery requires recognized numerals and dashed-line evidence", "Unresolved rhythm heads retain engine pitch and require human review"]}
     # 有预处理记录就原样附进 metrics，便于解释图片差异。
     metrics["preprocessing"] = json.loads(args.preprocessing.read_text(encoding="utf-8")) if args.preprocessing else {"mode": "none", "geometryChanged": False}
