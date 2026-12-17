@@ -11,3 +11,5 @@ tmp/
 **/.nuxt/
 **/.output/
 MusicRecognition.Web/public/vendor/
+.archify/
+%SystemDrive%/
