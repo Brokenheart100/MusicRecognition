@@ -8,6 +8,7 @@
 | `analyze-opencv.py` | 分析 A/B 空间差异及拒绝结果 |
 | `probe-p3.py` | 对真实 PDF 逐页执行隔离识谱，保留失败现场 |
 | `p4-quality-matrix.py` | 多曲目逐页 XML 关联 / 渲染器覆盖矩阵 |
+| `clef_benchmark.py` | 按人工谱号/音高注解比较 engine/product 谱号识别指标 |
 | `validate-layout.py` | 已保存真实任务的下方优先布局、独立 PDF 栅格验收与合并审阅文件 |
 
 从仓库根目录用项目 Python 执行，各工具支持 `--help`。真实 API 评估先确认 Aspire 资源健康，使用专用任务及忽略目录中的访问凭据。部分评估依赖阶段验收生成的样本 / 记录，输入要求见对应 `docs/` 报告。结果不等同于经人工真值验证的准确率。

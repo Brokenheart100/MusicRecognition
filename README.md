@@ -248,6 +248,8 @@ aspire deploy --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.csproj
 
 > 当前六页真实样本的验证结果约为 2,927 个已识别音符、2,592 个已放置标注、335 个待人工放置、9 个节奏待定。这些数字用于验证链路完整性，不是音高准确率；项目尚未建立整曲人工真值，不能据此宣称“全曲识别正确”。
 
+> 谱号识别的目标架构（独立谱号时间轴、统一音高重算和按谱号校对）见 [谱号识别新架构](docs/recognition/clef-architecture.md)，当前实现状态仍以第 4 条和代码为准。
+
 ## 当前状态
 
 - **P0–P3 的本机闭环已经打通**：上传、拆分页任务、Audiveris 识别、坐标映射、简谱音高、留白布局、逐页校对、不可变修订、整份合并导出和浏览器下载均有真实样本验证。前端通过生成的 hey-api SDK、类型和 Zod 校验访问 API；TanStack Query 管理任务轮询和服务端状态，Pinia 管理本机草稿与撤销历史。

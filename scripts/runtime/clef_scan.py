@@ -30,9 +30,12 @@ CONFIRM_CONFIDENCE = 0.85
 MAX_PER_TEMPLATE = 8
 MAX_CANDIDATES = 40
 NOTEHEAD_OVERLAP = 0.25
+MIN_CLEF_HEIGHT = 2.2
+MAX_CLEF_HEIGHT = 7.5
+CLEF_CENTER_TOLERANCE = 0.60
 TEMPLATE_GRADE_MARGIN = 0.05
 SCALES = (0.65, 0.75, 0.85, 0.95, 1.0, 1.05, 1.15)
-VERSION = 1
+VERSION = 2
 KIND_NAMES = {"treble": "高音谱号", "bass": "低音谱号", "alto": "中音谱号", "tenor": "次中音谱号", "baritone": "上低音谱号"}
 
 
@@ -169,28 +172,26 @@ def _near_known(clef, staff_part, x, y, interline):
 
 
 def _near_notehead(data, staff, x, interline, y=None, w=0.0, h=0.0):
-    """候选靠近，或包围盒压到符头时，模板通常匹配到了符头、符干或小节线。
+    """候选或包围盒压到符头时，模板通常匹配到了符头、符干或小节线。
 
-    中心距离判断保留原有的小范围规则；有候选 bbox 时，只有覆盖符头
-    bounds 至少四分之一的匹配才拒绝。高谱号与符头轻微擦边是正常排版，
-    不能像密集符杠误报那样整块压住符头。
+    有完整候选和符头包围盒时，只按重叠面积判断：覆盖符头至少四分之一才拒绝。
+    高谱号紧挨换谱号前的较高音符、但纵向并不重叠时，不能用横向中心距离误杀。
+    只有缺少包围盒信息时，才退回中心距离规则。
     """
     for note in data.get("notes") or []:
         if int(note.get("staff", -1)) != staff:
             continue
-        if abs(_number(note.get("chordX")) - x) <= 0.9 * interline:
-            return True
-        if y is None or w <= 0 or h <= 0:
-            continue
         bounds = note.get("bounds")
-        if not isinstance(bounds, (list, tuple)) or len(bounds) != 4:
+        if isinstance(bounds, (list, tuple)) and len(bounds) == 4 and y is not None and w > 0 and h > 0:
+            nx, ny, nw, nh = (_number(value) for value in bounds)
+            if nw <= 0 or nh <= 0:
+                continue
+            overlap_w = min(x + w / 2.0, nx + nw) - max(x - w / 2.0, nx)
+            overlap_h = min(y + h / 2.0, ny + nh) - max(y - h / 2.0, ny)
+            if overlap_w > 0 and overlap_h > 0 and overlap_w * overlap_h >= NOTEHEAD_OVERLAP * nw * nh:
+                return True
             continue
-        nx, ny, nw, nh = (_number(value) for value in bounds)
-        if nw <= 0 or nh <= 0:
-            continue
-        overlap_w = min(x + w / 2.0, nx + nw) - max(x - w / 2.0, nx)
-        overlap_h = min(y + h / 2.0, ny + nh) - max(y - h / 2.0, ny)
-        if overlap_w > 0 and overlap_h > 0 and overlap_w * overlap_h >= NOTEHEAD_OVERLAP * nw * nh:
+        if abs(_number(note.get("chordX")) - x) <= 0.9 * interline:
             return True
     return False
 
@@ -236,37 +237,62 @@ def _next_system_has_clef(data, band, interline):
     return False
 
 
-def _append_candidate(found, data, band, kind, score, x, y, w, h, interline):
-    """几何过滤 + 去掉已识别位置 + 补小节号。"""
+def _diagnostic(band, kind, score, x, y, w, h, result, scale=None):
+    """记录一个候选峰值的接受或拒绝原因，供诊断日志和回归测试定位误杀。"""
+    item = {
+        "staff": band["staff"], "staffInPart": band["staffInPart"], "kind": kind,
+        "score": round(float(score), 3), "x": round(float(x), 1), "y": round(float(y), 1),
+        "w": round(float(w), 1), "h": round(float(h), 1), "result": result,
+    }
+    if scale is not None:
+        item["scale"] = round(float(scale), 3)
+    return item
+
+
+def _append_candidate(found, data, band, kind, score, x, y, w, h, interline, diagnostics=None, scale=None):
+    """几何过滤 + 去掉已识别位置 + 补小节号。返回拒绝原因，成功时返回 None。"""
+    def reject(reason):
+        if diagnostics is not None:
+            diagnostics.append(_diagnostic(band, kind, score, x, y, w, h, reason, scale))
+        return reason
+
     # 行尾的提示谱号（courtesy clef）不影响本行音高，也不是换行后的谱号，跳过。
     if x >= band["right"] - 2.5 * interline:
-        return
+        return reject("right_edge_or_courtesy")
     if not (band["top"] - 3.0 * interline <= y <= band["bottom"] + 3.0 * interline):
-        return
-    if not (2.2 * interline <= h <= 6.5 * interline):
-        return
+        return reject("outside_staff_vertical")
+    # 谱号按谱表中心排版；模板自带五条谱线，垂直平移一个行距会重新对齐
+    # 相邻谱线，把装饰线、符杠等误判成谱号。
+    center_y = (band["top"] + band["bottom"]) / 2.0
+    if abs(y - center_y) > CLEF_CENTER_TOLERANCE * interline:
+        return reject("off_staff_center")
+    if not (MIN_CLEF_HEIGHT * interline <= h <= MAX_CLEF_HEIGHT * interline):
+        return reject("height_out_of_range")
     if not (0.35 * h <= w <= 1.2 * h):
-        return
+        return reject("width_out_of_range")
     if not (band["left"] - interline <= x <= band["right"] + interline):
-        return
+        return reject("outside_staff_horizontal")
     if _near_known(data.get("clefs") or [], band["staffInPart"], x, y, interline):
-        return
-    # 符头附近的高分模板匹配也可能是误报；谱号必须和首音留出间距。
+        return reject("near_known_clef")
+    # 有完整包围盒时按与符头的实际重叠面积过滤；只有缺几何信息才退回中心距离。
     if _near_notehead(data, band["staff"], x, interline, y=y, w=w, h=h):
-        return
+        return reject("near_notehead")
     # 行尾提示谱号后面没有本行音符；只有下一系统已有自己的谱号时才跳过，
     # 否则保留候选按“证据不足”拦下，避免把下一系统的音高悄悄读错。
     if not _has_notes_after(data, band["staff"], x, interline) and _next_system_has_clef(data, band, interline):
-        return
+        return reject("courtesy_clef")
     measure = _measure_at(data, band["staff"], x)
     if measure is None:
-        return
+        return reject("no_measure")
     found.append({
         "measure": measure, "staff": band["staff"], "staffInPart": band["staffInPart"],
         "kind": kind, "score": round(float(score), 3), "x": round(float(x), 1),
         "y": round(float(y), 1), "w": round(float(w), 1), "h": round(float(h), 1),
         "confirmed": False, "confidence": 0.0,
     })
+    if diagnostics is not None:
+        diagnostics.append(_diagnostic(band, kind, score, x, y, w, h, "accepted", scale))
+    return None
 
 
 def _dedupe(candidates, interline):
@@ -282,7 +308,7 @@ def _dedupe(candidates, interline):
     return sorted(kept, key=lambda item: (item["staff"], item["x"]))
 
 
-def _match(gray, data):
+def _match(gray, data, diagnostics=None):
     """在每条谱表带里做多尺度模板匹配，返回去重后的候选。"""
     if cv2 is None or np is None:
         return []
@@ -304,13 +330,15 @@ def _match(gray, data):
                 resized = cv2.resize(patch["image"], (tw, th), interpolation=cv2.INTER_AREA)
                 result = cv2.matchTemplate(region, resized, cv2.TM_CCOEFF_NORMED)
                 result = np.nan_to_num(result, nan=-1.0)
-                for _ in range(MAX_PER_TEMPLATE):
+                for peak in range(MAX_PER_TEMPLATE):
                     _, score, _, loc = cv2.minMaxLoc(result)
-                    if score < SCORE_MIN:
-                        break
                     x = band["x0"] + loc[0] + tw / 2.0
                     y = band["y0"] + loc[1] + th / 2.0
-                    _append_candidate(found, data, band, patch["kind"], score, x, y, tw, th, interline)
+                    if score < SCORE_MIN:
+                        if diagnostics is not None and peak == 0:
+                            diagnostics.append(_diagnostic(band, patch["kind"], score, x, y, tw, th, "below_score_min", scale))
+                        break
+                    _append_candidate(found, data, band, patch["kind"], score, x, y, tw, th, interline, diagnostics, scale)
                     # 把这个峰周围压掉，继续找同一条带里的下一个谱号。
                     sx0 = max(0, loc[0] - tw // 2)
                     sx1 = min(result.shape[1], loc[0] + tw // 2)
@@ -383,14 +411,17 @@ def confirm(candidates, data, image, ask):
     return kept
 
 
-def scan(data, image, ask=None, confirm_candidates=True):
-    """扫描一页识别图，返回引擎漏认的谱号候选（不改 data、不改音高）。"""
+def scan(data, image, ask=None, confirm_candidates=True, diagnostics=None):
+    """扫描一页识别图，返回引擎漏认的谱号候选（不改 data、不改音高）。
+
+    diagnostics 为可选列表；传入时记录每个模板/尺度峰值的接受或拒绝原因。
+    """
     if not available():
         return []
     if cv2 is None or np is None:
         return []
     gray = np.asarray(image.convert("L"))
-    found = _match(gray, data)
+    found = _match(gray, data, diagnostics)
     if not found:
         return []
     client = None
@@ -411,13 +442,13 @@ def scan(data, image, ask=None, confirm_candidates=True):
     return found
 
 
-def scan_file(data, path, ask=None):
+def scan_file(data, path, ask=None, diagnostics=None):
     """pipeline 入口：从识别图读图并扫描；OpenCV 缺失时返回空列表。"""
     if not available():
         return []
     try:
         with Image.open(path) as image:
-            return scan(data, image, ask)
+            return scan(data, image, ask, diagnostics=diagnostics)
     except Exception as error:  # 扫描是保护性检查，读图失败至少不要让异常伪装成识别错误。
         print(f"clef-scan skipped: {error}", file=sys.stderr)
         return []
@@ -425,6 +456,8 @@ def scan_file(data, path, ask=None):
 
 def fixable(item):
     """够不够格自动重算：模型确认过，或模板匹配达到自动修正阈值。"""
+    if item.get("force_review"):
+        return False
     return bool(item.get("confirmed")) or _number(item.get("score")) >= AUTO_FIX_SCORE
 
 
@@ -434,8 +467,58 @@ def correctable(candidates):
 
 
 def uncorrectable(candidates):
-    """证据不足、只能拦下让人工确认的候选。"""
+    """证据不足、不能自动改音高的候选。"""
     return [item for item in candidates or [] if not fixable(item)]
+
+
+def suppress_uncertain_notes(data, candidates):
+    """给证据不足谱号影响范围内的音符打 skipLabel，返回本次跳过的音符数。
+
+    不确定的谱号只影响它之后的音符；从候选横坐标之后开始，到同一谱表下一个
+    已知谱号之前为止。这些音符保留在 notes 里供音高对账，但不打简谱标注。
+    """
+    uncertain = [item for item in candidates or [] if not fixable(item)]
+    if not uncertain:
+        return 0
+    interline = _number(data.get("interline"), 20.0) or 20.0
+    staves = {int(staff["id"]): staff for staff in data.get("staves") or [] if staff.get("id") is not None}
+    notes = data.get("notes") or []
+    total = 0
+    for item in uncertain:
+        staff_id = int(item.get("staff", -1))
+        x = _number(item.get("x"))
+        next_clef_x = None
+        staff = staves.get(staff_id)
+        if staff:
+            top = staff.get("top") or []
+            bottom = staff.get("bottom") or []
+            if top and bottom:
+                center_y = (sum(_number(value) for value in top) / len(top)
+                            + sum(_number(value) for value in bottom) / len(bottom)) / 2.0
+                for known in data.get("clefs") or []:
+                    if int(known.get("staffInPart", -1)) != int(item.get("staffInPart", -1)):
+                        continue
+                    if abs(_number(known.get("y")) - center_y) > 3.0 * interline:
+                        continue
+                    known_x = _number(known.get("x"))
+                    if known_x > x + 0.25 * interline and (next_clef_x is None or known_x < next_clef_x):
+                        next_clef_x = known_x
+        skipped = 0
+        for note in notes:
+            if int(note.get("staff", -1)) != staff_id:
+                continue
+            note_x = _number(note.get("chordX"))
+            if note_x <= x + 0.25 * interline:
+                continue
+            if next_clef_x is not None and note_x >= next_clef_x - 0.25 * interline:
+                continue
+            if note.get("skipLabel"):
+                continue
+            note["skipLabel"] = True
+            skipped += 1
+        item["skipped"] = skipped
+        total += skipped
+    return total
 
 
 def should_fail(candidates):
@@ -458,9 +541,10 @@ def warnings(candidates):
     result = []
     for item in candidates or []:
         prefix = CORRECTED_PREFIX if fixable(item) else PREFIX
+        skipped = f";skipped={int(item.get('skipped', 0))}" if "skipped" in item else ""
         result.append(
             prefix + f"measure={item['measure']};staff={item['staffInPart']};kind={item['kind']};"
-            + f"score={item['score']:.3f};confirmed={1 if item.get('confirmed') else 0}"
+            + f"score={item['score']:.3f};confirmed={1 if item.get('confirmed') else 0}" + skipped
         )
     return result
 

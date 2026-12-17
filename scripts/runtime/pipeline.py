@@ -42,7 +42,11 @@ from recognition_validation import blocking_unsupported, drop_heads, record_unre
 from preprocess import prepare as preprocess, PreprocessingUnavailable, IDENTITY
 from octaves import recover as recover_octaves, apply_to_notes, OctaveRecoveryUnavailable, OctaveEvidenceError
 from clef_review import review_file as review_clefs
-from clef_scan import scan_file as scan_clefs, should_fail as clefs_should_fail, uncorrectable as uncorrectable_clefs, should_correct as clefs_should_correct, override_spec as clef_override_spec, warnings as clef_warnings, describe as describe_clefs
+from clef_scan import scan_file as scan_clefs, warnings as clef_warnings, suppress_uncertain_notes, VERSION as CLEF_SCAN_VERSION
+from clef_timeline import build_clef_timeline, CLEF_TIMELINE_SCHEMA_VERSION
+from pitch_resolver import resolve_note_pitches, PITCH_RULE_VERSION
+from clef_gate import evaluate_clef_review, review_warnings
+from clef_font_detector import detect_clefs as detect_font_clefs, compare_with_engine as compare_font_clefs, merge_candidates as merge_clef_candidates, CLEF_FONT_DETECTOR_VERSION
 from music_font import resolve_font as resolve_music_font, AUDIVERIS_MUSIC_FAMILY_QNAME
 # 这个文件是 Worker 调用的流水线（pipeline）入口：一次任务要么识谱，要么按修订渲染标注。
 # 它只负责跑外部工具、搬运和校验文件；音高、简谱等乐理判断全在 C# 领域层。
@@ -130,8 +134,8 @@ try:
             validate(raw)
             manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
             # 引擎、预处理方式或源文件哈希变了就不能复用，否则产物口径不一致。
-            if manifest.get("engineKind", "audiveris") != args.engine or manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest["sourceSha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
-                raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, or music font")
+            if manifest.get("engineKind", "audiveris") != args.engine or manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest.get("clefTimelineVersion") != CLEF_TIMELINE_SCHEMA_VERSION or manifest.get("pitchRuleVersion") != PITCH_RULE_VERSION or manifest.get("clefScanVersion") != CLEF_SCAN_VERSION or manifest.get("fontDetectorVersion") != CLEF_FONT_DETECTOR_VERSION or manifest["sourceSha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
+                raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, music font, or clef pipeline")
             # 复用也打一行日志，方便排查这次任务为什么这么快。
             print("Reusing previously validated recognition for this immutable source")
         else:
@@ -186,29 +190,57 @@ try:
             notes_path = attempt / "notes-1.json"
             shutil.copyfile(notes_path, attempt / "engine-notes-1.json")
             # 视觉补检：Audiveris 会漏掉行中间的小号换谱号，漏掉后整段音高都会错。
-            # 先找候选；证据不足的候选直接拦下，绝不让错音高流到简谱里。
-            clef_candidates = scan_clefs(json.loads(notes_path.read_text(encoding="utf-8")), attempt / "recognition.png")
-            if clefs_should_fail(clef_candidates):
-                raise PipelineError("clef-missing", describe_clefs(uncorrectable_clefs(clef_candidates)))
-            # 证据够的候选交给 Java 适配器，用谱号覆盖表按同一套音高规则重算，而不是事后 ±12 移调。
-            clef_notices = []
-            if clefs_should_correct(clef_candidates):
-                spec = clef_override_spec(clef_candidates)
-                print(f"clef override: {spec}", flush=True)
-                # JVM 的 -D 参数必须放在主类 Audiveris 之前，否则会被当成 CLI 选项。
-                run(common[:-2] + [f"-Dmusicrecognition.clefOverrides={spec}"] + common[-2:] + ["-run", "musicrecognition.poc.ExportNotes", "--", attempt / "export-work.omr"])
-                clef_notices = clef_warnings(clef_candidates)
+            # 证据够的候选自动修正；证据不足的候选不拦整页，只跳过它影响段落的标注。
+            notes_data = json.loads(notes_path.read_text(encoding="utf-8"))
+            clef_diagnostics = []
+            clef_candidates = scan_clefs(notes_data, attempt / "recognition.png", diagnostics=clef_diagnostics)
+            if not clef_candidates and clef_diagnostics:
+                best = max(clef_diagnostics, key=lambda item: float(item.get("score", 0.0)))
+                print(
+                    f"clef scan: no candidate; best {best.get('kind')} score={best.get('score')} "
+                    f"x={best.get('x')} result={best.get('result')}",
+                    flush=True,
+                )
+            # 独立字体字形谱号检测：不依赖本页引擎谱号做模板，与引擎证据对账。
+            font_detections = []
+            font_conflicts = []
+            try:
+                font_detections = detect_font_clefs(notes_data, attempt / "recognition.png", app, music["family"])
+                font_check = compare_font_clefs(notes_data, font_detections)
+                font_conflicts = font_check["conflicts"]
+                clef_candidates = merge_clef_candidates(
+                    clef_candidates,
+                    font_check["missingCandidates"] + font_check["conflictCandidates"],
+                    float(notes_data.get("interline") or 20.0),
+                )
+            except Exception as error:
+                print(f"font clef detector skipped: {error}", flush=True)
+            # 统一谱号时间轴：引擎谱号、视觉候选和人工事件合成后，音高由 PitchResolver 精算。
+            clef_timeline = build_clef_timeline(notes_data, clef_candidates)
+            resolution = resolve_note_pitches(notes_data, clef_timeline)
+            notes_data["clefTimeline"] = clef_timeline
+            notes_path.write_text(json.dumps(notes_data, ensure_ascii=False), encoding="utf-8")
             # 从图像里找八度虚线证据，恢复 Audiveris 漏掉的高低八度。
             evidence = recover_octaves(notes_path, attempt / "recognition.png", attempt / "octave-repairs.json")
             # 把有证据的八度修复写回音符；没证据的音保持不变。
             notes = apply_to_notes(json.loads(notes_path.read_text(encoding="utf-8")), evidence)
+            # 证据不足的谱号候选：给其后、到下一个已知谱号前的音符打 skipLabel；
+            # C# 不把这些音放进校对快照，PDF 和界面都不标注它们，其余音符照常标注。
+            skipped = suppress_uncertain_notes(notes, clef_candidates)
+            if skipped:
+                print(f"clef uncertain notes skipped: {skipped}", flush=True)
+            review = evaluate_clef_review(notes, clef_timeline, clef_candidates, resolution=resolution, diagnostics=clef_diagnostics, suspicious=font_conflicts)
+            notes["clefTimeline"] = clef_timeline
+            notes["clefReview"] = review
+            clef_notices = clef_warnings(clef_candidates) + review_warnings(review)
             # 可选的大模型谱号抽查：只往 warnings 里加提示，不改音高；默认关闭。
             notes["warnings"] = list(notes.get("warnings", [])) + clef_notices + review_clefs(notes, attempt / "recognition.png")
+            (attempt / "clef-diagnostics.json").write_text(json.dumps({"schemaVersion": 1, "timeline": clef_timeline, "review": review, "resolution": resolution, "diagnostics": clef_diagnostics, "fontDetections": font_detections, "fontConflicts": font_conflicts}, ensure_ascii=False), encoding="utf-8")
             notes_path.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
             # 修复后再整体校验一次，确认数据仍然自洽。
             validate(attempt)
             # 记录 Audiveris 版本、预处理方式和耗时，写进 manifest。
-            (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
+            (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
             attempt.rename(raw)
     else:
         # 渲染模式：必须有修订号（version）、C# 算好的简谱标注（label）和字体。

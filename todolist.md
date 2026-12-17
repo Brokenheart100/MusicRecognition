@@ -1,5 +1,7 @@
 # MusicRecognition 待办清单
 
+> 谱号识别新架构的实施任务另见 [谱号识别架构待办](docs/recognition/clef-architecture-todolist.md)。
+
 - 更新时间：2026-12-09
 - 分支：`feat/local-audiveris-bootstrap`
 - HEAD：`ab0df1f`

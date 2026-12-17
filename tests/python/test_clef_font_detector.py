@@ -1,0 +1,62 @@
+"""独立字体谱号检测器的对账、合并和复核测试。"""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
+from clef_font_detector import compare_with_engine, merge_candidates
+from clef_scan import fixable
+
+
+def data():
+    return {
+        "interline": 18,
+        "staves": [{"id": 1, "system": 1, "left": 100, "right": 1000, "top": [100, 100], "bottom": [171, 171]}],
+        "clefs": [{"staffInPart": 0, "shape": "BASS F_CLEF", "grade": 0.8, "x": 110.0, "y": 135.5, "w": 50, "h": 65}],
+        "notes": [{"staff": 1, "staffInPart": 0, "measure": 1, "chordX": 500.0}],
+    }
+
+
+def detection(x, kind, score=0.7):
+    return {"staff": 1, "staffInPart": 0, "system": 1, "x": x, "y": 135.5, "w": 36, "h": 94,
+            "kind": kind, "score": score, "scale": 0.7, "source": "font"}
+
+
+class FontDetectorTests(unittest.TestCase):
+    def test_known_clef_is_matched_without_conflict(self):
+        result = compare_with_engine(data(), [detection(110.5, "bass")])
+        self.assertEqual(result["missingCandidates"], [])
+        self.assertEqual(result["conflicts"], [])
+
+    def test_missing_clef_becomes_candidate(self):
+        result = compare_with_engine(data(), [detection(400.0, "treble", 0.68)])
+        self.assertEqual(len(result["missingCandidates"]), 1)
+        self.assertEqual(result["missingCandidates"][0]["measure"], 1)
+        self.assertEqual(result["missingCandidates"][0]["kind"], "treble")
+
+    def test_known_clef_kind_conflict_becomes_force_review_candidate(self):
+        result = compare_with_engine(data(), [detection(112.0, "treble", 0.8)])
+        self.assertEqual(len(result["conflicts"]), 1)
+        self.assertEqual(result["conflicts"][0]["code"], "clef_conflict")
+        self.assertTrue(result["conflictCandidates"][0]["force_review"])
+
+    def test_courtesy_detection_without_following_notes_is_ignored(self):
+        result = compare_with_engine(data(), [detection(950.0, "bass", 0.72)])
+        self.assertEqual(result["missingCandidates"], [])
+        self.assertEqual(result["conflicts"], [])
+
+    def test_merge_keeps_higher_score_and_force_review(self):
+        existing = [{"staff": 1, "x": 400.0, "kind": "treble", "score": 0.663, "measure": 1}]
+        extra = [{"staff": 1, "x": 401.0, "kind": "treble", "score": 0.687, "measure": 1, "source": "font"},
+                 {"staff": 1, "x": 700.0, "kind": "bass", "score": 0.72, "measure": 2, "force_review": True}]
+        merged = merge_candidates(existing, extra, 18.0)
+        self.assertEqual(len(merged), 2)
+        self.assertEqual(merged[0]["score"], 0.687)
+        self.assertTrue(merged[1]["force_review"])
+
+    def test_force_review_candidate_is_not_auto_accepted(self):
+        self.assertFalse(fixable({"score": 0.9, "confirmed": False, "force_review": True}))
+
+
+if __name__ == "__main__":
+    unittest.main()

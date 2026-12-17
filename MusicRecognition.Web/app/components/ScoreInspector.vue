@@ -60,12 +60,12 @@ const unrecognizedHeads = computed(() => {
   return (store.revision?.score.warnings ?? []).reduce((count, warning) =>
     warning.startsWith(prefix) ? Math.max(count, Number(warning.slice(prefix.length)) || 0) : count, 0)
 })
-// AI 谱号抽查的结果：识别阶段可选调用大模型复核低把握谱号，只产出提示，不改音高。
-type ClefNotice = { measure: number; staff: number; kind: string; verdict: 'missing' | 'mismatch' | 'corrected'; model?: string; grade: number; confidence: number; score: number; confirmed: boolean }
-// 两类谱号警告都是结构化文本（clef-review:key=value;...），这里拆成界面能直接用的字段。
-// clef-corrected 表示已按补认到的谱号重算音高；clef-review 表示 AI 抽查觉得原谱号可疑。
+// 自动补检和 AI 谱号抽查的结果：前者可能跳过不确定段落，后者只提示、不改音高。
+type ClefNotice = { measure: number; staff: number; kind: string; verdict: 'missing' | 'mismatch' | 'corrected' | 'skipped'; model?: string; grade: number; confidence: number; score: number; confirmed: boolean; skipped: number }
+// 三类谱号警告都是结构化文本（clef-xxx:key=value;...），这里拆成界面能直接用的字段。
+// clef-corrected 表示已按补认到的谱号重算音高；clef-missing 表示把握不足、该段已跳过标注；clef-review 表示 AI 抽查觉得原谱号可疑。
 function parseClefNotice(warning: string): ClefNotice | null {
-  const prefix = warning.startsWith('clef-corrected:') ? 'clef-corrected:' : warning.startsWith('clef-review:') ? 'clef-review:' : null
+  const prefix = warning.startsWith('clef-corrected:') ? 'clef-corrected:' : warning.startsWith('clef-review:') ? 'clef-review:' : warning.startsWith('clef-missing:') ? 'clef-missing:' : null
   if (!prefix) return null
   const fields: Record<string, string> = {}
   for (const part of warning.slice(prefix.length).split(';')) {
@@ -73,18 +73,20 @@ function parseClefNotice(warning: string): ClefNotice | null {
     if (key && value !== undefined) fields[key] = value
   }
   const corrected = prefix === 'clef-corrected:'
+  const skipped = prefix === 'clef-missing:'
   const measure = Number(fields.measure)
   const staff = Number(fields.staff)
-  const kind = corrected ? fields.kind : fields.engine
+  const kind = fields.kind || fields.engine
   if (!Number.isInteger(measure) || !Number.isInteger(staff) || !kind) return null
   return {
     measure, staff, kind,
-    verdict: corrected ? 'corrected' : fields.verdict === 'mismatch' ? 'mismatch' : 'missing',
+    verdict: corrected ? 'corrected' : skipped ? 'skipped' : fields.verdict === 'mismatch' ? 'mismatch' : 'missing',
     model: fields.model,
     grade: Number(fields.grade) || 0,
     confidence: Number(fields.confidence) || 0,
     score: Number(fields.score) || 0,
     confirmed: fields.confirmed === '1',
+    skipped: Number(fields.skipped) || 0,
   }
 }
 // 谱号英文标识转成当前语言的名称；未知值原样显示，方便排查新谱号。
@@ -94,8 +96,9 @@ function clefName(kind: string | undefined) {
 }
 // 把结构化提示翻成一句人话：是“根本没谱号”还是“谱号认错了”。
 function clefMessage(notice: ClefNotice) {
-  const values = { measure: notice.measure, staff: notice.staff + 1, kind: clefName(notice.kind), engine: clefName(notice.kind), grade: notice.grade.toFixed(2), confidence: notice.confidence.toFixed(2), score: notice.score.toFixed(2) }
+  const values = { measure: notice.measure, staff: notice.staff + 1, kind: clefName(notice.kind), engine: clefName(notice.kind), grade: notice.grade.toFixed(2), confidence: notice.confidence.toFixed(2), score: notice.score.toFixed(2), count: notice.skipped }
   if (notice.verdict === 'corrected') return t('inspector.clefCorrected', values)
+  if (notice.verdict === 'skipped') return t('inspector.clefSkipped', values)
   return notice.verdict === 'mismatch'
     ? t('inspector.clefReviewMismatch', { ...values, model: clefName(notice.model) })
     : t('inspector.clefReviewMissing', values)

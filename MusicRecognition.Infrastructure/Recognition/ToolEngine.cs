@@ -300,7 +300,10 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         using var document = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(raw, "notes-1.json"), ct));
         var root = document.RootElement;
         // 逐条把 JSON 音符转成 Note：音高、坐标、所属小节/声部组/五线谱/声部。
-        var notes = root.GetProperty("notes").EnumerateArray().Select(n =>
+        // 谱号不确定段落的音符仍留在 raw 中参与音高对账，但不进入校对快照，也不生成简谱标注。
+        var notes = root.GetProperty("notes").EnumerateArray()
+            .Where(n => !(n.TryGetProperty("skipLabel", out var skipLabel) && skipLabel.ValueKind == JsonValueKind.True))
+            .Select(n =>
         {
             // Pitch = 音名 + 升降号（alter）+ 八度，是乐理层认识的音高表示。
             var pitch = new Pitch(Enum.Parse<Step>(n.GetProperty("step").GetString()!), n.GetProperty("alter").GetInt32(), n.GetProperty("octave").GetInt32());

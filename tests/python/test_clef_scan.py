@@ -9,7 +9,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
 from clef_scan import (AUTO_FIX_SCORE, CORRECTED_PREFIX, PREFIX, SCALES, _append_candidate,
     _has_notes_after, _near_known, _near_notehead, _next_system_has_clef, confirm, describe,
-    fixable, override_spec, scan, should_correct, should_fail, templates, uncorrectable, warnings)
+    fixable, override_spec, scan, should_correct, should_fail, suppress_uncertain_notes, templates, uncorrectable, warnings)
 
 
 def candidate(**overrides):
@@ -98,6 +98,64 @@ class NoteheadProximityTests(unittest.TestCase):
             {"staff": 6, "chordX": 580.5, "bounds": [570, 1568, 21, 18]},
         ]}, 6, 597.0, 18.0, y=1629.0, w=36.0, h=94.0))
 
+    @staticmethod
+    def _task_3267a9_data():
+        # 任务 3267a905a63c4771aefcee0403251e60 的真实几何：前音 D4(x=1675) 在
+        # 五线谱上方，行中高音谱号候选在 x=1690、y=2627、h=94，二者纵向不重叠。
+        return {
+            "interline": 18,
+            "notes": [
+                {"staff": 8, "staffInPart": 1, "measure": 8, "chordX": 1675.0,
+                 "bounds": [1665, 2548, 21, 18]},
+                {"staff": 8, "staffInPart": 1, "measure": 8, "chordX": 1722.0,
+                 "bounds": [1712, 2645, 21, 18]},
+            ],
+            "clefs": [],
+            "staves": [{"id": 8, "system": 4, "left": 153, "right": 2329,
+                        "top": [2584, 2584], "bottom": [2655, 2655]}],
+        }
+
+    def test_previous_high_note_does_not_reject_inline_clef(self):
+        data = self._task_3267a9_data()
+        self.assertFalse(_near_notehead(data, 8, 1690.0, 18.0, y=2627.0, w=36.0, h=94.0))
+
+    def test_task_inline_clef_candidate_is_kept_by_append(self):
+        data = self._task_3267a9_data()
+        band = {"staff": 8, "staffInPart": 1, "system": 4, "left": 153, "right": 2329,
+                "top": 2584, "bottom": 2655}
+        found = []
+        diagnostics = []
+        reason = _append_candidate(found, data, band, "treble", 0.694,
+                                   1690.0, 2627.0, 36.0, 94.0, 18.0,
+                                   diagnostics=diagnostics)
+        self.assertIsNone(reason)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["measure"], 8)
+        self.assertEqual(found[0]["kind"], "treble")
+        self.assertEqual(found[0]["x"], 1690.0)
+        self.assertEqual(found[0]["score"], 0.694)
+        self.assertEqual(diagnostics[-1]["result"], "accepted")
+
+    def test_rejection_records_reason(self):
+        data = {
+            "interline": 19,
+            "notes": [{"staff": 6, "staffInPart": 1, "measure": 8, "chordX": 384.0,
+                       "bounds": [374, 2358, 20, 20]}],
+            "clefs": [],
+            "staves": [{"id": 6, "system": 3, "left": 225, "right": 2279,
+                        "top": [2322], "bottom": [2399]}],
+        }
+        band = {"staff": 6, "staffInPart": 1, "system": 3, "left": 225, "right": 2279,
+                "top": 2322, "bottom": 2399}
+        found = []
+        diagnostics = []
+        reason = _append_candidate(found, data, band, "bass", 0.611,
+                                   384.0, 2369.5, 43.0, 47.0, 19.0,
+                                   diagnostics=diagnostics)
+        self.assertEqual(found, [])
+        self.assertEqual(reason, "near_notehead")
+        self.assertEqual(diagnostics[-1]["result"], "near_notehead")
+
     def test_candidate_with_clef_spacing_is_kept(self):
         found = []
         data = {
@@ -125,6 +183,67 @@ class NoteheadProximityTests(unittest.TestCase):
                 "top": 2322, "bottom": 2399}
         _append_candidate(found, data, band, "bass", 0.611, 370.5, 2369.5, 43.0, 47.0, 19.0)
         self.assertEqual(found, [])
+
+
+class VerticalAlignmentTests(unittest.TestCase):
+    def _data(self):
+        return {
+            "interline": 24,
+            "notes": [{"staff": 10, "staffInPart": 1, "measure": 21, "chordX": 503.0,
+                       "bounds": [502, 3940, 30, 24]}],
+            "clefs": [],
+            "staves": [{"id": 10, "system": 5, "left": 239, "right": 3161,
+                        "top": [3904, 3904], "bottom": [3998, 3998]}],
+        }
+
+    def _band(self):
+        return {"staff": 10, "staffInPart": 1, "system": 5, "left": 239, "right": 3161,
+                "top": 3904, "bottom": 3998}
+
+    def test_candidate_shifted_one_interline_is_rejected(self):
+        # 模板自带谱线；下移一个行距后会重新对齐谱线，装饰线可能被误判成谱号。
+        found = []
+        _append_candidate(found, self._data(), self._band(), "bass", 0.611,
+                          446.0, 3967.5, 64.0, 83.0, 24.0)
+        self.assertEqual(found, [])
+
+    def test_candidate_centered_on_staff_is_kept(self):
+        found = []
+        _append_candidate(found, self._data(), self._band(), "bass", 0.611,
+                          446.0, 3943.5, 64.0, 83.0, 24.0)
+        self.assertEqual(len(found), 1)
+
+
+class CandidateHeightTests(unittest.TestCase):
+    def _data(self):
+        return {
+            "interline": 18,
+            "notes": [{"staff": 8, "staffInPart": 1, "measure": 8, "chordX": 2000.0,
+                       "bounds": [1990, 2600, 21, 18]}],
+            "clefs": [],
+            "staves": [{"id": 8, "system": 4, "left": 153, "right": 2329,
+                        "top": [2584, 2584], "bottom": [2655, 2655]}],
+        }
+
+    def _band(self):
+        return {"staff": 8, "staffInPart": 1, "system": 4, "left": 153, "right": 2329,
+                "top": 2584, "bottom": 2655}
+
+    def test_full_size_treble_height_is_kept(self):
+        found = []
+        _append_candidate(found, self._data(), self._band(), "treble", 0.72,
+                          1000.0, 2619.5, 48.0, 126.0, 18.0)
+        self.assertEqual(len(found), 1)
+
+    def test_oversized_clef_height_is_rejected_with_reason(self):
+        found = []
+        diagnostics = []
+        reason = _append_candidate(found, self._data(), self._band(), "treble", 0.72,
+                                   1000.0, 2619.5, 53.0, 140.0, 18.0,
+                                   diagnostics=diagnostics)
+        self.assertEqual(found, [])
+        self.assertEqual(reason, "height_out_of_range")
+        self.assertEqual(diagnostics[-1]["result"], "height_out_of_range")
 
 
 class CourtesyClefTests(unittest.TestCase):
@@ -233,6 +352,67 @@ class ConfirmTests(unittest.TestCase):
         self.assertEqual(len(kept), 1)
         self.assertFalse(fixable(kept[0]))
         self.assertTrue(should_fail(kept))
+
+
+class UncertainNoteTests(unittest.TestCase):
+    def _data(self):
+        return {
+            "interline": 24,
+            "staves": [{"id": 10, "system": 5, "left": 239, "right": 3161,
+                        "top": [3904, 3904], "bottom": [3998, 3998]}],
+            "clefs": [
+                {"measure": 21, "staffInPart": 1, "y": 3943.5, "x": 290},
+                {"measure": 21, "staffInPart": 1, "y": 3943.5, "x": 900},
+            ],
+            "notes": [
+                {"interId": 1, "staff": 10, "staffInPart": 1, "measure": 21, "chordX": 280.0},
+                {"interId": 2, "staff": 10, "staffInPart": 1, "measure": 21, "chordX": 503.0},
+                {"interId": 3, "staff": 10, "staffInPart": 1, "measure": 21, "chordX": 700.0},
+                {"interId": 4, "staff": 10, "staffInPart": 1, "measure": 21, "chordX": 1000.0},
+            ],
+        }
+
+    def test_uncertain_clef_skips_notes_until_next_known_clef(self):
+        data = self._data()
+        items = [candidate(measure=21, staff=10, staffInPart=1, kind="bass",
+                           score=0.611, x=446.0, y=3967.5)]
+        self.assertEqual(suppress_uncertain_notes(data, items), 2)
+        self.assertEqual([bool(note.get("skipLabel")) for note in data["notes"]],
+                         [False, True, True, False])
+        self.assertEqual(items[0]["skipped"], 2)
+        self.assertIn("skipped=2", warnings(items)[0])
+
+    def test_confident_clef_does_not_skip_notes(self):
+        data = self._data()
+        items = [candidate(measure=21, staff=10, staffInPart=1, kind="bass",
+                           score=0.8, x=446.0, y=3943.5)]
+        self.assertEqual(suppress_uncertain_notes(data, items), 0)
+        self.assertFalse(any(note.get("skipLabel") for note in data["notes"]))
+        self.assertNotIn("skipped", items[0])
+
+    def test_task_inline_clef_candidate_skips_following_notes(self):
+        # 任务 3267a905a63c4771aefcee0403251e60：x=1690 的低置信候选应跳过
+        # x=1722..2175 的 12 个音，直到下一个已知谱号 x=2303 之前。
+        xs = [1722.0, 1758.0, 1795.0, 1868.0, 1905.0, 1941.0, 1978.0,
+              2014.0, 2050.0, 2087.0, 2131.0, 2175.0]
+        data = {
+            "interline": 18,
+            "staves": [{"id": 8, "system": 4, "left": 153, "right": 2329,
+                        "top": [2584, 2584], "bottom": [2655, 2655]}],
+            "clefs": [{"measure": 8, "staffInPart": 1, "x": 2303.0,
+                       "y": 2610.5, "w": 38}],
+            "notes": [{"interId": 0, "staff": 8, "staffInPart": 1, "measure": 8,
+                       "chordX": 1675.0}]
+                     + [{"interId": i + 1, "staff": 8, "staffInPart": 1, "measure": 8,
+                         "chordX": value} for i, value in enumerate(xs)],
+        }
+        items = [candidate(measure=8, staff=8, staffInPart=1, kind="treble",
+                           score=0.694, x=1690.0, y=2627.0, w=36.0, h=94.0)]
+        self.assertEqual(suppress_uncertain_notes(data, items), 12)
+        self.assertFalse(data["notes"][0].get("skipLabel"))
+        self.assertTrue(all(note.get("skipLabel") for note in data["notes"][1:]))
+        self.assertEqual(items[0]["skipped"], 12)
+        self.assertIn("skipped=12", warnings(items)[0])
 
 
 class PolicyTests(unittest.TestCase):
