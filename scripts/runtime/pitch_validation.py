@@ -100,7 +100,7 @@ def validate_pitches(data, mxl, bindings=None, xml_root=None, allow_missing_assi
         # 谱号被视觉修正过的音符，step/alter/octave 已经是重算后的音高；
         # 和 MusicXML 对账时要用修正前的引擎原值，否则会误报“两边不一致”。
         def written_pitch(note):
-            if note.get("clefOverride") == 1:
+            if note.get("clefOverride") == 1 and not data.get("musicxmlTimelineVersion"):
                 return note.get("sourceStep"), note.get("engineAlter", note["alter"]), note.get("sourceOctave")
             return note["step"], note["alter"], note["writtenOctave"]
         # 候选边：音名、升降、八度对得上，且声部兼容（引擎 0 表示通配）。

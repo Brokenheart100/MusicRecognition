@@ -47,6 +47,7 @@ from clef_timeline import build_clef_timeline, CLEF_TIMELINE_SCHEMA_VERSION
 from pitch_resolver import resolve_note_pitches, PITCH_RULE_VERSION
 from clef_gate import evaluate_clef_review, review_warnings
 from clef_font_detector import detect_clefs as detect_font_clefs, compare_with_engine as compare_font_clefs, merge_candidates as merge_clef_candidates, CLEF_FONT_DETECTOR_VERSION
+from musicxml_timeline import apply_timeline_to_musicxml, MUSICXML_TIMELINE_VERSION
 from music_font import resolve_font as resolve_music_font, AUDIVERIS_MUSIC_FAMILY_QNAME
 # 这个文件是 Worker 调用的流水线（pipeline）入口：一次任务要么识谱，要么按修订渲染标注。
 # 它只负责跑外部工具、搬运和校验文件；音高、简谱等乐理判断全在 C# 领域层。
@@ -134,7 +135,7 @@ try:
             validate(raw)
             manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
             # 引擎、预处理方式或源文件哈希变了就不能复用，否则产物口径不一致。
-            if manifest.get("engineKind", "audiveris") != args.engine or manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest.get("clefTimelineVersion") != CLEF_TIMELINE_SCHEMA_VERSION or manifest.get("pitchRuleVersion") != PITCH_RULE_VERSION or manifest.get("clefScanVersion") != CLEF_SCAN_VERSION or manifest.get("fontDetectorVersion") != CLEF_FONT_DETECTOR_VERSION or manifest["sourceSha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
+            if manifest.get("engineKind", "audiveris") != args.engine or manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest.get("clefTimelineVersion") != CLEF_TIMELINE_SCHEMA_VERSION or manifest.get("pitchRuleVersion") != PITCH_RULE_VERSION or manifest.get("clefScanVersion") != CLEF_SCAN_VERSION or manifest.get("fontDetectorVersion") != CLEF_FONT_DETECTOR_VERSION or manifest.get("musicxmlTimelineVersion") != MUSICXML_TIMELINE_VERSION or manifest["sourceSha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
                 raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, music font, or clef pipeline")
             # 复用也打一行日志，方便排查这次任务为什么这么快。
             print("Reusing previously validated recognition for this immutable source")
@@ -236,11 +237,23 @@ try:
             # 可选的大模型谱号抽查：只往 warnings 里加提示，不改音高；默认关闭。
             notes["warnings"] = list(notes.get("warnings", [])) + clef_notices + review_clefs(notes, attempt / "recognition.png")
             (attempt / "clef-diagnostics.json").write_text(json.dumps({"schemaVersion": 1, "timeline": clef_timeline, "review": review, "resolution": resolution, "diagnostics": clef_diagnostics, "fontDetections": font_detections, "fontConflicts": font_conflicts}, ensure_ascii=False), encoding="utf-8")
+            # 用统一 ClefTimeline 同步 MusicXML 预览：重写 clefOverride 音高并插入行中谱号。
+            musicxml_report = apply_timeline_to_musicxml(
+                attempt / "score.mxl",
+                notes,
+                clef_timeline,
+                allow_missing_assigned=bool(notes.get("unsupported")),
+            )
+            if musicxml_report.get("changed"):
+                (attempt / "musicxml-timeline.json").write_text(
+                    json.dumps({"schemaVersion": MUSICXML_TIMELINE_VERSION, **musicxml_report}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
             notes_path.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
             # 修复后再整体校验一次，确认数据仍然自洽。
             validate(attempt)
             # 记录 Audiveris 版本、预处理方式和耗时，写进 manifest。
-            (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
+            (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"musicxmlTimelineVersion":MUSICXML_TIMELINE_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
             attempt.rename(raw)
     else:
         # 渲染模式：必须有修订号（version）、C# 算好的简谱标注（label）和字体。

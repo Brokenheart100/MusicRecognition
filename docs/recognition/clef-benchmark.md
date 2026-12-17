@@ -55,6 +55,13 @@ python tools/evaluation/clef_benchmark.py --annotations <annotations.json> --mod
 python tools/evaluation/clef_benchmark.py --annotations <annotations.json> --mode product --output <product.json>
 ```
 
+## 人工标注与对比工具
+
+- `python tools/evaluation/clef_annotate.py --task-dir <任务目录> --output <annotation.json> --html <review.html>`：读取 `raw/notes-1.json` 的 `clefTimeline`（缺失时退回引擎 `clefs`），按系统/谱表预填 clef 位置、种类、大小、courtesy、角色和来源；`--html` 生成本地只读表格 + base64 裁剪图 + 可编辑 JSON 文本框，人工修改后下载 JSON。预填页 `reviewed=false`，必须人工复核，不能直接当作真值。
+- 外部引擎/模型的预测可由调用方先写成页面 `externalPredictions`：`{"name": {"events": [{"staff": 1, "x": 115.0, "kind": "bass"}], "status": "pass", "meta": {"name": "name", "version": "..."}}}`，或提供按页面 ID 命名的 JSON 文件目录（`page["externalPredictions"]["name"]` 可为对象或路径）。
+- `python tools/evaluation/clef_compare.py --annotations <annotation.json> --adapters audiveris,font-detector,product,external:name --output <report.json>`：在同一份人工注解上运行多个统一适配器，输出版本、耗时、召回、精确、种类、音高、NeedsReview、静默错误等报告。
+- 两步流程：先完成 `reviewed=true` 的人工注解，再运行 `clef_compare.py`；未复核的预填结果不能作为验收数据。
+
 ## 初版样本池
 
 初版候选池共 22 页，来自本机 `output/backend` 的真实任务；按字体与已观察到的困难形态分组，后续再补充人工谱号/音高真值。

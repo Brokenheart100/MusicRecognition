@@ -86,5 +86,6 @@ Audiveris 还有一个更难发现的毛病：行中间的小号换谱号整个�
 - 独立字体检测器：新增 `scripts/runtime/clef_font_detector.py`，从 Audiveris 自带 Bravura/Leland/Primus 字体渲染 treble/bass 字形，去谱线后多尺度匹配（0.65–1.10 共 8 档，阈值 0.60），覆盖无音符谱表并输出 courtesy 过滤；3 个真实任务上检出全部 38 个参考谱号，另发现 9 个经放大核对的真实漏认谱号，阈值 0.60 下无假阳性；pipeline 将字体候选与 clef_scan 合并，并把冲突写入门禁。实现验证：3267a9、5737968、93a56e98 分别有 14/22/11 个字体检测，对账后 2/6/1 个漏认候选、0 个冲突；3267a9 pipeline 的 `fontDetections=14`、`fontConflicts=0`。
 - pipeline 不再向 `ExportNotes` 传 `clefOverrides` 覆盖表；音高改由 Python `PitchResolver` 基于引擎写出的音高、引擎谱号时间轴和权威时间轴重算，`manifest.json` 增加 `clefTimelineVersion`、`pitchRuleVersion`、`clefScanVersion`、`fontDetectorVersion` 并阻止旧缓存复用。
 - 真实任务 `3267a905a63c4771aefcee0403251e60` 的临时任务流水线复跑退出码 0：`clefReview.status=needs_review`，两条 `uncertain_clef_candidate`（measure 3 / staff 4 与 measure 8 / staff 8），共 18 个 `skipLabel`，`clefOverride=1` 为 0，`resolution` 为 300 resolved / 0 changed / 0 unresolved；`warnings` 中两条 `clef-*`。
-- 测试：`test_clef_font_detector.py` 为 6 passed；全量 `python -m pytest tests/python -q` 为 185 passed、13 subtests passed。
-- 尚未完成：人工真值与完整引擎/模型对比（C2.1/C2.4）；MusicXML 预览仍由引擎 `score.mxl` 提供（C3.5）；人工按谱号校对界面留 C5。
+- MusicXML 预览统一（C3.5）：新增 `scripts/runtime/musicxml_timeline.py`，重写 clefOverride 音符的 `<pitch>` 并在受影响音符前插入带正确 `number` 的 `<clef>`；真实任务 3267a9 用 confirmed active 候选复测，changedPitches=9、insertedClefs=1、目标为 `clef number=2`，`validate_pitches` 通过；`pitch_validation.py` 按 `musicxmlTimelineVersion` 标记使用最终音高对账。
+- 测试：`test_musicxml_timeline.py`、`test_clef_annotate.py`、`test_clef_adapters.py` 共 13 passed；全量 `python -m pytest tests/python -q` 为 198 passed、13 subtests passed。
+- 尚未完成：人工真值与完整引擎/模型对比（C2.1/C2.4）；人工按谱号校对界面留 C5。C2.1 的预填/复核工具和 C2.4 的适配器/对比入口已落地，仍需人工复核与外部候选模型。

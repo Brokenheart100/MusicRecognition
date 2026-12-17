@@ -1,7 +1,7 @@
 # 谱号识别新架构实施待办
 
 日期：2026-12-16
-状态：C1 已完成；C2 部分完成（C2.1/C2.4 待补人工基准和外部模型）；C3 主链路已实现（C3.5 MusicXML 未统一）；C4 门禁已实现；C5/C6 待执行。与 [谱号识别新架构](clef-architecture.md) 配套。
+状态：C1、C3、C4 已完成；C2 部分完成（C2.1 待人工标注，C2.4 待外部候选模型）；C5/C6 待执行。与 [谱号识别新架构](clef-architecture.md) 配套。
 说明：本清单只覆盖谱号识别新架构的落地，不替换或重复根目录 `todolist.md` 中的其他阶段待办。每项完成后再勾选。
 
 ## 已完成
@@ -30,10 +30,10 @@
 
 ## C2 基准与选型
 
-- [ ] **C2.1 确定基准样本**：初版 22 页候选池已写入 `docs/recognition/clef-benchmark.md`（Bravura 10 页、Leland 12 页）；真实人工标注、Primus 真实页和 Opus 逐页覆盖仍缺，保留未完成。
+- [ ] **C2.1 确定基准样本**：22 页候选池已写入 `docs/recognition/clef-benchmark.md`（Bravura 10 页、Leland 12 页），并新增 `tools/evaluation/clef_annotate.py` 生成带裁剪图的预填草稿和可编辑 JSON 复核页；真实人工复核、Primus 真实页和 Opus 逐页覆盖仍缺，保留未完成。
 - [x] **C2.2 定义标注格式**：在 `docs/recognition/clef-benchmark.md` 定义注解 schema、事件字段、生效区间和人工修改规则；可选 `notes` 真值按 `interId` 核对。
 - [x] **C2.3 建立评估脚本**：新增 `tools/evaluation/clef_benchmark.py` 和单测，支持 engine/product 对比，计算召回、精确、种类、音高、NeedsReview、静默错误、单页平均耗时并按形态分组。
-- [ ] **C2.4 引擎/模型对比**：已完成 Audiveris 5.11.0 与自研字体检测器的 3 页对比（见 clef-benchmark.md）；升级版 Audiveris、其他 OMR 引擎和训练模型没有可用或已授权候选，未执行。
+- [ ] **C2.4 引擎/模型对比**：已新增 `clef_adapters.py` / `clef_compare.py` 统一对比入口，并完成 Audiveris 5.11.0 与自研字体检测器的 3 页对比；升级版 Audiveris、其他 OMR 引擎和训练模型没有可用或已授权候选，未执行。
 - [x] **C2.5 形成选型结论**：当前选择 Audiveris + 独立视觉补检 + ClefTimeline + 唯一 PitchResolver + NeedsReview 门禁；暂不引入新引擎或训练正式模型，选型依据和缺口写入 `clef-benchmark.md`。
 - [x] **C2.6 数据计划**：在 `clef-benchmark.md` 记录真实页标注、字体合成样本、按作品/页面隔离划分、隐私和许可证约束。
 
@@ -43,9 +43,9 @@
 - [x] **C3.2 决定落盘位置与兼容策略**：写入 `raw/notes-1.json` 的 `clefTimeline`，同时保留引擎原始 `clefs` 证据；`manifest.json` 增加 `clefTimelineVersion`、`pitchRuleVersion`、`clefScanVersion`，旧缓存缺字段时不被复用。
 - [x] **C3.3 增加专用谱号识别适配器**：新增 clef_font_detector.py，三字体渲染 treble/bass 字形、多尺度扫描、包含无音符谱表、courtesy 过滤，并与引擎证据对账（缺失候选、冲突/强制复核候选）；clef_scan 保留为补充证据。
 - [x] **C3.4 泛化谱号种类**：`pitch_resolver.py` 支持 treble/bass/alto/tenor 的谱表相对位置重算；baritone、未知和八度谱号变体显式进入 NeedsReview 并跳过音高；当前视觉候选仍只产生 treble/bass。
-- [ ] **C3.5 统一 `PitchResolver`**：`raw/notes-1.json` 和简谱标注已统一由 `pitch_resolver.py` 重算（支持调号、临时升降和八度记号，换谱号不做事后移调）；MusicXML 预览仍使用引擎 `score.mxl`，尚未统一，保留未完成。
+- [x] **C3.5 统一 `PitchResolver`**：`raw/notes-1.json` 和简谱标注已统一由 `pitch_resolver.py` 重算；新增 `musicxml_timeline.py`，重写 clefOverride 音符的 `<pitch>` 并在受影响音符前插入带正确 staff number 的 `<clef>`，校验按 patched MusicXML 对账；真实任务强制 active 候选复测通过（changedPitches=9、insertedClefs=1、clef number=2、validate_pitches 通过）。
 - [x] **C3.6 收敛旧实现**：pipeline 不再向 `ExportNotes` 传 `clefOverrides` 覆盖表，改由 Python `PitchResolver` 统一重算 notes；`ExportNotes` 旧覆盖代码保留待 C6 清理，MusicXML 差异边界记录在 C3.5。
-- [x] **C3.7 版本与缓存**：`clefScanVersion=2`、`clefTimelineVersion=1`、`pitchRuleVersion=1` 写入 manifest 并参与 `raw` 复用检查；当前尚无外部模型哈希。
+- [x] **C3.7 版本与缓存**：`clefScanVersion=2`、`clefTimelineVersion=1`、`pitchRuleVersion=1`、`fontDetectorVersion=1`、`musicxmlTimelineVersion=1` 写入 manifest 并参与 `raw` 复用检查；当前尚无外部模型哈希。
 
 ## C4 证据融合与门禁
 
@@ -53,7 +53,7 @@
 - [x] **C4.2 实现双证据与冲突规则**：时间轴合并引擎与视觉补检证据；`validate_timeline` 检查行首缺失、不支持的谱号和同位置冲突，低置信候选与冲突进入 NeedsReview；独立检测器缺口见 C3.3。
 - [x] **C4.3 高召回候选扫描**：独立字体检测器使用阈值 0.60（3 页验证：38/38 参考谱号，另有 9 个经放大核对为真实谱号的额外候选；0.50 出现非谱号误报），缺失/冲突都与引擎对账；仍不保证低于阈值的所有漏报。
 - [x] **C4.4 结构化诊断与 API 契约**：`notes-1.json` 写入 `clefTimeline`、`clefReview`（状态、原因、pendingCandidates、resolution），并另存 `clef-diagnostics.json`；现有 warning 契约未变，未改 OpenAPI/SDK，人工修改接口留 C5。
-- [x] **C4.5 门禁测试**：新增 `tests/python/test_clef_timeline.py`、`test_clef_font_detector.py`，覆盖缺失音高跳过、低置信候选、冲突、不支持谱号、行首缺谱号、字体候选对账、merge 和 forced review；`python -m pytest tests/python -q` 为 185 passed、13 subtests passed。
+- [x] **C4.5 门禁测试**：新增 `tests/python/test_clef_timeline.py`、`test_clef_font_detector.py`，覆盖缺失音高跳过、低置信候选、冲突、不支持谱号、行首缺谱号、字体候选对账、merge 和 forced review；`python -m pytest tests/python -q` 为 198 passed、13 subtests passed。
 
 ## C5 校对工作台
 
