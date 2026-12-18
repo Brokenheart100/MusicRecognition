@@ -24,6 +24,22 @@ def load_annotation(path):
     return pages
 
 
+def require_reviewed_pages(pages):
+    """公开注解级入口只接受已完成人工复核的页面，防止预填草稿进入报告。"""
+    unreviewed = []
+    for page in pages:
+        if not isinstance(page, dict):
+            raise ValueError("each annotation page must be an object")
+        if page.get("reviewed") is not True:
+            unreviewed.append(str(page.get("id") or "<missing-id>"))
+    if unreviewed:
+        raise ValueError(
+            "annotations require reviewed=true before evaluation; unreviewed pages: "
+            + ", ".join(unreviewed)
+        )
+    return pages
+
+
 def _timeline_events(timeline):
     result = []
     for entry in timeline.get("staves") or []:
@@ -56,12 +72,15 @@ def load_prediction(page, mode):
     if not source.exists():
         raise FileNotFoundError(str(source))
     data = json.loads(source.read_text(encoding="utf-8"))
-    if mode == "product" and data.get("clefTimeline"):
-        timeline = data["clefTimeline"]
+    if mode == "product":
+        if data.get("clefTimeline") is not None:
+            timeline = data["clefTimeline"]
+        else:
+            timeline = build_engine_clef_timeline(data)
         status = (data.get("clefReview") or {}).get("status", "pass")
     else:
         timeline = build_engine_clef_timeline(data)
-        status = "pass" if mode == "engine" else (data.get("clefReview") or {}).get("status", "pass")
+        status = "pass"
     notes = {int(item["interId"]): item for item in data.get("notes") or [] if "interId" in item}
     return _timeline_events(timeline), status, notes
 
@@ -166,6 +185,7 @@ def aggregate(page_results):
 
 
 def evaluate_annotation(pages, mode="product"):
+    require_reviewed_pages(pages)
     results = []
     for page in pages:
         started = time.perf_counter()

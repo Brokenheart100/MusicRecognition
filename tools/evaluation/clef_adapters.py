@@ -26,6 +26,26 @@ def _has_notes_after(data, staff_id, x, interline):
     return False
 
 
+def _load_external_payload(page, name, spec):
+    if isinstance(spec, dict):
+        payload = spec
+    elif isinstance(spec, (str, Path)):
+        path = Path(spec)
+        if path.is_dir():
+            path = path / (str(page.get("id")) + ".json")
+        if not path.exists():
+            raise FileNotFoundError(f"external predictions not found for adapter {name}: {path}")
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise ValueError(f"invalid JSON in external predictions for adapter {name}: {path}") from error
+    else:
+        raise ValueError(f"external predictions for adapter {name} must be an object or path")
+    if not isinstance(payload, dict):
+        raise ValueError(f"external predictions for adapter {name} must be a JSON object")
+    return payload
+
+
 def predict_page(page, adapter):
     """返回 (events, status, notes_by_inter_id, metadata)。"""
     task_dir = Path(page.get("taskDir") or "")
@@ -47,6 +67,7 @@ def predict_page(page, adapter):
         events = []
         for detection in detections:
             x = detection.get("x")
+            courtesy = not _has_notes_after(data, detection.get("staff"), x, interline)
             events.append({
                 "system": detection.get("system"),
                 "staff": detection.get("staff"),
@@ -54,34 +75,39 @@ def predict_page(page, adapter):
                 "x": x,
                 "kind": detection.get("kind"),
                 "size": detection.get("size", "normal"),
-                "courtesy": not _has_notes_after(data, detection.get("staff"), x, interline),
-                "active": True,
+                "courtesy": courtesy,
+                "active": not courtesy,
                 "source": "font",
+                "confidence": round(float(detection.get("score") or 0.0), 3),
             })
         notes = {int(item["interId"]): item for item in data.get("notes") or [] if "interId" in item}
         return events, "pass", notes, {"name": "font-detector", "version": CLEF_FONT_DETECTOR_VERSION, "offline": True, "gating": False}
     if adapter.startswith("external:"):
         name = adapter.split(":", 1)[1]
-        spec = (page.get("externalPredictions") or {}).get(name)
+        predictions = page.get("externalPredictions") or {}
+        if not isinstance(predictions, dict):
+            raise ValueError("externalPredictions must be an object keyed by adapter name")
+        spec = predictions.get(name)
         if spec is None:
             raise KeyError("missing external predictions for adapter " + name)
-        if isinstance(spec, dict):
-            payload = spec
-        else:
-            path = Path(spec)
-            if path.is_dir():
-                path = path / (str(page.get("id")) + ".json")
-            payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = _load_external_payload(page, name, spec)
         events = payload.get("events") or payload.get("clefs") or payload.get("predictions") or []
+        if not isinstance(events, list) or any(not isinstance(event, dict) for event in events):
+            raise ValueError(f"external predictions for adapter {name} require an events list of objects")
         status = payload.get("status", "pass")
         raw_notes = payload.get("notes") or []
-        notes = {int(item["interId"]): item for item in raw_notes if "interId" in item}
+        if not isinstance(raw_notes, list):
+            raise ValueError(f"external predictions for adapter {name} require a notes list")
+        notes = {int(item["interId"]): item for item in raw_notes if isinstance(item, dict) and "interId" in item}
         if not notes and (raw / "notes-1.json").exists():
             try:
                 _, _, notes = load_prediction(page, "product")
             except Exception:
                 notes = {}
-        meta = dict(payload.get("meta") or {})
+        raw_meta = payload.get("meta") or {}
+        if not isinstance(raw_meta, dict):
+            raise ValueError(f"external predictions for adapter {name} require a meta object")
+        meta = dict(raw_meta)
         meta.setdefault("name", name)
         return events, status, notes, meta
     raise ValueError("unknown clef adapter: " + str(adapter))

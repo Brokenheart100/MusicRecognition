@@ -92,6 +92,36 @@ def build_page(data, task_dir, font_family="unknown"):
     }
 
 
+def merge_annotations(documents):
+    """合并多份注解文档，保留每页 reviewed 和注解 schemaVersion，并拒绝重复页。"""
+    if not documents:
+        raise ValueError("merge requires at least one annotation document")
+    pages = []
+    seen = set()
+    for index, document in enumerate(documents, 1):
+        if not isinstance(document, dict):
+            raise ValueError(f"annotation #{index} must be a JSON object")
+        version = document.get("schemaVersion")
+        if version != ANNOTATION_SCHEMA_VERSION:
+            raise ValueError(f"annotation #{index} has unsupported schemaVersion: {version!r}")
+        items = document.get("pages")
+        if not isinstance(items, list):
+            raise ValueError(f"annotation #{index} requires pages list")
+        for page in items:
+            if not isinstance(page, dict):
+                raise ValueError("each annotation page must be an object")
+            page_id = page.get("id")
+            if not page_id:
+                raise ValueError("each annotation page requires id")
+            if page_id in seen:
+                raise ValueError("duplicate annotation page id: " + str(page_id))
+            seen.add(page_id)
+            pages.append(page)
+    if not pages:
+        raise ValueError("merge requires at least one page")
+    return {"schemaVersion": ANNOTATION_SCHEMA_VERSION, "pages": pages}
+
+
 def _crop_data_uri(image, event, interline):
     x = _number(event.get("x"), 0.0)
     y = _number(event.get("y"), 0.0)
@@ -147,12 +177,26 @@ def render_html(page, task_dir):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Generate a clef benchmark annotation draft.")
-    parser.add_argument("--task-dir", required=True)
+    parser = argparse.ArgumentParser(description="Generate or merge clef benchmark annotation drafts.")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--task-dir")
+    source.add_argument("--merge", nargs="+", metavar="ANNOTATION", help="merge annotation JSON files into one multi-page annotation")
     parser.add_argument("--output", required=True)
     parser.add_argument("--html")
     parser.add_argument("--font-family")
     args = parser.parse_args(argv)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if args.merge:
+        if args.html:
+            parser.error("--html requires --task-dir")
+        documents = [json.loads(Path(path).read_text(encoding="utf-8")) for path in args.merge]
+        annotation = merge_annotations(documents)
+        output.write_text(json.dumps(annotation, ensure_ascii=False, indent=2), encoding="utf-8")
+        reviewed = sum(1 for page in annotation["pages"] if page.get("reviewed") is True)
+        print("annotation:", output)
+        print("pages:", len(annotation["pages"]), "reviewed:", reviewed)
+        return
     task_dir = Path(args.task_dir)
     raw = task_dir / "raw"
     data = json.loads((raw / "notes-1.json").read_text(encoding="utf-8"))
@@ -161,8 +205,6 @@ def main(argv=None):
     family = args.font_family or manifest.get("musicFamily") or "unknown"
     page = build_page(data, task_dir, family)
     annotation = {"schemaVersion": ANNOTATION_SCHEMA_VERSION, "pages": [page]}
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(annotation, ensure_ascii=False, indent=2), encoding="utf-8")
     if args.html:
         html_path = Path(args.html)

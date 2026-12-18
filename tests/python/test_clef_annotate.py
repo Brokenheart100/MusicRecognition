@@ -1,5 +1,8 @@
 """谱号注解预填和本地复核页测试。"""
 from pathlib import Path
+import contextlib
+import io
+import json
 import sys
 import tempfile
 import unittest
@@ -7,7 +10,7 @@ import unittest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "evaluation"))
-from clef_annotate import build_page, render_html
+from clef_annotate import build_page, main, merge_annotations, render_html
 
 
 def timeline_data():
@@ -46,6 +49,52 @@ class AnnotationToolTests(unittest.TestCase):
         self.assertEqual(len(page["clefs"]), 1)
         self.assertEqual(page["clefs"][0]["kind"], "bass")
         self.assertEqual(page["clefs"][0]["role"], "system_start")
+
+    def test_merge_annotations_preserves_reviewed_and_schema(self):
+        documents = [
+            {"schemaVersion": 1, "pages": [{"id": "p1", "reviewed": True, "clefs": [], "notes": []}]},
+            {"schemaVersion": 1, "pages": [
+                {"id": "p2", "reviewed": False, "clefs": [], "notes": []},
+                {"id": "p3", "reviewed": True, "clefs": [], "notes": []},
+            ]},
+        ]
+        merged = merge_annotations(documents)
+        self.assertEqual(merged["schemaVersion"], 1)
+        self.assertEqual([page["id"] for page in merged["pages"]], ["p1", "p2", "p3"])
+        self.assertEqual([page["reviewed"] for page in merged["pages"]], [True, False, True])
+
+    def test_merge_annotations_rejects_duplicate_pages(self):
+        duplicate = {"schemaVersion": 1, "pages": [{"id": "p1", "reviewed": True, "clefs": []}]}
+        with self.assertRaises(ValueError) as ctx:
+            merge_annotations([duplicate, duplicate])
+        self.assertIn("duplicate annotation page id: p1", str(ctx.exception))
+        with self.assertRaises(ValueError) as ctx:
+            merge_annotations([{"schemaVersion": 1, "pages": [
+                {"id": "p1", "reviewed": True}, {"id": "p1", "reviewed": True},
+            ]}])
+        self.assertIn("duplicate annotation page id: p1", str(ctx.exception))
+
+    def test_merge_annotations_rejects_unsupported_schema(self):
+        with self.assertRaises(ValueError) as ctx:
+            merge_annotations([{"schemaVersion": 2, "pages": [{"id": "p1", "reviewed": True}]}])
+        self.assertIn("unsupported schemaVersion", str(ctx.exception))
+
+    def test_merge_cli_writes_multi_page_annotation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / "a.json"
+            second = root / "b.json"
+            output = root / "merged.json"
+            first.write_text(json.dumps({"schemaVersion": 1, "pages": [
+                {"id": "p1", "reviewed": True, "clefs": [], "notes": []}]}), encoding="utf-8")
+            second.write_text(json.dumps({"schemaVersion": 1, "pages": [
+                {"id": "p2", "reviewed": False, "clefs": [], "notes": []}]}), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                main(["--merge", str(first), str(second), "--output", str(output)])
+            merged = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(merged["schemaVersion"], 1)
+        self.assertEqual([page["id"] for page in merged["pages"]], ["p1", "p2"])
+        self.assertEqual([page["reviewed"] for page in merged["pages"]], [True, False])
 
     def test_render_html_embeds_crop_and_json(self):
         with tempfile.TemporaryDirectory() as directory:

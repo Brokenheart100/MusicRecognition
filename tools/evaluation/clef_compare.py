@@ -11,6 +11,7 @@ import clef_benchmark
 
 
 def compare_pages(pages, adapters):
+    clef_benchmark.require_reviewed_pages(pages)
     reports = []
     for adapter in adapters:
         results = []

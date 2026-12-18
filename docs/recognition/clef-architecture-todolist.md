@@ -1,7 +1,7 @@
 # 谱号识别新架构实施待办
 
 日期：2026-12-16
-状态：C1、C3、C4 已完成；C2 部分完成（C2.1 待人工标注，C2.4 待外部候选模型）；C5/C6 待执行。与 [谱号识别新架构](clef-architecture.md) 配套。
+状态：C1、C3、C4 已完成；C2 部分完成（C2.1 待人工标注；C2.4 固定使用现有 Audiveris 5.11.0，已有 3 页 reviewed 冒烟，仍待 20–30 页正式人工真值及 `notes` 音高真值）；C5/C6 待执行。与 [谱号识别新架构](clef-architecture.md) 配套。
 说明：本清单只覆盖谱号识别新架构的落地，不替换或重复根目录 `todolist.md` 中的其他阶段待办。每项完成后再勾选。
 
 ## 已完成
@@ -32,8 +32,8 @@
 
 - [ ] **C2.1 确定基准样本**：22 页候选池已写入 `docs/recognition/clef-benchmark.md`（Bravura 10 页、Leland 12 页），并新增 `tools/evaluation/clef_annotate.py` 生成带裁剪图的预填草稿和可编辑 JSON 复核页；真实人工复核、Primus 真实页和 Opus 逐页覆盖仍缺，保留未完成。
 - [x] **C2.2 定义标注格式**：在 `docs/recognition/clef-benchmark.md` 定义注解 schema、事件字段、生效区间和人工修改规则；可选 `notes` 真值按 `interId` 核对。
-- [x] **C2.3 建立评估脚本**：新增 `tools/evaluation/clef_benchmark.py` 和单测，支持 engine/product 对比，计算召回、精确、种类、音高、NeedsReview、静默错误、单页平均耗时并按形态分组。
-- [ ] **C2.4 引擎/模型对比**：已新增 `clef_adapters.py` / `clef_compare.py` 统一对比入口，并完成 Audiveris 5.11.0 与自研字体检测器的 3 页对比；升级版 Audiveris、其他 OMR 引擎和训练模型没有可用或已授权候选，未执行。
+- [x] **C2.3 建立评估脚本**：新增 `tools/evaluation/clef_benchmark.py` 和单测，支持 engine/product 对比，计算召回、精确、种类、音高、NeedsReview、静默错误、单页平均耗时并按形态分组；注解级入口 `evaluate_annotation` / `compare_pages` 强制要求 `reviewed=true`，底层 `evaluate_page` 保留给单测。
+- [ ] **C2.4 引擎/模型对比**：本项范围固定为现有 Audiveris 5.11.0 与 `font-detector`、`product` 的对照，不等待升级版 Audiveris、其他 OMR 引擎或训练模型；这些外部候选只作为后续可选扩展。已新增 `clef_adapters.py` / `clef_compare.py` 统一对比入口，并完成 Audiveris 5.11.0 与自研字体检测器、product 的 3 页对比；2026-12-18 使用 `output/c24-smoke/merged-annotations-reviewed.json`（3 页、44 个谱号、`reviewed=true`、`notes` 全空）完成 reviewed 冒烟：audiveris recall 0.8182 / silentErrorRate 0.6667，font-detector recall 1 / precision 0.9362，product recall 1 / precision 1 / needsReviewRate 0.6667，pitchAccuracy 均 null。人工复核只确认预填谱号、未增删改，product 100% 不是独立纠错证据；这只是 3 页 smoke，不是 C2.4 验收。保留未勾选，因为正式 20–30 页人工真值（尤其 `notes` 音高真值）尚未完成。
 - [x] **C2.5 形成选型结论**：当前选择 Audiveris + 独立视觉补检 + ClefTimeline + 唯一 PitchResolver + NeedsReview 门禁；暂不引入新引擎或训练正式模型，选型依据和缺口写入 `clef-benchmark.md`。
 - [x] **C2.6 数据计划**：在 `clef-benchmark.md` 记录真实页标注、字体合成样本、按作品/页面隔离划分、隐私和许可证约束。
 
