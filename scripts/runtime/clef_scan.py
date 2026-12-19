@@ -1,10 +1,10 @@
-"""找漏认的印刷谱号：模板匹配找候选，模型可选确认，高置信候选交给导出器重算音高。
+"""找漏认的印刷谱号：模板匹配只产候选，模型抽查只补确认证据。
 
 现有 clef_review 只能复核“引擎已经认出来的谱号”；如果行中的换谱号整个漏认，
 它就没有候选可查。这里反过来，从识别图里找所有像谱号的位置，再和引擎结果对账：
 - 同一位置已有谱号：正常，交给 clef_review 继续抽查。
-- 同一位置引擎没有谱号：记为 clef-missing，识别阶段直接拦下，不生成错简谱。
-- 模板匹配是图像证据，不是乐理推断；没有足够证据时只提示、不改音高。
+- 同一位置引擎没有谱号：作为候选交给 clef_gate；接受、待确认和跳过音符都由门禁决定。
+- 模板匹配是图像证据，不是乐理推断；本模块不决定音高或页面放行。
 """
 import io
 import sys
@@ -12,6 +12,7 @@ import sys
 from PIL import Image
 
 from clef_review import _ask, _client, _settings, engine_kind
+from clef_gate import AUTO_ACCEPT_SCORE
 
 try:  # OpenCV 是可选依赖；没装时整页扫描自动跳过，不影响基础识谱。
     import cv2
@@ -20,12 +21,9 @@ except ImportError:  # pragma: no cover - 只在没装 OpenCV 的环境走到
     cv2 = None
     np = None
 
-# 警告前缀和阈值集中在这里，前端和测试按这些常量对齐。
-PREFIX = "clef-missing:"
-CORRECTED_PREFIX = "clef-corrected:"
+# 候选几何/模板阈值集中在这里；警告前缀自动接受线在 clef_gate。
 SCORE_MIN = 0.60
 TEMPLATE_GRADE = 0.65
-AUTO_FIX_SCORE = 0.70
 CONFIRM_CONFIDENCE = 0.85
 MAX_PER_TEMPLATE = 8
 MAX_CANDIDATES = 40
@@ -363,20 +361,20 @@ def _crop_candidate(data, image, candidate):
 
 
 def needs_model(candidate):
-    """只有本地证据不够、但还没到硬失败线的候选才值得问模型。
+    """只有本地证据不足、尚未达到自动接受线的候选才需要模型补充证据。
 
-    高置信候选已经能被 fixable() 直接修正，再问模型既多一次请求，也可能被
+    已达接受线的候选由 clef_gate 直接接受，再问模型既多一次请求，也可能被
     模型误否；低于 SCORE_MIN 的候选连候选资格都没有，同样不交给模型。
     """
     score = _number(candidate.get("score"))
-    return SCORE_MIN <= score < AUTO_FIX_SCORE
+    return SCORE_MIN <= score < AUTO_ACCEPT_SCORE
 
 
 def confirm(candidates, data, image, ask):
-    """让模型复核灰区候选；模型只能确认，不能抹掉候选。
+    """让模型复核灰区候选；模型只能补充确认证据，不能抹掉候选。
 
     模型否决、种类不符、置信度不足或裁图失败时，候选仍以未确认状态保留，
-    由 should_fail() 拦下整页；否则候选一消失，页面就会拿错谱号静默导出。
+    由 clef_gate 按待确认处理；否则候选一消失，页面就会拿错谱号静默导出。
     """
     kept = []
     for candidate in candidates:
@@ -453,100 +451,6 @@ def scan_file(data, path, ask=None, diagnostics=None):
         print(f"clef-scan skipped: {error}", file=sys.stderr)
         return []
 
-
-def fixable(item):
-    """够不够格自动重算：模型确认过，或模板匹配达到自动修正阈值。"""
-    if item.get("force_review"):
-        return False
-    return bool(item.get("confirmed")) or _number(item.get("score")) >= AUTO_FIX_SCORE
-
-
-def correctable(candidates):
-    """可以自动按补认谱号重算音高的候选。"""
-    return [item for item in candidates or [] if fixable(item)]
-
-
-def uncorrectable(candidates):
-    """证据不足、不能自动改音高的候选。"""
-    return [item for item in candidates or [] if not fixable(item)]
-
-
-def suppress_uncertain_notes(data, candidates):
-    """给证据不足谱号影响范围内的音符打 skipLabel，返回本次跳过的音符数。
-
-    不确定的谱号只影响它之后的音符；从候选横坐标之后开始，到同一谱表下一个
-    已知谱号之前为止。这些音符保留在 notes 里供音高对账，但不打简谱标注。
-    """
-    uncertain = [item for item in candidates or [] if not fixable(item)]
-    if not uncertain:
-        return 0
-    interline = _number(data.get("interline"), 20.0) or 20.0
-    staves = {int(staff["id"]): staff for staff in data.get("staves") or [] if staff.get("id") is not None}
-    notes = data.get("notes") or []
-    total = 0
-    for item in uncertain:
-        staff_id = int(item.get("staff", -1))
-        x = _number(item.get("x"))
-        next_clef_x = None
-        staff = staves.get(staff_id)
-        if staff:
-            top = staff.get("top") or []
-            bottom = staff.get("bottom") or []
-            if top and bottom:
-                center_y = (sum(_number(value) for value in top) / len(top)
-                            + sum(_number(value) for value in bottom) / len(bottom)) / 2.0
-                for known in data.get("clefs") or []:
-                    if int(known.get("staffInPart", -1)) != int(item.get("staffInPart", -1)):
-                        continue
-                    if abs(_number(known.get("y")) - center_y) > 3.0 * interline:
-                        continue
-                    known_x = _number(known.get("x"))
-                    if known_x > x + 0.25 * interline and (next_clef_x is None or known_x < next_clef_x):
-                        next_clef_x = known_x
-        skipped = 0
-        for note in notes:
-            if int(note.get("staff", -1)) != staff_id:
-                continue
-            note_x = _number(note.get("chordX"))
-            if note_x <= x + 0.25 * interline:
-                continue
-            if next_clef_x is not None and note_x >= next_clef_x - 0.25 * interline:
-                continue
-            if note.get("skipLabel"):
-                continue
-            note["skipLabel"] = True
-            skipped += 1
-        item["skipped"] = skipped
-        total += skipped
-    return total
-
-
-def should_fail(candidates):
-    """只要有一处漏认谱号无法可靠修正，就不生成简谱，避免静默错音。"""
-    return bool(uncorrectable(candidates))
-
-
-def should_correct(candidates):
-    """是否存在可以带覆盖表重新导出的候选。"""
-    return bool(correctable(candidates))
-
-
-def override_spec(candidates):
-    """把可修正候选拼成 ExportNotes 读取的 staff:x:kind;... 覆盖表。"""
-    return ";".join(f"{item['staff']}:{_number(item['x']):.1f}:{item['kind']}" for item in correctable(candidates))
-
-
-def warnings(candidates):
-    """把候选写成结构化警告；能自动修的用 clef-corrected，修不了的用 clef-missing。"""
-    result = []
-    for item in candidates or []:
-        prefix = CORRECTED_PREFIX if fixable(item) else PREFIX
-        skipped = f";skipped={int(item.get('skipped', 0))}" if "skipped" in item else ""
-        result.append(
-            prefix + f"measure={item['measure']};staff={item['staffInPart']};kind={item['kind']};"
-            + f"score={item['score']:.3f};confirmed={1 if item.get('confirmed') else 0}" + skipped
-        )
-    return result
 
 
 def describe(candidates):

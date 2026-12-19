@@ -48,6 +48,83 @@ export const zAnnotationView = z.object({
     ]).nullable()
 });
 
+export const zClefCandidate = z.object({
+    measure: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    staff: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    staffInPart: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    kind: z.string().nullable(),
+    score: z.number().nullable(),
+    x: z.number().nullable(),
+    y: z.number().nullable(),
+    w: z.number().nullable(),
+    h: z.number().nullable(),
+    confirmed: z.boolean().default(false),
+    confidence: z.number().default(0),
+    skipped: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).default(0)
+});
+
+export const zClefEvent = z.object({
+    id: z.string(),
+    x: z.number(),
+    kind: z.string(),
+    size: z.string(),
+    courtesy: z.boolean(),
+    active: z.boolean(),
+    source: z.string(),
+    confidence: z.number(),
+    bbox: z.array(z.number()),
+    measure: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable()
+});
+
+export const zClefIssue = z.object({
+    code: z.string(),
+    staff: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    staffInPart: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    measure: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    x: z.number().nullable(),
+    kind: z.string().nullable(),
+    source: z.string().nullable(),
+    skipped: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    detail: z.string().nullable()
+});
+
+export const zClefResolution = z.object({
+    resolved: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).default(0),
+    changed: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).default(0),
+    unresolved: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).default(0)
+});
+
+export const zClefReview = z.object({
+    schemaVersion: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    status: z.string(),
+    reasons: z.array(zClefIssue),
+    pendingCandidates: z.array(zClefCandidate),
+    resolution: zClefResolution,
+    diagnosticCount: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
+});
+
+export const zClefStaffTimeline = z.object({
+    system: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    staff: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    staffInPart: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    events: z.array(zClefEvent),
+    centerY: z.number().nullable()
+});
+
+export const zClefTimeline = z.object({
+    schemaVersion: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    ruleVersion: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    interline: z.number(),
+    staves: z.array(zClefStaffTimeline)
+});
+
+export const zClefChange = z.object({
+    before: zClefTimeline.nullable(),
+    after: zClefTimeline,
+    operator: z.string(),
+    recordedAt: z.iso.datetime({ offset: true })
+});
+
 export const zDocumentPageRef = z.object({
     number: z.int().gte(1).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
     id: z.uuid(),
@@ -288,7 +365,10 @@ export const zScoreSnapshot = z.object({
     numbering: zNumberingOptions,
     notes: z.array(zNote),
     warnings: z.array(z.string()),
-    annotationStyle: zAnnotationStyle.nullable()
+    annotationStyle: zAnnotationStyle.nullable(),
+    clefTimeline: zClefTimeline.nullable(),
+    clefReview: zClefReview.nullable(),
+    clefChange: zClefChange.nullable()
 });
 
 export const zRevisionView = z.object({
@@ -316,7 +396,9 @@ export const zRevisionRequest = z.object({
     annotationStyle: zAnnotationStyle.nullable(),
     styleChanges: z.array(zStyleChange).nullable(),
     addedNotes: z.array(zNoteAddition).nullable(),
-    removedNoteIds: z.array(z.uuid()).nullable()
+    removedNoteIds: z.array(z.uuid()).nullable(),
+    clefTimeline: zClefTimeline.nullable(),
+    operator: z.string().nullable()
 });
 
 export const zImportScoreBody = z.object({

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { zAnnotationPlacement, zAnnotationStyle, zNoteAddition, zNumberingOptions, zPitch } from '../api/generated/zod.gen'
 import type { AnnotationStyle, NoteAddition, Pitch, AnnotationPlacement as Placement, NumberingOptions as Numbering } from '../api/generated/types.gen'
+import { zClefTimeline, type ClefTimeline } from './clef'
 // 前端"乐谱数据"的统一入口：把自动生成的接口类型和校验规则打包，再补上本机草稿结构。
 // 页面里只从这里 import，不直接碰 generated 目录；将来接口变了也只需要改这一处。
 // 带 z 前缀的是运行时格式校验（Zod），用来防止后端返回意外数据；不带的是纯类型。
@@ -33,6 +34,8 @@ export interface Draft {
   styles: Record<string, AnnotationStyle>
   addedNotes: NoteAddition[]
   removedNoteIds: string[]
+  // 本机草稿里的谱号时间轴：打开修订时从服务器快照填充，没有修订或没有谱号时为 null。
+  clefTimeline: ClefTimeline | null
 }
 // 最近乐谱的校验规则：token 长度限定 32~200，防止把异常字符串当成令牌存下来。
 export const RecentScoreSchema = z.object({
@@ -50,4 +53,6 @@ export const DraftSchema = z.object({
   styles: z.record(z.string(), zAnnotationStyle).default({}),
   addedNotes: z.array(zNoteAddition).default([]),
   removedNoteIds: z.array(z.string().uuid()).default([]),
+  // 旧版本草稿没有谱号字段时补 null，不会导致整份草稿被丢弃。
+  clefTimeline: zClefTimeline.nullable().default(null),
 })

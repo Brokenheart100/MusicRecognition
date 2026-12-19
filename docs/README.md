@@ -54,9 +54,9 @@
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
 | [后端中文日志](recognition/backend-diagnostics.md) | 任务消息、结构化属性和进度日志 | 当前，2026-10-23 |
-| [谱号补检](recognition/clef-review.md) | 漏认谱号视觉补检、不确定段落跳过标注和可选模型抽查 | 当前，默认关闭 |
-| [谱号识别新架构](recognition/clef-architecture.md) | 独立谱号时间轴、统一音高计算、fail-closed 与按谱号校对 | 设计/计划，2026-12-16 |
-| [谱号识别架构待办](recognition/clef-architecture-todolist.md) | 止血、基准、时间轴、门禁、校对和验收清单 | 部分完成，2026-12-16 |
+| [谱号补检](recognition/clef-review.md) | 模板/字体候选、可选模型复核、谱号门禁、工作台校对与验收记录 | 当前，C5/C6 已实现 |
+| [谱号识别新架构](recognition/clef-architecture.md) | 独立谱号时间轴、统一音高计算、fail-closed 与按谱号校对 | 已实现（C2 基准待补），2026-12-19 |
+| [谱号识别架构待办](recognition/clef-architecture-todolist.md) | 止血、基准、时间轴、门禁、校对和验收清单 | C1/C3–C6 完成，C2 部分完成，2026-12-19 |
 | [谱号识别基准与选型](recognition/clef-benchmark.md) | 注解格式、22 页初版样本池、评估脚本和当前选型 | 框架，标注待补，2026-12-16 |
 | [谱面字体选择](recognition/music-font.md) | Bravura/Leland/Primus 自动判断、手动指定与全音符漏认修复 | 当前，2026-12-15 |
 | [CliWrap 验证](recognition/cliwrap-validation.md) | 工具进程、超时、取消和 Windows 进程树 | 接入记录，2026-10-25 |

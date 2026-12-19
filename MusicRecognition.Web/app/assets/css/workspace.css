@@ -453,6 +453,23 @@
     height: 14px;
 }
 
+/* 谱号标注开关：默认关闭，只保留谱号框。 */
+.clef-label-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 2px;
+    color: var(--ink-soft);
+    font-size: 10px;
+    line-height: 1;
+    white-space: nowrap;
+    user-select: none;
+}
+
+.clef-label-toggle > span {
+    cursor: pointer;
+}
+
 /* 历史记录提示条：浅紫灰底，提示可撤销/重做。 */
 .history-notice {
     padding: 10px 20px;
@@ -462,4 +479,103 @@
     display: flex;
     align-items: center;
     gap: 8px;
+}
+
+/* 谱号事件标记：画在原谱层上方、简谱数字和音符热区下方，避免影响音符拖动、框选和点选。 */
+.clef-event {
+    cursor: pointer;
+    outline: none;
+}
+
+.clef-box {
+    fill: #ffffffd9;
+    stroke: #64748b;
+    stroke-width: 1.2;
+}
+
+.clef-label {
+    fill: #334155;
+    font-family: "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-weight: 600;
+    pointer-events: none;
+    user-select: none;
+}
+
+/* 选中谱号的清晰外圈：用非缩放描边，缩放页面时保持线宽。 */
+.clef-ring {
+    fill: none;
+    stroke: #4f46e5;
+    stroke-width: 2.5;
+    pointer-events: none;
+}
+
+/* 自动通过的谱号：低对比外观，不抢音符。 */
+.clef-event.is-accepted .clef-box {
+    fill: #f8fafca6;
+    stroke: #94a3b8;
+}
+
+/* 人工修改或新增的谱号：用品牌紫区分来源。 */
+.clef-event.is-manual .clef-box {
+    fill: #ede9feb3;
+    stroke: #7c3aed;
+}
+
+.clef-event.is-manual .clef-label {
+    fill: #5b21b6;
+}
+
+/* courtesy 谱号：虚线描边并降低不透明度。 */
+.clef-event.is-courtesy .clef-box {
+    fill: #f8fafc80;
+    stroke: #94a3b8;
+    stroke-dasharray: 3 3;
+    opacity: .78;
+}
+
+.clef-event.is-courtesy .clef-label {
+    fill: #64748b;
+}
+
+/* 待确认谱号：红色高亮并呼吸，提示需要人工确认。 */
+.clef-event.is-pending .clef-box {
+    fill: #fee2e2b8;
+    stroke: #dc2626;
+    stroke-width: 1.8;
+    animation: note-attention-breathe 2.2s ease-in-out infinite;
+}
+
+.clef-event.is-pending .clef-label {
+    fill: #991b1b;
+}
+
+/* 已生效但置信度低的谱号：保持琥珀色高亮，与待确认红色区分。 */
+.clef-event.is-low-confidence .clef-box {
+    fill: #fde68ab8;
+    stroke: #d97706;
+    stroke-width: 1.8;
+    animation: note-attention-breathe 2.2s ease-in-out infinite;
+}
+
+.clef-event.is-low-confidence .clef-label {
+    fill: #92400e;
+}
+
+.clef-event.is-selected .clef-box {
+    stroke: #4f46e5;
+    stroke-width: 1.8;
+}
+
+.clef-event:hover .clef-box,
+.clef-event:focus-visible .clef-box {
+    stroke: #5961ce;
+}
+
+/* 系统要求减少动画时，关闭谱号高亮呼吸。 */
+@media (prefers-reduced-motion: reduce) {
+    .clef-event.is-pending .clef-box,
+    .clef-event.is-low-confidence .clef-box {
+        animation: none;
+        opacity: .9;
+    }
 }

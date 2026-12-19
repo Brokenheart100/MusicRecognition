@@ -7,9 +7,11 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_scan import (AUTO_FIX_SCORE, CORRECTED_PREFIX, PREFIX, SCALES, _append_candidate,
+from clef_scan import (SCALES, _append_candidate,
     _has_notes_after, _near_known, _near_notehead, _next_system_has_clef, confirm, describe,
-    fixable, override_spec, scan, should_correct, should_fail, suppress_uncertain_notes, templates, uncorrectable, warnings)
+    scan, templates)
+from clef_gate import (AUTO_ACCEPT_SCORE, CORRECTED_PREFIX, PREFIX, accepted_candidates,
+    apply_candidate_policy, is_accepted, pending_candidates, suppress_uncertain_notes, warnings)
 
 
 def candidate(**overrides):
@@ -306,8 +308,8 @@ class ConfirmTests(unittest.TestCase):
             return {"present": True, "clef": "treble", "confidence": 0.95}
         kept = confirm([candidate(score=0.80, x=300, y=300)], self.data, self.image, ask)
         self.assertEqual(calls, [])
-        self.assertTrue(fixable(kept[0]))
-        self.assertFalse(should_fail(kept))
+        self.assertTrue(is_accepted(kept[0]))
+        self.assertEqual(pending_candidates(kept), [])
 
     def test_model_is_only_called_for_gray_zone(self):
         calls = []
@@ -319,23 +321,23 @@ class ConfirmTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertFalse(kept[0]["confirmed"])
         self.assertTrue(kept[1]["confirmed"])
-        self.assertFalse(should_fail(kept))
+        self.assertEqual(pending_candidates(kept), [])
 
     def test_model_confirmation_can_correct_gray_candidate(self):
         def ask(_png):
             return {"present": True, "clef": "treble", "confidence": 0.95}
         kept = confirm([candidate(score=0.65, x=300, y=300)], self.data, self.image, ask)
         self.assertTrue(kept[0]["confirmed"])
-        self.assertTrue(should_correct(kept))
-        self.assertFalse(should_fail(kept))
+        self.assertEqual(len(accepted_candidates(kept)), 1)
+        self.assertEqual(pending_candidates(kept), [])
 
     def test_model_rejection_keeps_candidate_and_blocks(self):
         def ask(_png):
             return {"present": False}
         kept = confirm([candidate(score=0.65, x=300, y=300)], self.data, self.image, ask)
         self.assertEqual(len(kept), 1)
-        self.assertFalse(fixable(kept[0]))
-        self.assertTrue(should_fail(kept))
+        self.assertFalse(is_accepted(kept[0]))
+        self.assertEqual(len(pending_candidates(kept)), 1)
 
     def test_wrong_kind_is_not_confirmed(self):
         def ask(_png):
@@ -343,15 +345,15 @@ class ConfirmTests(unittest.TestCase):
         kept = confirm([candidate(score=0.65, x=300, y=300)], self.data, self.image, ask)
         self.assertEqual(len(kept), 1)
         self.assertFalse(kept[0]["confirmed"])
-        self.assertTrue(should_fail(kept))
+        self.assertEqual(len(pending_candidates(kept)), 1)
 
     def test_model_failure_keeps_candidate_and_blocks(self):
         def ask(_png):
             raise TimeoutError("model timeout")
         kept = confirm([candidate(score=0.65, x=300, y=300)], self.data, self.image, ask)
         self.assertEqual(len(kept), 1)
-        self.assertFalse(fixable(kept[0]))
-        self.assertTrue(should_fail(kept))
+        self.assertFalse(is_accepted(kept[0]))
+        self.assertEqual(len(pending_candidates(kept)), 1)
 
 
 class UncertainNoteTests(unittest.TestCase):
@@ -416,34 +418,32 @@ class UncertainNoteTests(unittest.TestCase):
 
 
 class PolicyTests(unittest.TestCase):
-    def test_score_above_threshold_is_fixable(self):
-        self.assertTrue(fixable(candidate(score=AUTO_FIX_SCORE + 0.01)))
+    def test_score_above_threshold_is_accepted(self):
+        self.assertTrue(is_accepted(candidate(score=AUTO_ACCEPT_SCORE + 0.01)))
 
-    def test_score_below_threshold_is_not_fixable(self):
-        self.assertFalse(fixable(candidate(score=AUTO_FIX_SCORE - 0.01)))
+    def test_score_below_threshold_is_not_accepted(self):
+        self.assertFalse(is_accepted(candidate(score=AUTO_ACCEPT_SCORE - 0.01)))
 
     def test_model_confirmation_overrides_low_score(self):
-        self.assertTrue(fixable(candidate(score=0.61, confirmed=True, confidence=0.95)))
+        self.assertTrue(is_accepted(candidate(score=0.61, confirmed=True, confidence=0.95)))
 
-    def test_all_fixable_pages_are_corrected_not_blocked(self):
-        items = [candidate(), candidate(x=1595.0)]
-        self.assertTrue(should_correct(items))
-        self.assertFalse(should_fail(items))
+    def test_force_review_is_never_auto_accepted(self):
+        self.assertFalse(is_accepted(candidate(score=0.99, force_review=True)))
 
-    def test_mixed_candidates_block_the_page(self):
-        items = [candidate(), candidate(score=0.65)]
-        self.assertTrue(should_correct(items))
-        self.assertTrue(should_fail(items))
-        self.assertEqual(len(uncorrectable(items)), 1)
+    def test_accepted_and_pending_candidates_are_split(self):
+        items = [candidate(), candidate(score=0.65), candidate(x=1595.0)]
+        self.assertEqual(len(accepted_candidates(items)), 2)
+        self.assertEqual(len(pending_candidates(items)), 1)
 
-    def test_low_confidence_page_is_blocked(self):
+    def test_low_confidence_candidate_is_pending(self):
         items = [candidate(score=0.61)]
-        self.assertFalse(should_correct(items))
-        self.assertTrue(should_fail(items))
+        self.assertEqual(accepted_candidates(items), [])
+        self.assertEqual(len(pending_candidates(items)), 1)
 
-    def test_override_spec_uses_audiveris_staff_id(self):
-        items = [candidate(), candidate(x=1595.06)]
-        self.assertEqual(override_spec(items), "8:603.0:treble;8:1595.1:treble")
+    def test_apply_candidate_policy_sets_explicit_active_flags(self):
+        items = [candidate(), candidate(score=0.65)]
+        apply_candidate_policy(items)
+        self.assertEqual([item["active"] for item in items], [True, False])
 
     def test_warnings_split_corrected_and_missing(self):
         items = [candidate(score=0.80), candidate(measure=18, score=0.65)]
@@ -461,7 +461,6 @@ class PolicyTests(unittest.TestCase):
 
     def test_describe_without_candidates_is_actionable(self):
         self.assertIn("证据不足", describe([]))
-
 
 class ScanClientTests(unittest.TestCase):
     def test_scan_closes_page_client(self):

@@ -50,6 +50,7 @@ public sealed record ScoreDiagnostics(Guid ScoreId, Guid DocumentId, string File
         "recognize" => "识谱",
         "render" => "标注导出",
         "merge" => "整份 PDF 合并",
+        "recompute" => "谱号重算",
         _ => value
     };
 }

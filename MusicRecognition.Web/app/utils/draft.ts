@@ -1,6 +1,8 @@
 import { useRefHistory } from '@vueuse/core'
 import type { Ref } from 'vue'
 import { defaultAnnotationStyle, DraftSchema, type AnnotationStyle, type Draft, type Numbering, type Placement } from '../../shared/types/score'
+import type { ClefTimeline } from '../../shared/types/clef'
+import { CLEF_OPERATOR, canonicalClefTimeline, clefTimelinesEqual, normalizeClefTimeline } from './clef'
 // 本机草稿（draft）工具集：管理"用户在当前浏览器里还没提交的修改"。
 // 包括：新建空草稿、读旧缓存时补齐字段、比较草稿是否变化、生成提交给后端的修订数据。
 // 草稿只存在浏览器里，刷新页面不丢，但换设备看不到；提交成功后才会变成服务器上的修订。
@@ -11,6 +13,8 @@ type ScoreSnapshot = {
   notes: { id: string; placement?: Placement | null; style?: AnnotationStyle | null }[]
   numbering: Numbering
   annotationStyle?: AnnotationStyle | null
+  // 服务器快照上的谱号时间轴；旧修订没有该字段时按空处理。
+  clefTimeline?: ClefTimeline | null
 }
 
 // 新建一份空草稿：没有任何修改，简谱按固定 C 调（FixedC）计算。
@@ -28,6 +32,7 @@ export function normalizeDraft(value: Partial<Draft>): Draft {
     styles: value.styles ?? {},
     addedNotes: value.addedNotes ?? [],
     removedNoteIds: value.removedNoteIds ?? [],
+    clefTimeline: normalizeClefTimeline(value.clefTimeline),
   }
 }
 
@@ -73,7 +78,17 @@ function normalizedStyles(draft: Draft) {
 
 // 草稿指纹：把草稿变成一串固定文本，用来判断"和上次保存的是不是同一份"。
 export function draftFingerprint(draft: Draft): string {
-  return JSON.stringify({ ...draft, styles: normalizedStyles(draft), annotationStyle: { fontSizePoints: draft.annotationStyle.fontSizePoints, color: draft.annotationStyle.color.toUpperCase() } })
+  return JSON.stringify({
+    pitches: draft.pitches,
+    placements: draft.placements,
+    numbering: draft.numbering,
+    annotationStyle: { fontSizePoints: draft.annotationStyle.fontSizePoints, color: draft.annotationStyle.color.toUpperCase() },
+    styles: normalizedStyles(draft),
+    addedNotes: draft.addedNotes,
+    removedNoteIds: draft.removedNoteIds,
+    // 谱号时间轴按规范化顺序比较，避免键顺序或事件顺序造成假“未保存”。
+    clefTimeline: canonicalClefTimeline(draft.clefTimeline),
+  })
 }
 
 // 修订基线：把服务器上当前版本的标注整理成和草稿一样的格式，便于逐项比较。
@@ -83,17 +98,26 @@ export function revisionBaseline(score: ScoreSnapshot): string {
     numbering: score.numbering,
     annotationStyle: score.annotationStyle ?? defaultAnnotationStyle(),
     styles: snapshotStyles(score),
+    clefTimeline: score.clefTimeline ?? null,
   }))
 }
 
 // 生成提交给后端的修订内容：简谱设置、整体样式，以及逐音的修改和位置变化。
 // addedNotes/removedNoteIds 用于手工补录或删除音符；删除时同时过滤掉该音符的草稿修改。
+// 草稿里的谱号时间轴是否偏离当前修订基线；保存按钮和提示都看它。
+export function clefTimelineChanged(draft: Draft, score: ScoreSnapshot): boolean {
+  return !clefTimelinesEqual(draft.clefTimeline, score.clefTimeline ?? null)
+}
+
+// 生成提交给后端的修订内容：简谱设置、整体样式，以及逐音的修改和位置变化。
+// addedNotes/removedNoteIds 用于手工补录或删除音符；删除时同时过滤掉该音符的草稿修改。
+// 只有谱号时间轴相对修订基线发生变化时才附带 clefTimeline 和操作者，后端据此重算受影响音符。
 export function revisionPayload(draft: Draft, score: ScoreSnapshot) {
   const styles = normalizedStyles(draft)
   const removed = new Set(draft.removedNoteIds)
   const retained = score.notes.filter(note => !removed.has(note.id))
   const retainedIds = new Set(retained.map(note => note.id))
-  return {
+  const base = {
     numbering: draft.numbering,
     annotationStyle: draft.annotationStyle,
 // 只提交用户改过音高的音，没改的保持原样；已删除的音符不再提交修改。
@@ -113,4 +137,11 @@ export function revisionPayload(draft: Draft, score: ScoreSnapshot) {
     })),
     removedNoteIds: draft.removedNoteIds,
   }
+  const payload: typeof base & { clefTimeline?: ClefTimeline | null; operator?: string } = base
+  if (clefTimelineChanged(draft, score)) {
+    // 规范化后的时间轴（谱表/事件排序稳定）才提交，避免顺序差异造成后端误判。
+    payload.clefTimeline = canonicalClefTimeline(draft.clefTimeline)
+    payload.operator = CLEF_OPERATOR
+  }
+  return payload
 }

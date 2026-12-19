@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
 from clef_font_detector import compare_with_engine, merge_candidates
-from clef_scan import fixable
+from clef_gate import is_accepted
 
 
 def data():
@@ -55,7 +55,7 @@ class FontDetectorTests(unittest.TestCase):
         self.assertTrue(merged[1]["force_review"])
 
     def test_force_review_candidate_is_not_auto_accepted(self):
-        self.assertFalse(fixable({"score": 0.9, "confirmed": False, "force_review": True}))
+        self.assertFalse(is_accepted({"score": 0.9, "confirmed": False, "force_review": True}))
 
 
 if __name__ == "__main__":

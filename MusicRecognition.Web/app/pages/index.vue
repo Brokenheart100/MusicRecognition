@@ -44,6 +44,8 @@ const promptedPages = new Set<string>()
 // 只看某个谱表（staff）或某个声部（voice）；这些只在本地，不进服务器。
 const zoom = ref(100)
 const labels = ref(true)
+// 谱号文字/状态标注默认关闭；谱号框仍由画布保留，供观察与点选。
+const clefLabels = ref(false)
 const scoreView = ref<'original' | 'musicxml'>('original')
 const staff = ref('all')
 const voice = ref('all')
@@ -165,8 +167,9 @@ async function probeEngine() {
 onMounted(() => { inspector.value = window.innerWidth >= 1020; void store.init(); void probeEngine() })
 // 卸载时通知 store 停掉轮询等后台工作。
 onBeforeUnmount(() => { store.dispose() })
-// 选中任一音符就自动展开检查器，方便连续校对。
+// 选中任一音符或谱号事件就自动展开检查器，方便连续校对。
 watch(() => store.selectedId, value => { if (value) inspector.value = true })
+watch(() => store.selectedClefId, value => { if (value) inspector.value = true })
 // 帮助面板第一次打开才挂载，之后保留，关闭动画才完整。
 watch(help, value => { if (value) guideMounted.value = true })
 // 设置弹窗同理：第一次打开才加载组件，避免首页多下载一份表单代码。
@@ -242,7 +245,7 @@ watch(
       <WelcomePanel v-if="!store.active" @request-import="pick" />
 <!-- 已打开乐谱：编辑器（画布加检查器），所有 v-model 都绑定回本页状态 -->
       <LazyScoreWorkspace v-else ref="canvas" v-model:inspector="inspector" v-model:zoom="zoom" v-model:labels="labels"
-        v-model:staff="staff" v-model:voice="voice" v-model:score-view="scoreView" @pick="pick" />
+        v-model:clef-labels="clefLabels" v-model:staff="staff" v-model:voice="voice" v-model:score-view="scoreView" @pick="pick" />
     </div>
 
 <!-- 快捷键帮助面板：按需加载，第一次打开后保留 -->

@@ -13,6 +13,7 @@ type AddNoteContext = { x: number; y: number; measure: number; part: number; sta
 type CanvasHandle = {
   beginPlaceCurrent: () => void
   beginAddNote: () => void
+  beginAddClef: () => void
   cancelInteraction: () => void
   nextPending: () => void
   nextUnannotated: () => void
@@ -28,6 +29,7 @@ const { t } = useI18n()
 const inspector = defineModel<boolean>('inspector', { required: true })
 const zoom = defineModel<number>('zoom', { required: true })
 const labels = defineModel<boolean>('labels', { required: true })
+const clefLabels = defineModel<boolean>('clefLabels', { required: true })
 const staff = defineModel<string>('staff', { required: true })
 const voice = defineModel<string>('voice', { required: true })
 const scoreView = defineModel<ScoreView>('scoreView', { required: true })
@@ -44,6 +46,7 @@ const addPosition = computed(() => addContext.value
   ? t('score.addNotePosition', { measure: addContext.value.measure, staff: addContext.value.staff })
   : '')
 function beginAddNote() { addContext.value = null; canvas.value?.beginAddNote() }
+function beginAddClef() { canvas.value?.beginAddClef() }
 function onAddNote(context: AddNoteContext) { addContext.value = context; addOpen.value = true }
 function confirmAdd(pitch: Pitch) {
   const context = addContext.value
@@ -56,6 +59,7 @@ function confirmAdd(pitch: Pitch) {
 defineExpose({
   beginPlaceCurrent: () => canvas.value?.beginPlaceCurrent(),
   beginAddNote: () => canvas.value?.beginAddNote(),
+  beginAddClef: () => canvas.value?.beginAddClef(),
   cancelInteraction: () => canvas.value?.cancelInteraction(),
   nextPending: () => canvas.value?.nextPending(),
   nextUnannotated: () => canvas.value?.nextUnannotated(),
@@ -117,6 +121,7 @@ const saveHint = computed(() => {
   if (store.historical) return t('saveHint.historical')
   if (store.saving) return t('saveHint.saving')
   if (!store.editable) return t('saveHint.notEditable')
+  if (store.clefSaveBlocked) return t('saveHint.invalidClef')
   if (!store.dirty) return t('saveHint.unchanged')
   return t('saveHint.ready')
 })
@@ -181,7 +186,7 @@ const failureDescription = computed(() => {
       <div class="document-actions">
         <!-- 保存：只有存在未保存改动且当前可编辑时才可点，快捷键 Ctrl/⌘+S -->
         <UButton v-if="store.revision" icon="i-lucide-check" :label="$t('score.save')" :loading="store.saving"
-          :disabled="!store.dirty || !store.editable" :title="saveHint" aria-keyshortcuts="Control+S Meta+S"
+          :disabled="!store.dirty || !store.editable || store.clefSaveBlocked" :title="saveHint" aria-keyshortcuts="Control+S Meta+S"
           class="save-button" @click="store.save()" />
         <!-- 导出当前页标注 PDF；修订没就绪或有未保存改动时禁用 -->
         <UButton icon="i-lucide-download" :label="store.multiPage ? $t('score.exportPage') : $t('score.exportPdf')"
@@ -226,6 +231,10 @@ const failureDescription = computed(() => {
       <!-- 手工补录漏掉的音符：只在原文视图可用，点击后在画布上选位置 -->
       <UButton v-if="scoreView === 'original' && store.revision" icon="i-lucide-plus" size="sm" color="neutral"
         variant="soft" :label="$t('score.addNote')" :disabled="!store.editable" @click="beginAddNote" />
+      <!-- 有未保存的谱号改动时，在工作区也提供一键保存并重算 -->
+      <UButton v-if="store.clefDirty" icon="i-lucide-refresh-cw" size="sm" color="primary" variant="soft"
+        :label="$t('clef.saveAndRecompute')" :loading="store.saving" :disabled="!store.editable || store.clefSaveBlocked"
+        @click="store.save()" />
     </div>
 
     <!-- 多页缩略导航：每页一个按钮，显示页码和该页的识别、排版状态 -->
@@ -337,17 +346,23 @@ const failureDescription = computed(() => {
         <ClientOnly>
           <!-- 服务端渲染阶段显示 fallback 里的加载文案 -->
           <!-- MusicXML 预览：用重新排版后的谱面展示，和原文画布互斥 -->
-          <MusicXmlPreview v-if="scoreView === 'musicxml' && store.revision" :key="store.currentJobId" :zoom="zoom" />
+          <MusicXmlPreview v-if="scoreView === 'musicxml' && store.revision" :key="`${store.currentJobId}-${store.revision.version}`" :zoom="zoom" />
           <!-- 原谱画布；传入缩放、是否显示简谱、谱表与声部筛选 -->
           <ScoreCanvas v-else ref="canvas" :zoom="zoom" :labels="labels" :staff="staff" :voice="voice"
-            @add-note="onAddNote" /><template #fallback>
+            :clef-labels="clefLabels" @add-note="onAddNote" /><template #fallback>
             <div class="preview-loading">{{ $t('score.loading') }}</div>
           </template>
         </ClientOnly>
         <!-- 底部视图工具条：简谱和原文切换、缩放按钮、整页适配 -->
         <div class="view-dock glass">
           <UTabs v-if="scoreView === 'original'" v-model="labelMode" :items="labelItems" :content="false" size="xs"
-            class="shrink-0" :ui="{ trigger: 'text-[10px]' }" /><span class="toolbar-divider" />
+            class="shrink-0" :ui="{ trigger: 'text-[10px]' }" />
+          <!-- 谱号文字/状态标注默认关闭，谱号框和点选仍保留；打开后显示框内标记 -->
+          <div v-if="scoreView === 'original'" class="clef-label-toggle" :title="$t('score.clefLabelsHint')">
+            <USwitch v-model="clefLabels" size="sm" :aria-label="$t('score.clefLabels')" />
+            <span @click="clefLabels = !clefLabels">{{ $t('score.clefLabels') }}</span>
+          </div>
+          <span class="toolbar-divider" />
           <!-- 缩放只影响画布显示比例，不改动标注坐标 -->
           <!-- 缩小、放大每次 25%，整页适配恢复 100% -->
           <UButton icon="i-lucide-minus" color="neutral" variant="ghost" size="sm" :aria-label="$t('score.zoomOut')"
@@ -362,8 +377,8 @@ const failureDescription = computed(() => {
         </div>
       </section>
       <!-- 右侧检查器：改标注样式、换算简谱、修正音高、查看校对提醒 -->
-      <ScoreInspector v-if="store.revision && scoreView === 'original'" @place="canvas?.beginPlaceCurrent()"
-        @pending="canvas?.nextPending()" @close="inspector = false" />
+      <ScoreInspector v-if="store.revision && scoreView === 'original'" :staff="staff" @place="canvas?.beginPlaceCurrent()"
+        @pending="canvas?.nextPending()" @add-clef="beginAddClef" @close="inspector = false" />
     </div>
     <!-- 分组导出设置；页面状态不齐时由弹窗说明原因并禁用开始按钮 -->
     <GroupExportDialog v-model:open="groupOpen" :pages="store.pages" :exporting="store.groupExporting"

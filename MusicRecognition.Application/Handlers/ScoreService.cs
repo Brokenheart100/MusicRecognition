@@ -16,7 +16,7 @@ namespace MusicRecognition.Application.Handlers;
 // 它只做编排和业务校验：读写交给 IScoreRepository，文件交给 IScoreStorage，
 // 识别和渲染交给后台任务（Infrastructure 层），这里不直接跑任何外部程序。
 // 涉及单个乐谱的方法都先做访问令牌校验（ScoreAccess），再检查任务状态和并发版本。
-public sealed class ScoreService(IScoreRepository db, IScoreStorage files) : IScoreService
+public sealed class ScoreService(IScoreRepository db, IScoreStorage files, IRecognitionEngine? recognition = null) : IScoreService
 {
     // 把任务实体转成接口视图（DTO），前端只依赖这个形状，实体字段改名不影响接口契约。
     private static JobView View(ScoreJob j) => new(j.Id, j.FileName, j.State, j.Attempts, j.CurrentRevision, j.CancelRequested, j.ErrorCode, j.ErrorMessage, j.CreatedAt, j.UpdatedAt, j.Preprocessing, j.PageCount, Engine: j.Engine, MusicFamily: j.MusicFamily);
@@ -147,6 +147,18 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files) : ISc
         // 同一次保存里不能又加又删同一个音符，避免结果依赖执行顺序。
         if (additions.Any(a => removals.Contains(a.Id)))
             throw new ArgumentException("A note cannot be added and removed in the same revision.");
+        // 人工修改谱号时间轴：先标准化并标记真正变化的事件为 manual，再让识别引擎按统一
+        // ClefTimeline/PitchResolver 重算音符；C# 只合并既有音符元数据和修订元数据，不写第二套音高公式。
+        ScoreSnapshot? recomputed = null;
+        ClefTimeline? editedTimeline = null;
+        var nextVersion = j.CurrentRevision + 1;
+        if (request.ClefTimeline is not null)
+        {
+            editedTimeline = request.ClefTimeline.Normalize(snapshot.Width, snapshot.Height, snapshot.Interline)
+                .MarkManualChanges(snapshot.ClefTimeline);
+            if (recognition is null) throw new InvalidOperationException("Recognition engine is required to recompute clef timeline edits.");
+            recomputed = await recognition.RecomputeClefAsync(id, nextVersion, j.Extension, editedTimeline, ct);
+        }
         // 补录音符的编号从现有最小 InterId 继续往下减，负数保证永远不和引擎编号冲突。
         // Manual notes get negative InterIds so they can never collide with engine output in labels.json.
         var nextInterId = snapshot.Notes.Length == 0 ? 0 : Math.Min(0, snapshot.Notes.Min(n => n.InterId));
@@ -160,16 +172,46 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files) : ISc
                 addition.Pitch, addition.Bounds, Numbering.Convert(addition.Pitch, addition.Measure, request.Numbering),
                 addition.Placement, addition.Style, addition.System, true));
         }
-        // 先按删除集合过滤旧音符，再追加补录音符，顺序就是新快照里的音符顺序。
+        // 重算后按 InterId 继承旧修订里的音符 Id、标注位置、样式和人工/区域标记；
+        // 旧的手工补录音符不在引擎输出里，需要原样并入新快照，随后仍按本次请求的删除集合处理。
+        Note[] baseNotes;
+        if (recomputed is not null)
+        {
+            var oldByInterId = snapshot.Notes.GroupBy(n => n.InterId).ToDictionary(g => g.Key, g => g.First());
+            var recomputedInterIds = recomputed.Notes.Select(n => n.InterId).ToHashSet();
+            var merged = recomputed.Notes.Select(n => oldByInterId.TryGetValue(n.InterId, out var oldNote)
+                ? n with { Id = oldNote.Id, Placement = oldNote.Placement, Style = oldNote.Style, Manual = oldNote.Manual, RegionRecognized = oldNote.RegionRecognized }
+                : n).ToList();
+            merged.AddRange(snapshot.Notes.Where(n => n.Manual && !recomputedInterIds.Contains(n.InterId)));
+            baseNotes = merged.ToArray();
+        }
+        else baseNotes = snapshot.Notes;
+        // 先按删除集合过滤音符，再追加补录音符，顺序就是新快照里的音符顺序。
         var removed = removals.ToHashSet();
         // 逐音应用修改：有纠正用新音高重算简谱，有位置/样式用新值，否则保持原样。
-        var notes = snapshot.Notes.Where(n => !removed.Contains(n.Id)).Select(n => { var pitch = changes.GetValueOrDefault(n.Id, n.Pitch); return n with { Pitch = pitch, Label = Numbering.Convert(pitch, n.Measure, request.Numbering), Placement = positions.TryGetValue(n.Id, out var position) ? position : n.Placement, Style = overrides.TryGetValue(n.Id, out var noteStyle) ? noteStyle : n.Style }; }).Concat(addedNotes).ToArray();
+        var notes = baseNotes.Where(n => !removed.Contains(n.Id)).Select(n => { var pitch = changes.GetValueOrDefault(n.Id, n.Pitch); return n with { Pitch = pitch, Label = Numbering.Convert(pitch, n.Measure, request.Numbering), Placement = positions.TryGetValue(n.Id, out var position) ? position : n.Placement, Style = overrides.TryGetValue(n.Id, out var noteStyle) ? noteStyle : n.Style }; }).Concat(addedNotes).ToArray();
         // 整份谱的样式：请求没给就沿用上一版，再没有就用默认黑色。
         var style = request.AnnotationStyle ?? snapshot.AnnotationStyle ?? AnnotationStyle.Default;
         style.Validate();
-        var updated = snapshot with { Numbering = request.Numbering, Notes = notes, AnnotationStyle = style };
+        // 有谱号重算时以引擎返回的新快照为底稿（保留新的警告/门禁/时间轴），再叠加本次请求的编号和音符修改；
+        // 同时记录修改前后的谱号时间轴与操作者，旧修订本身不做任何修改。
+        ScoreSnapshot updated;
+        if (recomputed is not null && editedTimeline is not null)
+        {
+            var afterTimeline = recomputed.ClefTimeline ?? editedTimeline;
+            var operatorName = string.IsNullOrWhiteSpace(request.Operator) ? "local-user" : request.Operator.Trim();
+            updated = recomputed with
+            {
+                Numbering = request.Numbering,
+                Notes = notes,
+                AnnotationStyle = style,
+                ClefTimeline = afterTimeline,
+                ClefChange = new ClefChange(snapshot.ClefTimeline, afterTimeline, operatorName, DateTimeOffset.UtcNow),
+            };
+        }
+        else updated = snapshot with { Numbering = request.Numbering, Notes = notes, AnnotationStyle = style };
         // 版本号加一后保存新修订；数据库行版本会拦住同时写入，冲突转成 409。
-        j.CurrentRevision++; j.UpdatedAt = DateTimeOffset.UtcNow;
+        j.CurrentRevision = nextVersion; j.UpdatedAt = DateTimeOffset.UtcNow;
         var r = new ScoreRevision { JobId = id, Version = j.CurrentRevision, Snapshot = ScoreJson.Write(updated) }; db.Add(r);
         try { await db.SaveAsync(ct); } catch (RequestFailure e) when (e.Status == 409) { throw new RequestFailure(409, "revision-conflict", "Another revision was saved. Reload before retrying."); }
         return new(r.Version, r.State, updated, null);
@@ -271,8 +313,18 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files) : ISc
         if (name == "score.mxl")
         {
             if (j.PageCount > 1) throw new RequestFailure(409, "page-required", "Select an individual page for MusicXML preview.");
-            var path = Path.Combine(files.JobDirectory(id), "raw", "score.mxl");
-            if (j.State != "Ready" || !File.Exists(path)) throw new RequestFailure(409, "recognition-not-ready", "MusicXML is available after successful recognition.");
+            if (j.State != "Ready") throw new RequestFailure(409, "recognition-not-ready", "MusicXML is available after successful recognition.");
+            // 人工修改谱号后引擎会为对应修订写出 score-{version}.mxl；后续只改位置/样式的修订不会重写 MusicXML，
+            // 因此从当前修订向前找最近一份已生成的谱号重算产物，找不到才回退到原始识别结果。
+            var directory = files.JobDirectory(id);
+            string? path = null;
+            for (var revisionVersion = j.CurrentRevision; revisionVersion >= 1; revisionVersion--)
+            {
+                var candidate = Path.Combine(directory, $"score-{revisionVersion}.mxl");
+                if (File.Exists(candidate)) { path = candidate; break; }
+            }
+            path ??= Path.Combine(directory, "raw", "score.mxl");
+            if (!File.Exists(path)) throw new RequestFailure(409, "recognition-not-ready", "MusicXML is available after successful recognition.");
             return new(path, "application/vnd.recordare.musicxml", $"score-{id}.mxl");
         }
         // 其余产物跟着修订走：可指定版本，且该版本必须渲染完成。

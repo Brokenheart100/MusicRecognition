@@ -15,12 +15,15 @@ import time
 import uuid
 
 parser = argparse.ArgumentParser()
-parser.add_argument("operation", choices=["recognize", "render"])
+parser.add_argument("operation", choices=["recognize", "render", "recompute"])
 parser.add_argument("--root", type=Path, required=True)
 parser.add_argument("--job", type=Path, required=True)
-parser.add_argument("--extension", choices=[".pdf", ".jpg", ".png"], required=True)
+parser.add_argument("--extension", choices=[".pdf", ".jpg", ".png"])
 parser.add_argument("--version", type=int)
 parser.add_argument("--labels", type=Path)
+# 人工谱号重算：读权威时间轴 JSON，把新的 notes JSON 写到 --output，不改 canonical raw。
+parser.add_argument("--timeline", type=Path)
+parser.add_argument("--output", type=Path)
 parser.add_argument("--style", type=Path)
 parser.add_argument("--font", type=Path)
 parser.add_argument("--preprocess", choices=["none", "adaptive"], default="none")
@@ -42,10 +45,12 @@ from recognition_validation import blocking_unsupported, drop_heads, record_unre
 from preprocess import prepare as preprocess, PreprocessingUnavailable, IDENTITY
 from octaves import recover as recover_octaves, apply_to_notes, OctaveRecoveryUnavailable, OctaveEvidenceError
 from clef_review import review_file as review_clefs
-from clef_scan import scan_file as scan_clefs, warnings as clef_warnings, suppress_uncertain_notes, VERSION as CLEF_SCAN_VERSION
+from clef_scan import scan_file as scan_clefs, VERSION as CLEF_SCAN_VERSION
 from clef_timeline import build_clef_timeline, CLEF_TIMELINE_SCHEMA_VERSION
 from pitch_resolver import resolve_note_pitches, PITCH_RULE_VERSION
-from clef_gate import evaluate_clef_review, review_warnings
+from clef_gate import (apply_candidate_policy, evaluate_clef_review, review_warnings,
+                       suppress_uncertain_notes, warnings as clef_warnings)
+from clef_manual import apply_manual_timeline
 from clef_font_detector import detect_clefs as detect_font_clefs, compare_with_engine as compare_font_clefs, merge_candidates as merge_clef_candidates, CLEF_FONT_DETECTOR_VERSION
 from musicxml_timeline import apply_timeline_to_musicxml, MUSICXML_TIMELINE_VERSION
 from music_font import resolve_font as resolve_music_font, AUDIVERIS_MUSIC_FAMILY_QNAME
@@ -56,7 +61,6 @@ from music_font import resolve_font as resolve_music_font, AUDIVERIS_MUSIC_FAMIL
 # 每次尝试先写临时目录，只有校验通过才改名成正式目录，失败不污染旧产物。
 
 Image.MAX_IMAGE_PIXELS = 20_000_000
-source = args.job / ("source" + args.extension)
 error_path = args.job / "error.json"
 error_path.unlink(missing_ok=True)
 
@@ -74,10 +78,38 @@ def run(command):
     # .NET owns timeout/cancellation and kills only this process tree.
     subprocess.run([str(c) for c in command], check=True)
 
+# 重建“已做兼容性修复、但尚未套用谱号时间轴”的引擎 MusicXML 基线。
+# 旧任务的 raw 没有 timeline-base-score.mxl，但保留 export-work.omr；
+# 只对临时副本重跑 ExportNotes，不修改 canonical raw。
+def rebuild_engine_musicxml(raw, target):
+    export_dir = raw.parent / ("recompute-base-" + uuid.uuid4().hex)
+    export_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        work = export_dir / "export-work.omr"
+        shutil.copyfile(raw / "export-work.omr", work)
+        app = args.audiveris_root or args.root / ".tools" / "audiveris" / "Audiveris"
+        classes = args.adapter_classes or args.root / ".tools" / "poc-classes"
+        java = app / "runtime" / "bin" / ("java.exe" if os.name == "nt" else "java")
+        common = [java, "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8", "-Djpackage.app-version=5.11.0",
+                  f"-Dmusicrecognition.output={export_dir}",
+                  "--add-exports=java.desktop/sun.awt.image=ALL-UNNAMED", "--enable-native-access=ALL-UNNAMED",
+                  "-cp", str(classes) + os.pathsep + str(app / "app" / "*"), "Audiveris", "-batch"]
+        run(common + ["-run", "musicrecognition.poc.ExportNotes", "--", work])
+        corrected = export_dir / "score.mxl"
+        if not corrected.is_file():
+            raise PipelineError("musicxml-timeline-failed", "Engine compatibility export did not produce score.mxl")
+        shutil.copyfile(corrected, target)
+    except PipelineError:
+        raise
+    except Exception as error:
+        raise PipelineError("musicxml-timeline-failed", "Cannot rebuild engine MusicXML baseline: " + str(error)) from error
+    finally:
+        shutil.rmtree(export_dir, ignore_errors=True)
+
 # 校验一次识别的产物是否可信：结构完整、音高自洽、坐标尺寸没被改。
 # raw 是放 notes-1.json、score.mxl、recognition.png 的目录。
 # 任何一条不满足都抛错——宁可失败，也不能拿错数据去标简谱。
-def validate(raw):
+def validate(raw, write=True):
     data = json.loads((raw / "notes-1.json").read_text(encoding="utf-8"))
     # 未挂接小节或单线谱的符头可以缺失，其余“音高不确定”的结构仍然拦下。
     blocking = blocking_unsupported(data.get("unsupported"))
@@ -87,7 +119,7 @@ def validate(raw):
     if data["sheet"] != 1 or not data["notes"] or len(data["notes"]) > data["headCount"] or len({n["interId"] for n in data["notes"]}) != len(data["notes"]):
         raise PipelineError("invalid-note-count", "Missing, extra, or duplicated note anchors")
     # 缺掉的符头按总数差值记一条黄色警告；写回 JSON，C# 和检查器才能读到。
-    if record_unrecognized(data):
+    if record_unrecognized(data) and write:
         (raw / "notes-1.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     # 有 allowed unsupported 的页面允许把无法写入 MusicXML 的有节奏符头降级为警告；
     # 整页没有任何结构缺口时仍按原来的严格策略。
@@ -104,7 +136,8 @@ def validate(raw):
         if not data["notes"]:
             raise PipelineError("invalid-note-count", "No notes remain after partial validation")
         record_unrecognized(data)
-        (raw / "notes-1.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        if write:
+            (raw / "notes-1.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     # 识别图的实际宽高必须等于上报值，否则所有坐标都会整体偏移。
     with Image.open(raw / "recognition.png") as image:
         if image.size != (data["width"], data["height"]):
@@ -126,6 +159,9 @@ started = time.monotonic()
 try:
     # 识别产物默认放 raw/ 下；区域重识别通过 --raw 指向临时目录。
     raw = args.raw if args.raw is not None else args.job / "raw"
+    if args.operation in ("recognize", "render") and not args.extension:
+        raise PipelineError("invalid-" + args.operation + "-request", "--extension is required for " + args.operation)
+    source = args.job / ("source" + args.extension) if args.extension else None
     if args.operation == "recognize":
         # 已有 raw 目录说明这个源识别成功过：先校验，能复用就不重跑。
         if raw.exists():
@@ -187,6 +223,9 @@ try:
             shutil.copyfile(attempt / "score.omr", attempt / "export-work.omr")
             # 第二步：跑 Java 适配器，把音符与符头坐标导出成 notes-1.json。
             run(common + ["-run","musicrecognition.poc.ExportNotes","--",attempt / "export-work.omr"])
+            # 兼容性导出可能已经修复并重写 score.mxl；套用谱号时间轴前保留干净基线，
+            # 供后续人工谱号重算复用，避免把旧的谱号补丁重复应用。
+            shutil.copyfile(attempt / "score.mxl", attempt / "timeline-base-score.mxl")
             # 保留一份引擎原始音符 JSON，后面恢复八度时对照用。
             notes_path = attempt / "notes-1.json"
             shutil.copyfile(notes_path, attempt / "engine-notes-1.json")
@@ -216,6 +255,8 @@ try:
                 )
             except Exception as error:
                 print(f"font clef detector skipped: {error}", flush=True)
+            # 候选接受/待确认由门禁统一决定，时间轴只读取显式 active 标志。
+            apply_candidate_policy(clef_candidates)
             # 统一谱号时间轴：引擎谱号、视觉候选和人工事件合成后，音高由 PitchResolver 精算。
             clef_timeline = build_clef_timeline(notes_data, clef_candidates)
             resolution = resolve_note_pitches(notes_data, clef_timeline)
@@ -255,7 +296,7 @@ try:
             # 记录 Audiveris 版本、预处理方式和耗时，写进 manifest。
             (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"musicxmlTimelineVersion":MUSICXML_TIMELINE_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
             attempt.rename(raw)
-    else:
+    elif args.operation == "render":
         # 渲染模式：必须有修订号（version）、C# 算好的简谱标注（label）和字体。
         # 缺任何一项都无法保证画出来的数字可信，直接报错。
         if not args.version or not args.labels or not args.font:
@@ -290,6 +331,77 @@ try:
             (attempt / "preview.html").unlink(missing_ok=True)
             # 成功后才发布为 revisions/<修订号> 目录。
             attempt.rename(target)
+    else:
+        # 人工谱号重算：读取 canonical raw，把新 notes 写到 --output，不改 raw 中任何文件。
+        if not args.version or args.timeline is None or args.output is None:
+            raise PipelineError("invalid-recompute-request", "Version, timeline and output are required")
+        if args.version < 1:
+            raise PipelineError("invalid-recompute-request", "Version must be positive")
+        raw = args.job / "raw"
+        notes_path = raw / "notes-1.json"
+        score_path = raw / "score.mxl"
+        if not notes_path.is_file():
+            raise PipelineError("invalid-recompute-request", "Canonical raw/notes-1.json is missing")
+        if not score_path.is_file():
+            raise PipelineError("invalid-recompute-request", "Canonical raw/score.mxl is missing")
+        try:
+            timeline = json.loads(args.timeline.read_text(encoding="utf-8"))
+        except FileNotFoundError as error:
+            raise PipelineError("invalid-recompute-request", "Clef timeline file not found: " + str(args.timeline)) from error
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise PipelineError("invalid-recompute-request", "Cannot read clef timeline: " + str(error)) from error
+        # 校验 canonical raw，但禁止校验过程回写 raw（写回只发生在正式识别路径）。
+        data = validate(raw, write=False)
+        try:
+            updated = apply_manual_timeline(data, timeline)
+        except ValueError as error:
+            raise PipelineError("invalid-timeline", str(error)) from error
+        output_path = args.output
+        # 输出不得写进 canonical raw 目录，避免重算修改原始识别产物。
+        if output_path.resolve().is_relative_to(raw.resolve()):
+            raise PipelineError("invalid-recompute-request", "Output path must be outside canonical raw")
+        target_score = args.job / ("score-" + str(args.version) + ".mxl")
+        target_score.parent.mkdir(parents=True, exist_ok=True)
+        temp_score = target_score.with_name(target_score.name + ".tmp-" + uuid.uuid4().hex)
+        # 若 raw/score.mxl 已含识别阶段谱号补丁，重新应用权威时间轴前必须改用未套用时间轴的干净基线；
+        # 新任务优先用识别时留存的 timeline-base-score.mxl；旧任务缺少该文件时，用 export-work.omr
+        # 在临时目录重建兼容性修复后的引擎 MusicXML，最后由 validate 确认仍与 canonical raw 对账。
+        baseline_score = raw / "timeline-base-score.mxl"
+        if baseline_score.is_file():
+            shutil.copyfile(baseline_score, temp_score)
+        elif data.get("musicxmlTimelineVersion") == MUSICXML_TIMELINE_VERSION:
+            if (raw / "export-work.omr").is_file():
+                rebuild_engine_musicxml(raw, temp_score)
+            elif (raw / "omr" / "engine-input.mxl").is_file():
+                shutil.copyfile(raw / "omr" / "engine-input.mxl", temp_score)
+            else:
+                raise PipelineError("musicxml-timeline-failed", "No unpatched engine MusicXML baseline is available")
+        else:
+            shutil.copyfile(score_path, temp_score)
+        # 新时间轴与上次 MusicXML 补丁标记无关，必须在副本上重新应用并校验。
+        updated.pop("musicxmlTimelineVersion", None)
+        try:
+            report = apply_timeline_to_musicxml(
+                temp_score,
+                updated,
+                updated["clefTimeline"],
+                allow_missing_assigned=bool(updated.get("unsupported")),
+            )
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            temp_score.unlink(missing_ok=True)
+            raise PipelineError("musicxml-timeline-failed", str(error)) from error
+        os.replace(temp_score, target_score)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_output = output_path.with_name(output_path.name + ".tmp-" + uuid.uuid4().hex)
+        temp_output.write_text(json.dumps(updated, ensure_ascii=False), encoding="utf-8")
+        os.replace(temp_output, output_path)
+        print(
+            "clef recompute: version=" + str(args.version)
+            + " review=" + str(updated["clefReview"]["status"])
+            + " changedPitches=" + str(report.get("changedPitches", 0))
+            + " insertedClefs=" + str(report.get("insertedClefs", 0)),
+            flush=True,
+        )
 # 统一兜底：把异常翻译成稳定的错误码，写进任务目录的 error.json。
 # 有 code 的已知异常用自带码；其余按类型归为预处理不可用/源无效/工具失败。
 except Exception as error:

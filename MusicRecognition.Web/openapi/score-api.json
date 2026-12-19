@@ -2240,6 +2240,391 @@
           }
         }
       },
+      "ClefCandidate": {
+        "required": [
+          "measure",
+          "staff",
+          "staffInPart",
+          "kind",
+          "score",
+          "x",
+          "y",
+          "w",
+          "h",
+          "confirmed",
+          "confidence",
+          "skipped"
+        ],
+        "type": "object",
+        "properties": {
+          "measure": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "staff": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "staffInPart": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "score": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "x": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "y": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "w": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "h": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "default": false
+          },
+          "confidence": {
+            "type": "number",
+            "format": "double",
+            "default": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          }
+        }
+      },
+      "ClefChange": {
+        "required": [
+          "before",
+          "after",
+          "operator",
+          "recordedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "before": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ClefTimeline"
+              }
+            ]
+          },
+          "after": {
+            "$ref": "#/components/schemas/ClefTimeline"
+          },
+          "operator": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ClefEvent": {
+        "required": [
+          "id",
+          "x",
+          "kind",
+          "size",
+          "courtesy",
+          "active",
+          "source",
+          "confidence",
+          "bbox",
+          "measure"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number",
+            "format": "double"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "courtesy": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number",
+            "format": "double"
+          },
+          "bbox": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "measure": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ClefIssue": {
+        "required": [
+          "code",
+          "staff",
+          "staffInPart",
+          "measure",
+          "x",
+          "kind",
+          "source",
+          "skipped",
+          "detail"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "staff": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "staffInPart": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "measure": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "x": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "skipped": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ClefResolution": {
+        "required": [
+          "resolved",
+          "changed",
+          "unresolved"
+        ],
+        "type": "object",
+        "properties": {
+          "resolved": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "changed": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "unresolved": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          }
+        }
+      },
+      "ClefReview": {
+        "required": [
+          "schemaVersion",
+          "status",
+          "reasons",
+          "pendingCandidates",
+          "resolution",
+          "diagnosticCount"
+        ],
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClefIssue"
+            }
+          },
+          "pendingCandidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClefCandidate"
+            }
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/ClefResolution"
+          },
+          "diagnosticCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ClefStaffTimeline": {
+        "required": [
+          "system",
+          "staff",
+          "staffInPart",
+          "events",
+          "centerY"
+        ],
+        "type": "object",
+        "properties": {
+          "system": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "staff": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "staffInPart": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClefEvent"
+            }
+          },
+          "centerY": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "ClefTimeline": {
+        "required": [
+          "schemaVersion",
+          "ruleVersion",
+          "interline",
+          "staves"
+        ],
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ruleVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "interline": {
+            "type": "number",
+            "format": "double"
+          },
+          "staves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClefStaffTimeline"
+            }
+          }
+        }
+      },
       "Correction": {
         "required": [
           "noteId",
@@ -3027,7 +3412,9 @@
           "annotationStyle",
           "styleChanges",
           "addedNotes",
-          "removedNoteIds"
+          "removedNoteIds",
+          "clefTimeline",
+          "operator"
         ],
         "type": "object",
         "properties": {
@@ -3091,6 +3478,22 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "clefTimeline": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ClefTimeline"
+              }
+            ]
+          },
+          "operator": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3143,7 +3546,10 @@
           "numbering",
           "notes",
           "warnings",
-          "annotationStyle"
+          "annotationStyle",
+          "clefTimeline",
+          "clefReview",
+          "clefChange"
         ],
         "type": "object",
         "properties": {
@@ -3184,6 +3590,36 @@
               },
               {
                 "$ref": "#/components/schemas/AnnotationStyle"
+              }
+            ]
+          },
+          "clefTimeline": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ClefTimeline"
+              }
+            ]
+          },
+          "clefReview": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ClefReview"
+              }
+            ]
+          },
+          "clefChange": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ClefChange"
               }
             ]
           }

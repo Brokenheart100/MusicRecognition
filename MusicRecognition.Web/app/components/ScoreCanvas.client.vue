@@ -3,6 +3,7 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import { useDebounceFn, useElementSize } from '@vueuse/core'
 import type { Annotation, Annotations, Note, Pitch } from '~~/shared/types/score'
 import { previewAddedAnnotation, previewAnnotation, previewNumberedLabel } from '~/utils/annotationPreview'
+import { clefEventStatus, isClefEventFlagged } from '~/utils/clef'
 // 乐谱画布：把 PDF 的一页渲染（render）到 canvas 上，再叠一层透明 SVG 画标注。
 // 下层 canvas 是原谱图像，上层 SVG 画简谱数字、选中框、拖拽预览和框选矩形。
 // 用户能在这里点选音符、拖动简谱数字调整标注位置（placement）、框选一批音符，
@@ -10,7 +11,7 @@ import { previewAddedAnnotation, previewAnnotation, previewNumberedLabel } from 
 // 它只负责显示和收集手势，真正的数据改动都调用 workspace store。
 
 // 父组件传入的显示选项：缩放百分比、是否显示简谱、只看哪个五线谱（staff）和声部（voice）。
-const props = defineProps<{ zoom: number; labels: boolean; staff: string; voice: string }>()
+const props = defineProps<{ zoom: number; labels: boolean; clefLabels: boolean; staff: string; voice: string }>()
 // 手工补录时把点击位置和最近音符的上下文交给父组件，由它打开音高选择框。
 type AddNoteContext = { x: number; y: number; measure: number; part: number; staff: number; voice: number; system: number; pitch: Pitch }
 const emit = defineEmits<{ 'add-note': [context: AddNoteContext] }>()
@@ -33,6 +34,8 @@ const fallback = ref({ width: 1786, height: 2526 })
 const placing = ref(false)
 // adding 为真表示手工补录模式：下一次点击会记录漏掉音符的位置并打开音高选择。
 const adding = ref(false)
+// addingClef 为真表示新增谱号模式：下一次点击会在该位置添加一个人工谱号事件。
+const addingClef = ref(false)
 // 框选状态：起点、当前点、是否按住 Shift 或 Ctrl（追加选择）、是否真的拖动了。
 const marquee = ref<{ startX: number; startY: number; x: number; y: number; additive: boolean; moved: boolean } | null>(null)
 // 拖拽开始时记录每个被选标注的位置快照，拖动中只改预览偏移，松手才提交。
@@ -125,6 +128,56 @@ const unannotatedIds = computed(() => {
   }))
 })
 const unannotatedCount = computed(() => unannotatedIds.value.size)
+// 谱表没有 centerY 时，从该谱表已有音符的垂直中心求平均，作为旧数据的回退位置。
+const staffFallbackY = computed(() => {
+  const samples = new Map<number, { sum: number; count: number }>()
+  for (const note of store.notes) {
+    const centerY = note.bounds.y + note.bounds.height / 2
+    const entry = samples.get(note.staff) ?? { sum: 0, count: 0 }
+    entry.sum += centerY; entry.count += 1
+    samples.set(note.staff, entry)
+  }
+  return new Map([...samples].map(([staff, entry]) => [staff, entry.sum / entry.count]))
+})
+type ClefMarker = {
+  id: string; status: ReturnType<typeof clefEventStatus>; flagged: boolean; label: string; ariaLabel: string
+  left: number; top: number; width: number; height: number; centerX: number; centerY: number; fontSize: number; ringPad: number
+}
+// 谱号事件标记：位置优先用谱表 centerY，缺失时退回 bbox 中心或音符平均高度；bbox 为零/为空时用行距估算默认大小。
+const clefMarkers = computed<ClefMarker[]>(() => {
+  const timeline = store.clefTimeline
+  if (!timeline) return []
+  const interline = Number.isFinite(timeline.interline) && timeline.interline > 0 ? timeline.interline : Math.max(8, store.revision?.score.interline ?? 20)
+  const markers: ClefMarker[] = []
+  const kindText: Record<string, string> = { treble: t('clef.kindTreble'), bass: t('clef.kindBass'), alto: t('clef.kindAlto'), tenor: t('clef.kindTenor') }
+  const shortText: Record<string, string> = { treble: t('clef.shortTreble'), bass: t('clef.shortBass'), alto: t('clef.shortAlto'), tenor: t('clef.shortTenor') }
+  const statusText: Record<string, string> = {
+    accepted: t('clef.statusAccepted'), pending: t('clef.statusPending'), 'low-confidence': t('clef.statusLowConfidence'),
+    courtesy: t('clef.statusCourtesy'), manual: t('clef.statusManual'),
+  }
+  for (const staff of timeline.staves ?? []) {
+    if (props.staff !== 'all' && String(staff.staff) !== props.staff) continue
+    const fallbackY = typeof staff.centerY === 'number' && Number.isFinite(staff.centerY) ? staff.centerY : staffFallbackY.value.get(staff.staff)
+    for (const event of staff.events ?? []) {
+      const bbox = Array.isArray(event.bbox) ? event.bbox : []
+      const hasBox = bbox.length >= 4 && bbox.every(value => typeof value === 'number' && Number.isFinite(value)) && bbox[2]! > 0 && bbox[3]! > 0
+      const boxCenterY = hasBox ? bbox[1]! + bbox[3]! / 2 : undefined
+      const centerY = fallbackY ?? boxCenterY ?? (store.revision ? store.revision.score.height / 2 : 0)
+      const width = hasBox ? bbox[2]! : Math.max(interline * 1.25, 14)
+      const height = hasBox ? bbox[3]! : Math.max(interline * 2.1, 22)
+      const status = clefEventStatus(event)
+      const flagged = isClefEventFlagged(event)
+      const label = (shortText[event.kind] ?? '?') + (flagged ? '!' : '')
+      const fontSize = Math.max(8, Math.min(height * 0.42, (width * 0.85) / Math.max(1, label.length * 0.62)))
+      markers.push({
+        id: event.id, status, flagged, label,
+        ariaLabel: t('canvas.clefEventAria', { kind: kindText[event.kind] ?? event.kind, status: statusText[status] ?? status, staff: staff.staff, x: Math.round(event.x) }),
+        left: event.x - width / 2, top: centerY - height / 2, width, height, centerX: event.x, centerY, fontSize, ringPad: Math.max(4, interline * 0.25),
+      })
+    }
+  }
+  return markers
+})
 
 // 一个标注最终画在哪里：拖动中看临时偏移，否则看草稿里手动放置的坐标，
 // 再否则用服务器排版给出的位置（labelBounds 左上角）；返回 null 表示没有位置、不画。
@@ -212,7 +265,7 @@ function endMarquee() {
 }
 // 指针按下的分流：放置模式就点一下放数字；否则点数字或音符开始拖拽（子元素拦截），
 // 点空白处则开始框选。
-function pointerDown(event: PointerEvent) { if (event.button !== 0 || !event.isPrimary) return; if (adding.value) { addAt(event); return } if (placing.value) { place(event); return } startMarquee(event) }
+function pointerDown(event: PointerEvent) { if (event.button !== 0 || !event.isPrimary) return; if (addingClef.value) { addClefAt(event); return } if (adding.value) { addAt(event); return } if (placing.value) { place(event); return } startMarquee(event) }
 // 指针移动：正在拖拽就更新拖拽预览，否则更新框选矩形。
 function pointerMove(event: PointerEvent) { if (drag.value) { move(event); return } moveMarquee(event) }
 // 指针抬起：结算拖拽或框选。
@@ -284,9 +337,25 @@ function place(event: PointerEvent) {
   placing.value = false
 }
 // 进入放置模式，等用户下一次点击画布；由 P 键或检查器按钮触发。
-function beginPlaceCurrent() { if (!store.editable || !selectedAnnotation.value) return; adding.value = false; placing.value = true }
+function beginPlaceCurrent() { if (!store.editable || !selectedAnnotation.value) return; adding.value = false; addingClef.value = false; placing.value = true }
 // 进入手工补录模式：下一次点击画布空白处时记录位置，并打开音高选择。
-function beginAddNote() { if (!store.editable || !store.revision) return; placing.value = false; adding.value = true; drag.value = null; marquee.value = null }
+function beginAddNote() { if (!store.editable || !store.revision) return; placing.value = false; addingClef.value = false; adding.value = true; drag.value = null; marquee.value = null }
+// 进入新增谱号模式：下一次点击纸张空白处（或谱号标记上）时按位置添加事件，由 store 选择最近谱表。
+function beginAddClef() { if (!store.editable || !store.revision) return; placing.value = false; adding.value = false; drag.value = null; marquee.value = null; addingClef.value = true }
+// 把点击位置换算成纸张坐标并新增谱号事件；成功后退回普通选择模式。
+function addClefAt(event: PointerEvent) {
+  if (!addingClef.value) return
+  const cursor = point(event); if (!cursor) return
+  const id = store.addClefEvent({ x: cursor.x, y: cursor.y })
+  if (id) addingClef.value = false
+}
+// 点击谱号标记：新增模式下继续当作落点点击，否则选中该事件（不触发框选或音符拖动）。
+function onClefPointerDown(event: PointerEvent, id: string) {
+  if (event.button !== 0 || !event.isPrimary) return
+  event.preventDefault()
+  if (addingClef.value) { addClefAt(event); return }
+  store.selectClef(id)
+}
 // 把点击位置换算成纸张坐标，并从当前筛选内最近的音符继承小节、谱表、声部和音高。
 function addAt(event: PointerEvent) {
   const cursor = point(event); if (!cursor) return
@@ -306,7 +375,7 @@ function addAt(event: PointerEvent) {
   adding.value = false
 }
 // Esc 或取消按钮：同时退出放置、补录模式，取消拖拽和框选。
-function cancelInteraction() { placing.value = false; adding.value = false; drag.value = null; marquee.value = null }
+function cancelInteraction() { placing.value = false; adding.value = false; addingClef.value = false; drag.value = null; marquee.value = null }
 // 在需要手动放置的标注之间循环跳转，配合 N 键快速处理排版失败的数字。
 function nextPending() {
   const pending = store.annotations?.annotations.filter(a => a.status === 'needs-manual-placement' &&
@@ -368,7 +437,7 @@ async function paint() {
 // 切换乐谱或页面时加载新的原稿文件：清掉旧 PDF、旧的 Blob URL 和所有交互状态。
 // 用动态 import 引入 pdfjs，避免首屏为用不到的 PDF 解析器付出加载成本。
 watch(() => store.source, async (source, previousSource) => {
-  drag.value = null; marquee.value = null; placing.value = false
+  drag.value = null; marquee.value = null; placing.value = false; addingClef.value = false
 // 换文档也算一次渲染世代：旧文档的异步加载结果回来时必须丢弃。
   const ticket = ++sequence
   ++renderSequence
@@ -415,16 +484,21 @@ watch(() => store.selectedId, async (id) => {
 // 组件卸载：让所有未完成的异步任务失效，取消渲染并释放 PDF 和 Blob URL。
 onBeforeUnmount(() => { ++sequence; ++renderSequence; task?.cancel(); void pdf?.loadingTask.destroy(); if (store.source?.url) URL.revokeObjectURL(store.source.url) })
 // 暴露给父组件（ScoreWorkspace 和页面）调用的方法，用于快捷键和按钮控制画布。
-defineExpose({ beginPlaceCurrent, beginAddNote, cancelInteraction, nextPending, nextUnannotated, unannotatedCount, moveSelection })
+defineExpose({ beginPlaceCurrent, beginAddNote, beginAddClef, cancelInteraction, nextPending, nextUnannotated, unannotatedCount, moveSelection })
 </script>
 
 <template>
 <!-- 画布舞台：负责加载或错误提示、纸张容器、原谱层和标注层 -->
-  <div ref="stage" class="score-stage" :class="{ 'is-placing': placing, 'is-adding': adding }">
+  <div ref="stage" class="score-stage" :class="{ 'is-placing': placing, 'is-adding': adding, 'is-adding-clef': addingClef }">
 <!-- 手工补录提示条：提醒点击漏掉的音符位置，并提供取消按钮 -->
     <div v-if="adding" class="placement-hint" role="status">
       <UIcon name="i-lucide-plus" /> {{ $t('canvas.addNoteHint') }}
       <UButton size="xs" color="neutral" variant="ghost" :label="$t('canvas.cancelAddNote')" @click="adding = false" />
+    </div>
+<!-- 新增谱号提示条：提醒点击原谱位置，并提供取消按钮 -->
+    <div v-if="addingClef" class="placement-hint" role="status">
+      <UIcon name="i-lucide-plus" /> {{ $t('canvas.addClefHint') }}
+      <UButton size="xs" color="neutral" variant="ghost" :label="$t('canvas.cancelAddClef')" @click="addingClef = false" />
     </div>
 <!-- 放置模式提示条：提醒点一下放数字，并提供取消按钮 -->
     <div v-if="placing" class="placement-hint" role="status">
@@ -459,6 +533,23 @@ defineExpose({ beginPlaceCurrent, beginAddNote, cancelInteraction, nextPending, 
         @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="drag = null; marquee = null">
 <!-- 承载页面旋转的组：里面的坐标都是旋转前的纸张坐标 -->
         <g ref="group" :transform="matrix">
+<!-- 谱号事件层：放在简谱数字和音符热区下方，不遮挡音符拖动、框选与点选 -->
+          <g v-for="marker in clefMarkers" :key="marker.id" class="clef-event"
+            :class="['is-' + marker.status, { 'is-flagged': marker.flagged, 'is-selected': store.selectedClefId === marker.id }]"
+            :data-clef-id="marker.id" :data-clef-status="marker.status" role="button" tabindex="0"
+            :aria-label="marker.ariaLabel" @pointerdown.stop="onClefPointerDown($event, marker.id)"
+            @keydown.enter.prevent="store.selectClef(marker.id)" @keydown.space.prevent="store.selectClef(marker.id)">
+            <title>{{ marker.ariaLabel }}</title>
+            <rect class="clef-box" :x="marker.left" :y="marker.top" :width="marker.width" :height="marker.height"
+              :rx="Math.min(8, marker.width * 0.18)" vector-effect="non-scaling-stroke" />
+            <rect v-if="store.selectedClefId === marker.id" class="clef-ring"
+              :x="marker.left - marker.ringPad" :y="marker.top - marker.ringPad"
+              :width="marker.width + marker.ringPad * 2" :height="marker.height + marker.ringPad * 2"
+              :rx="Math.min(10, marker.width * 0.22)" vector-effect="non-scaling-stroke" aria-hidden="true" />
+            <!-- 谱号框始终保留；只有打开“谱号标注”开关时才写框内文字和待确认标记。 -->
+            <text v-if="clefLabels" class="clef-label" :x="marker.centerX" :y="marker.centerY" :font-size="marker.fontSize"
+              text-anchor="middle" dominant-baseline="central" aria-hidden="true">{{ marker.label }}</text>
+          </g>
 <!-- 每个音符的简谱数字：可拖动、可点选；没位置或被隐藏的就不画 -->
           <g v-for="a in entries" :key="`label-${a.noteId}`">
             <g v-if="labels && location(a) && !displayDraft.placements[a.noteId]?.hidden"

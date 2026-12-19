@@ -17,4 +17,6 @@ public interface IRecognitionEngine
     Task<PreparedDocument> PrepareDocumentAsync(Guid id, string extension, CancellationToken ct);
     // 按清单把各页已导出的标注 PDF 合并成整份 PDF。
     Task MergeDocumentAsync(Guid id, int version, DocumentExportSnapshot snapshot, CancellationToken ct);
+    // 人工修改谱号时间轴后按修订号重算所有音符音高/跳过标记并生成新的 MusicXML；不修改 canonical raw。
+    Task<ScoreSnapshot> RecomputeClefAsync(Guid id, int version, string extension, ClefTimeline timeline, CancellationToken ct);
 }

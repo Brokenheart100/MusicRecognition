@@ -3,9 +3,9 @@
 本模块只合并证据，不计算音高；音高由 pitch_resolver 统一计算。
 """
 import copy
+import math
 
 from clef_review import engine_kind
-from clef_scan import fixable
 
 CLEF_TIMELINE_SCHEMA_VERSION = 1
 CLEF_RULE_VERSION = 1
@@ -17,6 +17,118 @@ def _number(value, default=0.0):
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _staff_key(entry):
+    """谱表排序键：system、staff、staffInPart，缺失值按 0 处理。"""
+    def integer(value):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return 0
+    return (integer(entry.get("system")), integer(entry.get("staff")), integer(entry.get("staffInPart")))
+
+
+def _event_id(prefix, staff_id, x, kind, used):
+    """生成确定性的字符串事件 id，并保证同一时间轴内唯一。"""
+    base = f"{prefix}-{staff_id}-{_number(x):.1f}-{str(kind or 'unknown').lower()}"
+    candidate = base
+    suffix = 2
+    while candidate in used:
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+    used.add(candidate)
+    return candidate
+
+
+def _finalize_timeline(timeline):
+    """保留已有 id，补充缺失 id，并按 x/id 排序事件与谱表。"""
+    used = set()
+    for entry in timeline.get("staves") or []:
+        events = entry.get("events") or []
+        for event in events:
+            existing = event.get("id")
+            if isinstance(existing, str) and existing.strip() and existing not in used:
+                used.add(existing)
+                continue
+            prefix = str(event.get("source") or "event").strip().lower() or "event"
+            event["id"] = _event_id(prefix, entry.get("staff"), event.get("x"), event.get("kind"), used)
+        events.sort(key=lambda item: (_number(item.get("x")), str(item.get("id"))))
+        entry["events"] = events
+    timeline["staves"] = sorted(timeline.get("staves") or [], key=_staff_key)
+    return timeline
+
+
+def _center_y_by_staff(data):
+    """从原始谱表几何推导 staff id -> centerY。"""
+    centers = {}
+    for staff in (data or {}).get("staves") or []:
+        sid = staff.get("id")
+        top = staff.get("top") or []
+        bottom = staff.get("bottom") or []
+        if sid is None or not top or not bottom:
+            continue
+        top_y = sum(_number(value) for value in top) / len(top)
+        bottom_y = sum(_number(value) for value in bottom) / len(bottom)
+        try:
+            centers[int(sid)] = round((top_y + bottom_y) / 2.0, 1)
+        except (TypeError, ValueError):
+            continue
+    return centers
+
+
+def normalize_timeline(timeline, data=None):
+    """复制时间轴并补齐确定性 id/排序，兼容旧数据缺少 id 或 centerY 的情况。"""
+    if not isinstance(timeline, dict):
+        raise ValueError("ClefTimeline must be an object")
+    result = copy.deepcopy(timeline)
+    staves = result.get("staves")
+    if not isinstance(staves, list):
+        raise ValueError("ClefTimeline must contain a staves list")
+    result.setdefault("schemaVersion", CLEF_TIMELINE_SCHEMA_VERSION)
+    result.setdefault("ruleVersion", CLEF_RULE_VERSION)
+    centers = _center_y_by_staff(data)
+    normalized = []
+    for entry in staves:
+        if not isinstance(entry, dict):
+            raise ValueError("ClefTimeline staff entries must be objects")
+        prepared = dict(entry)
+        if prepared.get("centerY") is None and prepared.get("staff") is not None:
+            try:
+                center = centers.get(int(prepared.get("staff")))
+            except (TypeError, ValueError):
+                center = None
+            if center is not None:
+                prepared["centerY"] = center
+        events = prepared.get("events")
+        if events is None:
+            events = []
+        if not isinstance(events, list):
+            raise ValueError("ClefTimeline events must be a list")
+        cleaned = []
+        for event in events:
+            if not isinstance(event, dict):
+                raise ValueError("ClefTimeline events must be objects")
+            item = dict(event)
+            try:
+                x = float(item.get("x"))
+            except (TypeError, ValueError):
+                raise ValueError("ClefTimeline events require a numeric x") from None
+            if not math.isfinite(x):
+                raise ValueError("ClefTimeline events require a finite x")
+            item["x"] = x
+            for field, default in (("kind", "unknown"), ("size", "normal"), ("source", "unknown")):
+                value = item.get(field)
+                text = str(value).strip().lower() if value is not None else ""
+                item[field] = text or default
+            courtesy = bool(item.get("courtesy", False))
+            item["courtesy"] = courtesy
+            item["active"] = bool(item.get("active", not courtesy)) and not courtesy
+            cleaned.append(item)
+        prepared["events"] = cleaned
+        normalized.append(prepared)
+    result["staves"] = normalized
+    return _finalize_timeline(result)
 
 
 def staff_mapping(data):
@@ -97,14 +209,15 @@ def _timeline_from_events(rows, events, interline):
             "system": row["system"],
             "staff": sid,
             "staffInPart": row["staffInPart"],
+            "centerY": round(row["centerY"], 1),
             "events": ordered,
         })
-    return {
+    return _finalize_timeline({
         "schemaVersion": CLEF_TIMELINE_SCHEMA_VERSION,
         "ruleVersion": CLEF_RULE_VERSION,
         "interline": int(round(interline)),
         "staves": staves,
-    }
+    })
 
 
 def build_engine_clef_timeline(data):
@@ -150,8 +263,9 @@ def build_clef_timeline(data, candidates=None, manual_events=None):
         w = _number(candidate.get("w"))
         h = _number(candidate.get("h"))
         courtesy = not _has_notes_after(data, int(sid), x, interline)
-        active = bool(fixable(candidate)) and not courtesy
-        by_staff[int(sid)]["events"].append({
+        # 候选接受结果由 clef_gate 写入 candidate["active"]；时间轴不再自行判断阈值或模型确认。
+        active = bool(candidate.get("active", False)) and not courtesy
+        event = {
             "x": round(x, 1),
             "kind": str(candidate.get("kind") or "unknown").lower(),
             "size": "small",
@@ -160,7 +274,10 @@ def build_clef_timeline(data, candidates=None, manual_events=None):
             "source": "visual",
             "confidence": round(_number(candidate.get("score")), 3),
             "bbox": [round(x - w / 2.0, 1), round(y - h / 2.0, 1), round(w, 1), round(h, 1)],
-        })
+        }
+        if isinstance(candidate.get("id"), str) and candidate["id"].strip():
+            event["id"] = candidate["id"]
+        by_staff[int(sid)]["events"].append(event)
     if manual_events is None:
         manual_events = data.get("manualClefEvents") or []
     for item in manual_events or []:
@@ -172,19 +289,20 @@ def build_clef_timeline(data, candidates=None, manual_events=None):
         events = by_staff[int(sid)]["events"]
         events[:] = [event for event in events
                      if event.get("source") == "manual" or abs(event["x"] - x) > 0.6 * interline]
-        events.append({
+        event = {
             "x": round(x, 1),
             "kind": str(item.get("kind") or "unknown").lower(),
             "size": str(item.get("size") or "normal").lower(),
             "courtesy": courtesy,
-            "active": bool(item.get("active", not courtesy)),
+            "active": bool(item.get("active", not courtesy)) and not courtesy,
             "source": "manual",
             "confidence": 1.0,
             "bbox": item.get("bbox") or [round(x, 1), 0.0, 0.0, 0.0],
-        })
-    for entry in timeline["staves"]:
-        entry["events"].sort(key=lambda item: item["x"])
-    return timeline
+        }
+        if isinstance(item.get("id"), str) and item["id"].strip():
+            event["id"] = item["id"]
+        events.append(event)
+    return _finalize_timeline(timeline)
 
 
 def effective_clef(timeline, staff_id, x):

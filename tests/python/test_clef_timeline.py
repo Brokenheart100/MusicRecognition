@@ -4,9 +4,11 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_timeline import build_clef_timeline, build_engine_clef_timeline, effective_clef, validate_timeline
+from clef_timeline import (build_clef_timeline, build_engine_clef_timeline, effective_clef,
+    normalize_timeline, validate_timeline)
 from pitch_resolver import key_alteration, resolve_note_pitches, resolve_pitch
-from clef_gate import STATUS_BLOCKED, STATUS_NEEDS_REVIEW, STATUS_PASS, evaluate_clef_review, review_warnings
+from clef_gate import (STATUS_BLOCKED, STATUS_NEEDS_REVIEW, STATUS_PASS, apply_candidate_policy,
+    evaluate_clef_review, review_warnings)
 
 
 def base_data():
@@ -69,15 +71,62 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual([event["courtesy"] for event in events], [False, True])
         self.assertEqual([event["active"] for event in events], [True, False])
 
-    def test_visual_candidate_is_active_only_when_fixable(self):
-        fixable = build_clef_timeline(base_data(), [visual_candidate(0.8)])
-        uncertain = build_clef_timeline(base_data(), [visual_candidate(0.65)])
-        fixable_visual = [e for e in fixable["staves"][0]["events"] if e["source"] == "visual"][0]
+    def test_gate_policy_controls_visual_candidate_active_flag(self):
+        accepted_candidate = visual_candidate(0.8)
+        uncertain_candidate = visual_candidate(0.65)
+        apply_candidate_policy([accepted_candidate, uncertain_candidate])
+        accepted = build_clef_timeline(base_data(), [accepted_candidate])
+        uncertain = build_clef_timeline(base_data(), [uncertain_candidate])
+        accepted_visual = [e for e in accepted["staves"][0]["events"] if e["source"] == "visual"][0]
         uncertain_visual = [e for e in uncertain["staves"][0]["events"] if e["source"] == "visual"][0]
-        self.assertTrue(fixable_visual["active"])
+        self.assertTrue(accepted_candidate["active"])
+        self.assertFalse(uncertain_candidate["active"])
+        self.assertTrue(accepted_visual["active"])
         self.assertFalse(uncertain_visual["active"])
-        self.assertEqual(effective_clef(fixable, 1, 500.0)["kind"], "treble")
+        self.assertEqual(effective_clef(accepted, 1, 500.0)["kind"], "treble")
         self.assertEqual(effective_clef(uncertain, 1, 500.0)["kind"], "bass")
+
+    def test_visual_candidate_without_gate_flag_is_inactive(self):
+        timeline = build_clef_timeline(base_data(), [visual_candidate(0.9)])
+        visual = [e for e in timeline["staves"][0]["events"] if e["source"] == "visual"][0]
+        self.assertFalse(visual["active"])
+        self.assertEqual(effective_clef(timeline, 1, 500.0)["kind"], "bass")
+
+    def test_events_have_deterministic_ids_and_center_y(self):
+        first = build_engine_clef_timeline(base_data())
+        second = build_engine_clef_timeline(base_data())
+        events = first["staves"][0]["events"]
+        self.assertTrue(events)
+        self.assertIsInstance(events[0]["id"], str)
+        self.assertTrue(events[0]["id"])
+        self.assertEqual([e["id"] for e in events], [e["id"] for e in second["staves"][0]["events"]])
+        self.assertEqual(first["staves"][0]["centerY"], 135.5)
+
+    def test_existing_event_ids_are_preserved(self):
+        candidate = visual_candidate(0.8)
+        candidate["id"] = "candidate-keep-me"
+        apply_candidate_policy([candidate])
+        timeline = build_clef_timeline(base_data(), [candidate], [
+            {"staff": 1, "x": 800.0, "kind": "bass", "id": "manual-keep-me"},
+        ])
+        events = timeline["staves"][0]["events"]
+        ids = [event["id"] for event in events]
+        self.assertIn("candidate-keep-me", ids)
+        self.assertIn("manual-keep-me", ids)
+        self.assertEqual(ids, [event["id"] for event in sorted(events, key=lambda e: (e["x"], e["id"]))])
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_normalize_old_timeline_adds_ids_and_center_y(self):
+        old = {"staves": [{"system": 1, "staff": 1, "staffInPart": 0, "events": [
+            {"x": 400.0, "kind": "TREBLE", "source": "visual", "active": True},
+            {"x": 100.0, "kind": "bass", "source": "engine"},
+        ]}]}
+        normalized = normalize_timeline(old, base_data())
+        self.assertEqual(normalized["schemaVersion"], 1)
+        self.assertEqual(normalized["staves"][0]["centerY"], 135.5)
+        self.assertEqual([e["x"] for e in normalized["staves"][0]["events"]], [100.0, 400.0])
+        self.assertTrue(all(isinstance(e["id"], str) and e["id"] for e in normalized["staves"][0]["events"]))
+        self.assertNotIn("id", old["staves"][0]["events"][0])
 
     def test_missing_start_clef_is_an_issue(self):
         data = base_data()
@@ -113,7 +162,9 @@ class TimelineTests(unittest.TestCase):
 class PitchResolverTests(unittest.TestCase):
     def test_bass_to_treble_recomputes_g5_sharp(self):
         data = base_data()
-        timeline = build_clef_timeline(data, [visual_candidate(0.8)])
+        candidate = visual_candidate(0.8)
+        apply_candidate_policy([candidate])
+        timeline = build_clef_timeline(data, [candidate])
         report = resolve_note_pitches(data, timeline)
         note = data["notes"][0]
         self.assertEqual((note["step"], note["alter"], note["writtenOctave"], note["octave"]), ("G", 1, 5, 5))
@@ -156,15 +207,19 @@ class PitchResolverTests(unittest.TestCase):
 class GateTests(unittest.TestCase):
     def test_uncertain_candidate_enters_needs_review(self):
         data = base_data()
-        timeline = build_clef_timeline(data, [visual_candidate(0.65)])
-        review = evaluate_clef_review(data, timeline, [visual_candidate(0.65)])
+        candidate = visual_candidate(0.65)
+        apply_candidate_policy([candidate])
+        timeline = build_clef_timeline(data, [candidate])
+        review = evaluate_clef_review(data, timeline, [candidate])
         self.assertEqual(review["status"], STATUS_NEEDS_REVIEW)
         self.assertEqual(review["pendingCandidates"][0]["score"], 0.65)
 
-    def test_pass_when_only_fixable_candidate(self):
+    def test_pass_when_only_accepted_candidate(self):
         data = base_data()
-        timeline = build_clef_timeline(data, [visual_candidate(0.8)])
-        review = evaluate_clef_review(data, timeline, [visual_candidate(0.8)])
+        candidate = visual_candidate(0.8)
+        apply_candidate_policy([candidate])
+        timeline = build_clef_timeline(data, [candidate])
+        review = evaluate_clef_review(data, timeline, [candidate])
         self.assertEqual(review["status"], STATUS_PASS)
         self.assertEqual(review["reasons"], [])
 

@@ -58,6 +58,83 @@ export type AnnotationView = {
     ];
 };
 
+export type ClefCandidate = {
+    measure: null | number;
+    staff: null | number;
+    staffInPart: null | number;
+    kind: null | string;
+    score: null | number;
+    x: null | number;
+    y: null | number;
+    w: null | number;
+    h: null | number;
+    confirmed: boolean;
+    confidence: number;
+    skipped: number;
+};
+
+export type ClefChange = {
+    before: null | ClefTimeline;
+    after: ClefTimeline;
+    operator: string;
+    recordedAt: string;
+};
+
+export type ClefEvent = {
+    id: string;
+    x: number;
+    kind: string;
+    size: string;
+    courtesy: boolean;
+    active: boolean;
+    source: string;
+    confidence: number;
+    bbox: Array<number>;
+    measure: null | number;
+};
+
+export type ClefIssue = {
+    code: string;
+    staff: null | number;
+    staffInPart: null | number;
+    measure: null | number;
+    x: null | number;
+    kind: null | string;
+    source: null | string;
+    skipped: null | number;
+    detail: null | string;
+};
+
+export type ClefResolution = {
+    resolved: number;
+    changed: number;
+    unresolved: number;
+};
+
+export type ClefReview = {
+    schemaVersion: number;
+    status: string;
+    reasons: Array<ClefIssue>;
+    pendingCandidates: Array<ClefCandidate>;
+    resolution: ClefResolution;
+    diagnosticCount: number;
+};
+
+export type ClefStaffTimeline = {
+    system: number;
+    staff: number;
+    staffInPart: number;
+    events: Array<ClefEvent>;
+    centerY: null | number;
+};
+
+export type ClefTimeline = {
+    schemaVersion: number;
+    ruleVersion: number;
+    interline: number;
+    staves: Array<ClefStaffTimeline>;
+};
+
 export type Correction = {
     noteId: string;
     pitch: Pitch;
@@ -249,6 +326,8 @@ export type RevisionRequest = {
     styleChanges: null | Array<StyleChange>;
     addedNotes: null | Array<NoteAddition>;
     removedNoteIds: null | Array<string>;
+    clefTimeline: null | ClefTimeline;
+    operator: null | string;
 };
 
 export type RevisionView = {
@@ -269,6 +348,9 @@ export type ScoreSnapshot = {
     notes: Array<Note>;
     warnings: Array<string>;
     annotationStyle: null | AnnotationStyle;
+    clefTimeline: null | ClefTimeline;
+    clefReview: null | ClefReview;
+    clefChange: null | ClefChange;
 };
 
 export type Step = 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B';

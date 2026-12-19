@@ -33,6 +33,7 @@ test('emptyDraft supplies every map', () => {
   assert.deepEqual(draft.styles, {})
   assert.deepEqual(draft.addedNotes, [])
   assert.deepEqual(draft.removedNoteIds, [])
+  assert.equal(draft.clefTimeline, null)
 })
 
 test('normalizeDraft fills missing maps and keeps provided values', () => {
@@ -42,6 +43,7 @@ test('normalizeDraft fills missing maps and keeps provided values', () => {
   assert.deepEqual(draft.numbering, numbering)
   assert.deepEqual(draft.annotationStyle, { fontSizePoints: null, color: '#000000' })
   assert.deepEqual(draft.styles, {})
+  assert.equal(draft.clefTimeline, null)
 })
 
 test('parseStoredDraft accepts valid drafts and rejects corrupt or incomplete records', () => {
@@ -56,6 +58,7 @@ test('stored drafts from before manual note editing still restore', () => {
   const legacy: Partial<Draft> = makeDraft()
   delete legacy.addedNotes
   delete legacy.removedNoteIds
+  delete legacy.clefTimeline
   assert.deepEqual(parseStoredDraft(JSON.stringify(legacy)), makeDraft())
 })
 

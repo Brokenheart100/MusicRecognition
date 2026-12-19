@@ -34,7 +34,7 @@ Audiveris 用字体字形模板识别谱面符号，默认使用 Bravura 模板�
 
 只看完整限定名，简写 `defaultMusicFamily=Leland` 会被 Audiveris 忽略。该参数只传给 OMR 识别，不传给 `ExportNotes`。
 
-确认候选谱表的模板匹配仍由 `clef_scan.py` 等后续步骤独立处理，字体选择不影响既定谱号规则。
+候选谱表的模板匹配和独立字体检测只提供候选证据；接受、待确认与跳过策略由 `clef_gate.py` 统一决定，字体选择不绕过谱号门禁。
 
 ## 任务选项与契约
 
