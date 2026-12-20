@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts' / 'runtime'))
-from annotate import draw_pdf_labels, label_sizes_from, validate_style
+from render.annotate import draw_pdf_labels, label_sizes_from, validate_style
 from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 

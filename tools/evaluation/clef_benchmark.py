@@ -6,7 +6,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_timeline import build_engine_clef_timeline
+from clef.timeline import build_engine_clef_timeline
 
 SCHEMA_VERSION = 1
 

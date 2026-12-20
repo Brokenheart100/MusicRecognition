@@ -492,19 +492,6 @@ html.dark .review-summary>p {
   color: #8d96ab;
 }
 
-/* AI 谱号抽查：暗色下用低对比灰，避免抢过原谱。 */
-html.dark .review-summary>.clef-review {
-  border-color: #2a3346;
-}
-
-html.dark .review-summary>.clef-review summary {
-  color: #c8d2e4;
-}
-
-html.dark .review-summary>.clef-review li {
-  color: #8d96ab;
-}
-
 /* 调号标题用中灰。 */
 html.dark .key-title {
   color: #8d96ab;
@@ -652,61 +639,4 @@ html.dark .page-export-error {
 /* Scoped preview surfaces keep the paper white; only its frame goes dark. */
 html.dark .musicxml-paper {
   box-shadow: 0 6px 30px #00000066;
-}
-
-/* 谱号事件校对区：暗色下的复核卡片、事件列表和校验提示。 */
-html.dark .clef-editor .clef-review-status,
-html.dark .clef-editor .clef-change-info {
-  background: #1b2030;
-  border-color: #2a3346;
-}
-
-html.dark .clef-editor .clef-review-status.status-needs_review,
-html.dark .clef-editor .clef-review-status.status-blocked {
-  border-color: #4a3a22;
-  background: #241f16;
-}
-
-html.dark .clef-editor .clef-event-item:hover {
-  border-color: #3a4560;
-  background: #1d2434;
-}
-
-html.dark .clef-editor .clef-event-item.is-selected {
-  border-color: #6f7ce0;
-  background: #23294a;
-}
-
-html.dark .clef-editor .clef-event-item.is-pending {
-  border-color: #6b2f2f;
-  background: #2c1a1a;
-}
-
-html.dark .clef-editor .clef-event-item.is-low-confidence {
-  border-color: #6b4e1f;
-  background: #2a2115;
-}
-
-html.dark .clef-editor .clef-event-kind {
-  color: #c3c9da;
-}
-
-html.dark .clef-editor .clef-event-meta,
-html.dark .clef-editor .clef-event-status,
-html.dark .clef-editor .clef-review-meta {
-  color: #8e97ad;
-}
-
-html.dark .clef-editor .clef-event-flag {
-  color: #f2b56b;
-}
-
-html.dark .clef-editor .clef-event-item.is-pending .clef-event-flag {
-  color: #fca5a5;
-}
-
-html.dark .clef-editor .clef-validation {
-  border-color: #6b4e1f;
-  background: #2a2115;
-  color: #e2b98e;
 }

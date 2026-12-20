@@ -13,7 +13,7 @@ MusicRecognition's own code.
 
 This repository contains no root `LICENSE`/`COPYING` file and declares no license for
 its own code. The built applications (`app/api`, `app/worker`, `app/agent`, `app/web`),
-the Audiveris `ExportNotes` adapter (`scripts/runtime/ExportNotes.java`, compiled to
+the Audiveris `ExportNotes` adapter (`scripts/runtime/recognition/ExportNotes.java`, compiled to
 `runtime/adapter/classes`) and the project scripts are therefore unlicensed. Do not
 redistribute them beyond the intended recipients until the owner adds a license or a
 written grant. The third-party licenses below do not cover project code. No root
@@ -44,7 +44,7 @@ equivalent written offer) and must remove the Windows system font described in s
 | --- | --- | --- | --- | --- | --- |
 | Audiveris engine | 5.11.0 (windowsConsole-x86_64) | AGPL-3.0-only | with `-IncludeRuntime` (nested in engine) | https://github.com/Audiveris/audiveris/tree/5.11.0 ; `LICENSES/AGPL-3.0.txt` | none (unmodified MSI payload) |
 | OpenJDK runtime (Azul Zulu) | 25.0.3, Zulu25.34+17-CRaC-CA | GPL-2.0-only WITH Classpath-exception-2.0 | with `-IncludeRuntime` (nested in engine as `runtime/bin/java.exe`) | https://raw.githubusercontent.com/openjdk/jdk/master/LICENSE ; https://openjdk.org/legal/gplv2+ce.html ; `LICENSES/GPL-2.0-with-Classpath-Exception.txt` | none |
-| Audiveris ExportNotes adapter | 1.0.0 | project code, no project license declared | with `-IncludeRuntime` (`runtime/adapter/classes`) | `scripts/runtime/ExportNotes.java` (sha256 `141f75f89d6adfcf8ef494b77e6e4e7d0a2090d5bb9c2d64cce62437c1cc8fdb`) | built from project source |
+| Audiveris ExportNotes adapter | 1.0.0 | project code, no project license declared | with `-IncludeRuntime` (`runtime/adapter/classes`) | `scripts/runtime/recognition/ExportNotes.java` (sha256 `141f75f89d6adfcf8ef494b77e6e4e7d0a2090d5bb9c2d64cce62437c1cc8fdb`) | built from project source |
 | Poppler (`pdftoppm` + DLLs) | 26.07.0 | GPL-2.0-or-later | with `-IncludeRuntime` (`runtime/poppler`) | https://poppler.freedesktop.org/ ; Windows build https://github.com/oschwartz10612/poppler-windows/releases/tag/v26.07.0-0 ; `LICENSES/GPL-2.0.txt` | none |
 | CPython | 3.14.7 | PSF-2.0 | only a venv, not a standalone interpreter (see section 7) | https://www.python.org/downloads/release/python-3147/ ; https://docs.python.org/3.14/license.html ; `LICENSES/PSF-2.0.txt` | venv created locally; CPython unmodified |
 | pip packages | 22 packages, versions in section 7 | per package (MIT / BSD-3-Clause / Apache-2.0 / PSF-2.0 / MIT-CMU) | with `-IncludeRuntime` (`runtime/python/Lib/site-packages`) | https://pypi.org/ ; `scripts/setup/requirements.txt`, `scripts/setup/requirements-opencv.txt`; texts in each `*.dist-info/licenses/` | none |

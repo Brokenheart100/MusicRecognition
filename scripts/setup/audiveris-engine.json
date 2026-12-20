@@ -22,6 +22,6 @@
   ],
   "adapter": {
     "version": "1.0.0",
-    "source": "scripts/runtime/ExportNotes.java"
+    "source": "scripts/runtime/recognition/ExportNotes.java"
   }
 }

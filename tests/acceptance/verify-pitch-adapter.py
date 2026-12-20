@@ -11,8 +11,8 @@ import sys
 
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'scripts/runtime'))
-from pitch_validation import validate_pitches
-from octaves import apply_to_notes
+from recognition.pitch_validation import validate_pitches
+from recognition.octaves import apply_to_notes
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--attempts', type=Path, nargs='+', required=True)

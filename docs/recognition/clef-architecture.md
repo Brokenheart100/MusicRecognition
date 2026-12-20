@@ -6,7 +6,7 @@
 
 ## 背景
 
-当前链路是：Audiveris 识别谱号并给出每个符头的音高；`clef_scan.py` 用本页已识别的谱号做模板补检漏认；证据不足时拦截整页；可选的 `clef_review.py` 只对已经识别出的谱号做模型抽查，只写提示，不改音高。
+当前链路是：Audiveris 识别谱号并给出每个符头的音高；`clef/scan.py` 用本页已识别的谱号做模板补检漏认；证据不足时拦截整页；可选的 `clef/review.py` 只对已经识别出的谱号做模型抽查，只写提示，不改音高。
 
 真实任务 `3267a905a63c4771aefcee0403251e60` 暴露了这条链路的结构性问题：
 
@@ -156,7 +156,7 @@ pitch = diatonicStep + alter + octaveShift
 - 同一份 `ClefTimeline` 同时服务简谱标注、MusicXML 导出和一致性校验，避免 Java 导出、Python 补检、C# 领域层各自算一套。
 - `ExportNotes`、`pipeline.py` 或后续新工具如果仍需在本地计算，只能作为临时兼容实现；上线新链路后由校验层比对，不能成为第二个事实源。
 - 对不支持的谱号种类必须显式失败或待确认，不能降级成高音/低音处理。
-- 当前实现（2026-12-19）：Python `scripts/runtime/pitch_resolver.py` 是唯一音高公式实现；C# 领域层负责简谱编号、修订合并和界面状态，不重复谱号音高公式。`MusicXML`、简谱和校验均消费同一 `ClefTimeline`。
+- 当前实现（2026-12-19）：Python `scripts/runtime/clef/pitch_resolver.py` 是唯一音高公式实现；C# 领域层负责简谱编号、修订合并和界面状态，不重复谱号音高公式。`MusicXML`、简谱和校验均消费同一 `ClefTimeline`。
 
 ## 4. 证据融合与门禁
 
@@ -174,7 +174,7 @@ pitch = diatonicStep + alter + octaveShift
 - 灰区候选用第二来源或人工确认；不能只把阈值从 0.60 调到更低来换取通过率。
 - 写入结构化警告和诊断字段，明确是哪个系统、谱表、x、候选种类、分数和拒绝原因；日志中保留可复跑信息。
 - 可选模型复核只对已存在候选补充证据；它不是发现完全漏认谱号的主路径。
-- 当前实现（2026-12-19）：`clef_scan.py`、`clef_review.py` 和字体检测器只产出候选与复核/确认证据；接受线、待确认候选、受影响音符跳过和 `warnings` 集中在 `clef_gate.py`；`clef_timeline.py` 只读取候选显式 `active`。
+- 当前实现（2026-12-19）：`clef/scan.py`、`clef/review.py` 和字体检测器只产出候选与复核/确认证据；接受线、待确认候选、受影响音符跳过和 `warnings` 集中在 `clef/gate.py`；`clef/timeline.py` 只读取候选显式 `active`。
 
 ## 5. 校对工作台
 
@@ -222,7 +222,7 @@ pitch = diatonicStep + alter + octaveShift
 
 ### 阶段 1：基准与选型
 
-- 建立真实页谱号真值集和统计脚本，先测当前 `clef_scan.py`、Audiveris 升级版和其他候选引擎的真实召回/误报。
+- 建立真实页谱号真值集和统计脚本，先测当前 `clef/scan.py`、Audiveris 升级版和其他候选引擎的真实召回/误报。
 - 确定“升级引擎”或“训练专用本地检测器”的路线，记录模型版本、依赖体积和离线运行方式。
 
 ### 阶段 2：时间轴与音高统一
@@ -239,7 +239,7 @@ pitch = diatonicStep + alter + octaveShift
 
 ### 阶段 4：清理旧补丁
 
-- 保留 `clef_scan.py`、`clef_review.py` 中仍作为证据提供者的部分，移除它们直接决定音高或兜底放行的语义。
+- 保留 `clef/scan.py`、`clef/review.py` 中仍作为证据提供者的部分，移除它们直接决定音高或兜底放行的语义。
 - 更新 [谱号补检](clef-review.md)、[谱面字体选择](music-font.md) 和根 README，删去与新权威链路冲突的描述。
 
 ## 8. 风险与边界

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/runtime'))
-from annotate import draw_pdf_labels, layout, merge_manual_notes
+from render.annotate import draw_pdf_labels, layout, merge_manual_notes
 
 
 def raw_note(identifier=5):
@@ -80,7 +80,7 @@ class ManualNoteTests(unittest.TestCase):
     def test_layout_keeps_manual_note_and_label_identity(self):
         labels = {'5': {'noteId': 'raw'}, '-1': manual_label()}
         notes, _, _ = merge_manual_notes([raw_note()], labels)
-        with patch('annotate.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
+        with patch('render.layout.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
             result = layout(notes, np.zeros((220, 220), dtype=bool), 10, Path('unused-font'),
                             labels=labels, font_size=30)
 
@@ -92,7 +92,7 @@ class ManualNoteTests(unittest.TestCase):
     def test_layout_keeps_region_note_identity(self):
         labels = {'5': {'noteId': 'raw'}, '-1': region_label()}
         notes, _, _ = merge_manual_notes([raw_note()], labels)
-        with patch('annotate.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
+        with patch('render.layout.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
             result = layout(notes, np.zeros((220, 220), dtype=bool), 10, Path('unused-font'),
                             labels=labels, font_size=30)
 
@@ -122,7 +122,7 @@ class ManualNoteTests(unittest.TestCase):
         notes, _, _ = merge_manual_notes([raw_note()], labels)
         geometry = {'width': 16, 'height': 16, 'fontSize': 30, 'text': '3',
                     'baselineOffset': [0, 0], 'dots': []}
-        with patch('annotate.label_geometry', return_value=geometry):
+        with patch('render.layout.label_geometry', return_value=geometry):
             result = layout(notes, np.zeros((220, 220), dtype=bool), 10, Path('unused-font'),
                             labels=labels, font_size=30)
         painter = Painter()

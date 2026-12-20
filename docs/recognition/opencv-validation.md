@@ -18,7 +18,7 @@ Python 依赖故障已修复，原有真实 PDF 闭环恢复。OpenCV 已接入�
 
 - C# Application 定义 `PreprocessingMode.None / Adaptive`；导入任务时持久保存。EF 增量迁移 `AddPreprocessing` 仅新增整数列，旧任务默认 None。没有改变音高规则或用 Python 生成业务简谱数字。
 - 上传 multipart 增加可选字段 `preprocessing=None|Adaptive`，省略即 None。未知模式返回 400；同一幂等键换文件或换模式返回 409。JobView 返回实际选择，重试继续使用同一模式；改变模式需重新导入。
-- Worker 将任务选项传给隔离 Python 管线。`scripts/runtime/preprocess.py` 在 Infrastructure 工具适配路径执行，领域层不引用 OpenCV。
+- Worker 将任务选项传给隔离 Python 管线。`scripts/runtime/recognition/preprocess.py` 在 Infrastructure 工具适配路径执行，领域层不引用 OpenCV。
 - `raw/recognition.png` 是原件对应的正向识别栅格；`engine-input.png` 是交给 Audiveris 的识别副本。预览、避让的可见墨迹检查和 PDF 底图继续使用原件。原 PDF 不因为 OpenCV 被栅格化后替换。
 - Adaptive 使用灰度化及 Gaussian 自适应阈值：最大 blockSize 51、C=15、二值输出。没有加入去五线谱、腐蚀、裁剪、缩放、倾斜或透视校正，避免未经验证地破坏细小符号和原坐标。
 - `preprocessing.json` 记录模式、库版本、参数、输入 / 输出哈希、尺寸、耗时、正逆矩阵。本阶段两个矩阵均为单位矩阵，图像尺寸不变；管线校验该约束，拒绝不支持的几何变化。将来加 deskew / perspective 必须另做逆映射验收。

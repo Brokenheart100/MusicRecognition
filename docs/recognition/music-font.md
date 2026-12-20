@@ -6,7 +6,7 @@
 
 Audiveris 用字体字形模板识别谱面符号，默认使用 Bravura 模板族。不同制谱软件使用的音乐字体不同：
 
-- MuseScore 4 等谱面使用 Leland。真实样本《Sincerely》（Animenz）第 1 页在 Bravura 下只得到 238 个符头，没有任何 `WHOLE_NOTE`；第 18 小节第 2 谱表的三个全音符被去谱线拆成左右两半，没有进入 `HeadInter`，因此 `ExportNotes` 和所有音高校验都看不到它们。这不是导出过滤，也不是 `ExportNotes.java` 算法问题。
+- MuseScore 4 等谱面使用 Leland。真实样本《Sincerely》（Animenz）第 1 页在 Bravura 下只得到 238 个符头，没有任何 `WHOLE_NOTE`；第 18 小节第 2 谱表的三个全音符被去谱线拆成左右两半，没有进入 `HeadInter`，因此 `ExportNotes` 和所有音高校验都看不到它们。这不是导出过滤，也不是 `recognition/ExportNotes.java` 算法问题。
 - 同一页在 Audiveris 的 `MusicFont.defaultMusicFamily=Leland` 下得到 309 个符头，其中 74 个是全音符，缺失的三音和弦恢复为 B3 / E3 / A2；原有 238 个符头中 235 个保留。
 - 反向样本 `a9dd3969e40b4f71baa5ca8caf67fc2e`（Sibelius/Opus 谱面）在 Bravura 下有 674 个符头、57 个全音符；切到 Leland 后只剩 618 个符头、0 个全音符。所以不能全局切换字体。
 - 把 Sincerely 第 1 页提高到 450 DPI 仍无法恢复目标和弦，只在别处多出 2 个低分全音符，因此提高 DPI 不是该问题的解决方向。
@@ -19,7 +19,7 @@ Audiveris 用字体字形模板识别谱面符号，默认使用 Bravura 模板�
 --music-family auto|bravura|leland|primus   # 默认 auto
 ```
 
-`scripts/runtime/music_font.py` 按以下顺序解析字体：
+`scripts/runtime/recognition/music_font.py` 按以下顺序解析字体：
 
 1. **显式指定**：`bravura` / `leland` / `primus` 直接使用对应字体族，不读取 PDF 或图像，`musicFamilySource=explicit`。
 2. **PDF 内嵌字体提示**：仅 PDF，读取前 3 页页面资源中的字体名（含 DescendantFonts 和 Form XObject 嵌套资源）。当且仅当只命中 Bravura、Leland 或 Primus 其中一种时采用，`musicFamilySource=pdf`；同时命中多种或读不到时继续下一步。
@@ -34,7 +34,7 @@ Audiveris 用字体字形模板识别谱面符号，默认使用 Bravura 模板�
 
 只看完整限定名，简写 `defaultMusicFamily=Leland` 会被 Audiveris 忽略。该参数只传给 OMR 识别，不传给 `ExportNotes`。
 
-候选谱表的模板匹配和独立字体检测只提供候选证据；接受、待确认与跳过策略由 `clef_gate.py` 统一决定，字体选择不绕过谱号门禁。
+候选谱表的模板匹配和独立字体检测只提供候选证据；接受、待确认与跳过策略由 `clef/gate.py` 统一决定，字体选择不绕过谱号门禁。
 
 ## 任务选项与契约
 

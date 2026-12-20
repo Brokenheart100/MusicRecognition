@@ -6,9 +6,9 @@
 from pathlib import Path
 from PIL import Image
 
-from clef_scan import _has_notes_after, _measure_at
-from clef_timeline import build_engine_clef_timeline
-from music_font import load_font_bytes, _render_glyph, _remove_staff_lines
+from clef.scan import _has_notes_after, _measure_at
+from clef.timeline_evidence import build_engine_clef_timeline
+from recognition.music_font import load_font_bytes, _render_glyph, _remove_staff_lines
 
 try:
     import cv2

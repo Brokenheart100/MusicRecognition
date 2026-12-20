@@ -6,14 +6,15 @@
 """
 import copy
 
-from clef_gate import (
+from clef.gate import (
     evaluate_clef_review,
     review_warnings,
     suppress_uncertain_notes,
     warnings as candidate_warnings,
 )
-from clef_timeline import build_engine_clef_timeline, normalize_timeline
-from pitch_resolver import resolve_note_pitches
+from clef.timeline_evidence import build_engine_clef_timeline
+from clef.timeline_model import normalize_timeline
+from clef.pitch_resolver import resolve_note_pitches
 
 CLEF_WARNING_PREFIX = "clef-"
 PENDING_RESOLVE_TOLERANCE = 0.60

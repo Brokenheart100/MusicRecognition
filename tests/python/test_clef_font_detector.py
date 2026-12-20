@@ -4,8 +4,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_font_detector import compare_with_engine, merge_candidates
-from clef_gate import is_accepted
+from clef.font_detector import compare_with_engine, merge_candidates
+from clef.gate import is_accepted
 
 
 def data():

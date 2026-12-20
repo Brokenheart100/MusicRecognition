@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/runtime"))
-from pdf_geometry import read_page, PdfInputError, choose_pdf_dpi, resolve_pdftoppm
+from recognition.pdf_geometry import read_page, PdfInputError, choose_pdf_dpi, resolve_pdftoppm
 
 
 class PdfInputTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class PdfInputTests(unittest.TestCase):
                 self.assertEqual(resolve_pdftoppm(), str(executable.resolve()))
 
     def test_missing_configured_renderer_does_not_silently_fall_back_to_path(self):
-        with patch.dict(os.environ, {"MUSICRECOGNITION_PDFTOPPM": "missing-renderer.exe"}), patch("pdf_geometry.shutil.which") as lookup:
+        with patch.dict(os.environ, {"MUSICRECOGNITION_PDFTOPPM": "missing-renderer.exe"}), patch("recognition.pdf_geometry.shutil.which") as lookup:
             with self.assertRaises(PdfInputError) as error:
                 resolve_pdftoppm()
             self.assertEqual(error.exception.code, "pdf-renderer-unavailable")
@@ -31,13 +31,13 @@ class PdfInputTests(unittest.TestCase):
         self.assertEqual(choose_pdf_dpi(page), 180)
 
     def test_six_pages_have_explicit_page_count_error(self):
-        with patch("pdf_geometry.PdfReader", return_value=SimpleNamespace(is_encrypted=False, pages=[None] * 6)):
+        with patch("recognition.pdf_geometry.PdfReader", return_value=SimpleNamespace(is_encrypted=False, pages=[None] * 6)):
             with self.assertRaises(PdfInputError) as result: read_page("not-opened.pdf")
         self.assertEqual(result.exception.code, "unsupported-page-count")
         self.assertIn("6 pages", str(result.exception))
 
     def test_encrypted_pdf_is_rejected_before_reading_pages(self):
-        with patch("pdf_geometry.PdfReader", return_value=SimpleNamespace(is_encrypted=True)):
+        with patch("recognition.pdf_geometry.PdfReader", return_value=SimpleNamespace(is_encrypted=True)):
             with self.assertRaises(PdfInputError) as result: read_page("not-opened.pdf")
         self.assertEqual(result.exception.code, "encrypted-pdf")
 

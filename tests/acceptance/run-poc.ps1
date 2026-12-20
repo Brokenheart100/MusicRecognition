@@ -31,7 +31,7 @@ try {
     if ($InputImage -and $InputPdf) { throw 'Choose either InputImage or InputPdf' }
     if ($InputPdf) {
         $InputPdf = (Resolve-Path -LiteralPath $InputPdf).Path
-        & $Python "$repo/scripts/runtime/pdf_geometry.py" --pdf $InputPdf --output $inputDir
+        & $Python "$repo/scripts/runtime/recognition/pdf_geometry.py" --pdf $InputPdf --output $inputDir
         if ($LASTEXITCODE -ne 0) { throw 'PDF preparation failed' }
         $InputImage = Join-Path $inputDir 'recognition.png'
     } elseif (!$InputImage) {
@@ -68,7 +68,7 @@ try {
     $classes = Join-Path $tools 'poc-classes'
     New-Item -ItemType Directory -Force $classes | Out-Null
     $classpath = (Get-ChildItem "$audiveris/app" -Filter '*.jar' | ForEach-Object FullName) -join ';'
-    & "$jdk/bin/javac.exe" --release 25 -encoding UTF-8 -cp $classpath -d $classes "$repo/scripts/runtime/ExportNotes.java"
+    & "$jdk/bin/javac.exe" --release 25 -encoding UTF-8 -cp $classpath -d $classes "$repo/scripts/runtime/recognition/ExportNotes.java"
     if ($LASTEXITCODE -ne 0) { throw 'Audiveris adapter compilation failed' }
     $runtimeClasspath = $classes+';'+$audiveris+'/app/*'
     # Match the production adapter: Audiveris can auto-save, so export from a copy.
@@ -83,7 +83,7 @@ import json, sys
 from pathlib import Path
 root, image, output = map(Path, sys.argv[1:])
 sys.path.insert(0, str(root / 'scripts/runtime'))
-from octaves import recover, apply_to_notes
+from recognition.octaves import recover, apply_to_notes
 notes = output / 'notes-1.json'
 evidence = recover(notes, image, output / 'octave-repairs.json')
 notes.write_text(json.dumps(apply_to_notes(json.loads(notes.read_text(encoding='utf-8')), evidence), ensure_ascii=False), encoding='utf-8')
@@ -92,7 +92,7 @@ notes.write_text(json.dumps(apply_to_notes(json.loads(notes.read_text(encoding='
     if ($LASTEXITCODE) { throw 'Source-line octave evidence validation failed.' }
     $annotationOptions = @('--image',$InputImage,'--omr',$omr,'--mxl',$mxl,'--notes',"$output/notes-1.json",'--output',$output,'--font',$Font)
     if ($InputPdf) { $annotationOptions += @('--pdf-source',$InputPdf) }
-    & $Python "$repo/scripts/runtime/annotate.py" @annotationOptions
+    & $Python "$repo/scripts/runtime/render/annotate.py" @annotationOptions
     if ($LASTEXITCODE -ne 0) { throw 'Annotation failed' }
     if (Get-Command pdftoppm -ErrorAction SilentlyContinue) {
         $notes = Get-Content "$output/notes-1.json" -Raw | ConvertFrom-Json

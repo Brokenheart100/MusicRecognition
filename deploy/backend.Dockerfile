@@ -31,7 +31,7 @@ RUN python3 -m venv .tools/poc-python \
  && .tools/poc-python/bin/pip install --no-cache-dir -r scripts/setup/requirements-opencv.txt \
  && python3 deploy/install-toolchain.py \
  && mkdir -p .tools/poc-classes /data /home/app/.cache \
- && javac --release 25 -encoding UTF-8 -cp '.tools/audiveris/Audiveris/app/*' -d .tools/poc-classes scripts/runtime/ExportNotes.java \
+ && javac --release 25 -encoding UTF-8 -cp '.tools/audiveris/Audiveris/app/*' -d .tools/poc-classes scripts/runtime/recognition/ExportNotes.java \
  && chown -R 1654:1654 /data /home/app
 ENV ASPNETCORE_HTTP_PORTS=8080 ASPNETCORE_ENVIRONMENT=Production \
  Recognition__RepositoryRoot=/opt/recognition Recognition__DataRoot=/data \

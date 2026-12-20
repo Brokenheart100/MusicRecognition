@@ -9,8 +9,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-import music_font
-from music_font import (SUPPORTED_FAMILIES, TREBLE_CLEF_CODES, WHOLE_NOTE_CODES, choose_detected_family,
+from recognition import music_font
+from recognition.music_font import (SUPPORTED_FAMILIES, TREBLE_CLEF_CODES, WHOLE_NOTE_CODES, choose_detected_family,
     choose_family, family_for_setting, normalize_setting, pdf_family_hint, resolve_font)
 
 

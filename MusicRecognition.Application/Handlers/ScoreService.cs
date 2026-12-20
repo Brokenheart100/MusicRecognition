@@ -4,7 +4,9 @@ using MusicRecognition.Application.DTOs;
 using MusicRecognition.Application.Enums;
 using MusicRecognition.Application.Exceptions;
 using MusicRecognition.Application.Interfaces;
+using MusicRecognition.Application.Mappings;
 using MusicRecognition.Application.Serialization;
+using MusicRecognition.Application.Validators;
 using MusicRecognition.Domain.Entities;
 using MusicRecognition.Domain.Services;
 using MusicRecognition.Domain.ValueObjects;
@@ -89,127 +91,34 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files, IReco
         if (j.State != "Ready" || j.CancelRequested) throw new RequestFailure(409, "score-not-ready", "Wait for recognition before correcting.");
         // 乐观并发：前端带的是它看到的那一版，服务器已不是这版就让用户刷新重来。
         if (request.ExpectedRevision != j.CurrentRevision) throw new RequestFailure(409, "revision-conflict", "Reload the current revision before saving.");
-        // 防御性校验：缺字段或一次改超过 1 万个音，说明请求异常。
-        if (request.Numbering is null || request.Corrections is null || request.Corrections.Length > 10000) throw new ArgumentException("Missing or excessive corrections.");
-        // 换算设置本身也要合法（调号范围、Movable Do 的起始调等）。
-        request.Numbering.Validate();
+        // 请求形状和换算设置校验在读取旧快照前完成，保持原有的失败顺序。
+        RevisionRequestValidator.ValidateShape(request);
         // 取出上一版快照作为底稿；后面的修改都基于它，旧版数据不会被改动。
         var old = await db.FindRevisionAsync(id, j.CurrentRevision, ct) ?? throw new InvalidOperationException("Missing revision.");
         var snapshot = ScoreJson.Read<ScoreSnapshot>(old.Snapshot);
-        // 每个音只能改一次且必须属于这份谱，防止前端传错 ID 改到别的乐谱。
-        if (request.Corrections.Any(c => c is null || c.Pitch is null) || request.Corrections.Select(c => c.NoteId).Distinct().Count() != request.Corrections.Length ||
-           request.Corrections.Any(c => !snapshot.Notes.Any(n => n.Id == c.NoteId))) throw new ArgumentException("Corrections contain duplicate or unknown note IDs.");
-        var changes = request.Corrections.ToDictionary(c => c.NoteId, c => c.Pitch);
-        // 位置同样要求不重复、属于本谱；坐标越界在后面逐个 Validate。
-        var placements = request.Placements ?? [];
-        if (placements.Length > 10000 || placements.Any(c => c is null || c.Placement is null) ||
-            placements.Select(c => c.NoteId).Distinct().Count() != placements.Length ||
-            placements.Any(c => !snapshot.Notes.Any(n => n.Id == c.NoteId)))
-            throw new ArgumentException("Placements contain duplicate or unknown note IDs.");
-        // 标注位置必须落在识别图像素范围内，防止标到页面外。
-        foreach (var change in placements) change.Placement.Validate(snapshot.Width, snapshot.Height);
-        var positions = placements.ToDictionary(c => c.NoteId, c => c.Placement);
-        // 样式修改也要求音符存在且不重复；null 表示恢复整份谱的默认样式。
-        var styles = request.StyleChanges ?? [];
-        if (styles.Length > 10000 || styles.Any(c => c is null) ||
-            styles.Select(c => c.NoteId).Distinct().Count() != styles.Length ||
-            styles.Any(c => !snapshot.Notes.Any(n => n.Id == c.NoteId)))
-            throw new ArgumentException("Style changes contain duplicate or unknown note IDs.");
-        foreach (var change in styles) change.Style?.Validate();
-        var overrides = styles.ToDictionary(c => c.NoteId, c => c.Style);
-        // 手工补录的音符由客户端生成 Id；最多 1000 个，Id 不能为空、不能和已有音符重复。
-        // 补录用于引擎漏识别的音，用户点出位置后由服务端补进快照。
-        var additions = request.AddedNotes ?? [];
-        if (additions.Length > 1000 || additions.Any(a => a is null || a.Pitch is null || a.Bounds is null) ||
-            additions.Select(a => a.Id).Distinct().Count() != additions.Length ||
-            additions.Any(a => a.Id == Guid.Empty || snapshot.Notes.Any(n => n.Id == a.Id)))
-            throw new ArgumentException("Added notes contain duplicate or existing IDs.");
-        // 每条补录都要有合法的谱表/声部编号，以及落在页面内的正矩形。
-        foreach (var addition in additions)
-        {
-            if (addition.Measure < 1 || addition.Part < 1 || addition.Staff < 1 || addition.Voice < 0 || addition.System < 1)
-                throw new ArgumentException("Added notes require positive measure, part, staff and system, and a non-negative voice.");
-            var bounds = addition.Bounds;
-            if (!double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y) || !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) ||
-                bounds.Width <= 0 || bounds.Height <= 0 || bounds.X < 0 || bounds.Y < 0 ||
-                bounds.X + bounds.Width > snapshot.Width || bounds.Y + bounds.Height > snapshot.Height)
-                throw new ArgumentException("Added note bounds must be a positive rectangle inside the page.");
-            addition.Placement?.Validate(snapshot.Width, snapshot.Height);
-            addition.Style?.Validate();
-        }
-        // 只允许删除手工补录的音符：引擎识别出的音只能改音高或隐藏，不能直接删。
-        var removals = request.RemovedNoteIds ?? [];
-        if (removals.Length > 1000 || removals.Distinct().Count() != removals.Length ||
-            removals.Any(noteId => snapshot.Notes.All(n => n.Id != noteId)))
-            throw new ArgumentException("Removed note IDs contain duplicates or unknown notes.");
-        if (removals.Any(noteId => snapshot.Notes.Any(n => n.Id == noteId && !n.Manual)))
-            throw new ArgumentException("Only manually added notes can be removed.");
-        // 同一次保存里不能又加又删同一个音符，避免结果依赖执行顺序。
-        if (additions.Any(a => removals.Contains(a.Id)))
-            throw new ArgumentException("A note cannot be added and removed in the same revision.");
+        // 依赖当前快照的引用和页面范围校验统一由校验器完成，并返回规范化后的修改集合。
+        var validated = RevisionRequestValidator.Validate(request, snapshot);
         // 人工修改谱号时间轴：先标准化并标记真正变化的事件为 manual，再让识别引擎按统一
         // ClefTimeline/PitchResolver 重算音符；C# 只合并既有音符元数据和修订元数据，不写第二套音高公式。
-        ScoreSnapshot? recomputed = null;
         ClefTimeline? editedTimeline = null;
+        ScoreSnapshot? recomputed = null;
         var nextVersion = j.CurrentRevision + 1;
         if (request.ClefTimeline is not null)
         {
+            // 标准化提交的时间轴并标记真正变化的事件为 manual，再做人工编辑校验。
             editedTimeline = request.ClefTimeline.Normalize(snapshot.Width, snapshot.Height, snapshot.Interline)
                 .MarkManualChanges(snapshot.ClefTimeline);
             if (recognition is null) throw new InvalidOperationException("Recognition engine is required to recompute clef timeline edits.");
             recomputed = await recognition.RecomputeClefAsync(id, nextVersion, j.Extension, editedTimeline, ct);
         }
-        // 补录音符的编号从现有最小 InterId 继续往下减，负数保证永远不和引擎编号冲突。
-        // Manual notes get negative InterIds so they can never collide with engine output in labels.json.
-        var nextInterId = snapshot.Notes.Length == 0 ? 0 : Math.Min(0, snapshot.Notes.Min(n => n.InterId));
-        // 补录音符的简谱数字按请求里的换算设置算好，再存进快照。
-        var addedNotes = new List<Note>(additions.Length);
-        foreach (var addition in additions)
-        {
-            if (nextInterId == int.MinValue) throw new ArgumentException("No internal note IDs remain.");
-            nextInterId--;
-            addedNotes.Add(new Note(addition.Id, nextInterId, addition.Measure, addition.Part, addition.Staff, addition.Voice,
-                addition.Pitch, addition.Bounds, Numbering.Convert(addition.Pitch, addition.Measure, request.Numbering),
-                addition.Placement, addition.Style, addition.System, true));
-        }
-        // 重算后按 InterId 继承旧修订里的音符 Id、标注位置、样式和人工/区域标记；
-        // 旧的手工补录音符不在引擎输出里，需要原样并入新快照，随后仍按本次请求的删除集合处理。
-        Note[] baseNotes;
-        if (recomputed is not null)
-        {
-            var oldByInterId = snapshot.Notes.GroupBy(n => n.InterId).ToDictionary(g => g.Key, g => g.First());
-            var recomputedInterIds = recomputed.Notes.Select(n => n.InterId).ToHashSet();
-            var merged = recomputed.Notes.Select(n => oldByInterId.TryGetValue(n.InterId, out var oldNote)
-                ? n with { Id = oldNote.Id, Placement = oldNote.Placement, Style = oldNote.Style, Manual = oldNote.Manual, RegionRecognized = oldNote.RegionRecognized }
-                : n).ToList();
-            merged.AddRange(snapshot.Notes.Where(n => n.Manual && !recomputedInterIds.Contains(n.InterId)));
-            baseNotes = merged.ToArray();
-        }
-        else baseNotes = snapshot.Notes;
-        // 先按删除集合过滤音符，再追加补录音符，顺序就是新快照里的音符顺序。
-        var removed = removals.ToHashSet();
-        // 逐音应用修改：有纠正用新音高重算简谱，有位置/样式用新值，否则保持原样。
-        var notes = baseNotes.Where(n => !removed.Contains(n.Id)).Select(n => { var pitch = changes.GetValueOrDefault(n.Id, n.Pitch); return n with { Pitch = pitch, Label = Numbering.Convert(pitch, n.Measure, request.Numbering), Placement = positions.TryGetValue(n.Id, out var position) ? position : n.Placement, Style = overrides.TryGetValue(n.Id, out var noteStyle) ? noteStyle : n.Style }; }).Concat(addedNotes).ToArray();
+        // 合并补录/删除、重算后继承旧元数据，再按本次请求重算简谱数字和谱面样式。
+        var notes = ClefRevisionMerger.MergeNotes(snapshot, recomputed, validated, request.Numbering);
         // 整份谱的样式：请求没给就沿用上一版，再没有就用默认黑色。
         var style = request.AnnotationStyle ?? snapshot.AnnotationStyle ?? AnnotationStyle.Default;
         style.Validate();
-        // 有谱号重算时以引擎返回的新快照为底稿（保留新的警告/门禁/时间轴），再叠加本次请求的编号和音符修改；
-        // 同时记录修改前后的谱号时间轴与操作者，旧修订本身不做任何修改。
-        ScoreSnapshot updated;
-        if (recomputed is not null && editedTimeline is not null)
-        {
-            var afterTimeline = recomputed.ClefTimeline ?? editedTimeline;
-            var operatorName = string.IsNullOrWhiteSpace(request.Operator) ? "local-user" : request.Operator.Trim();
-            updated = recomputed with
-            {
-                Numbering = request.Numbering,
-                Notes = notes,
-                AnnotationStyle = style,
-                ClefTimeline = afterTimeline,
-                ClefChange = new ClefChange(snapshot.ClefTimeline, afterTimeline, operatorName, DateTimeOffset.UtcNow),
-            };
-        }
-        else updated = snapshot with { Numbering = request.Numbering, Notes = notes, AnnotationStyle = style };
+        // 有谱号重算时以引擎返回的新快照为底稿（保留新的警告/门禁/时间轴），并记录修改前后时间轴与操作者；
+        // 没有谱号时间轴时沿用旧快照，保持原路径不调用引擎。
+        var updated = ClefRevisionMerger.ComposeSnapshot(snapshot, recomputed, editedTimeline, notes, request.Numbering, style, request.Operator);
         // 版本号加一后保存新修订；数据库行版本会拦住同时写入，冲突转成 409。
         j.CurrentRevision = nextVersion; j.UpdatedAt = DateTimeOffset.UtcNow;
         var r = new ScoreRevision { JobId = id, Version = j.CurrentRevision, Snapshot = ScoreJson.Write(updated) }; db.Add(r);

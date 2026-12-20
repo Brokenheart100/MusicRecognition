@@ -6,7 +6,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'scripts/runtime'))
-from pitch_validation import musicxml_root
+from recognition.pitch_validation import musicxml_root
 
 class ArchiveLimitsTests(unittest.TestCase):
     def test_oversized_compressed_xml_is_rejected_before_parsing(self):

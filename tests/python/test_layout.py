@@ -6,7 +6,7 @@ from unittest.mock import patch
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/runtime'))
-from annotate import layout
+from render.annotate import layout
 
 
 def note(identifier=1, x=60, y=60, chord=0, staff=1):
@@ -24,7 +24,7 @@ class BelowFirstLayoutTests(unittest.TestCase):
         notes = notes or [note()]
         if labels is not None:
             labels = {str(n['interId']): {'noteId': str(n['interId']), **labels.get(str(n['interId']), {})} for n in notes}
-        with patch('annotate.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
+        with patch('render.layout.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
             return layout(notes, np.zeros((220, 220), dtype=bool) if mask is None else mask,
                           10, Path('unused-font'), labels=labels, font_size=30, staves=staves)
 
@@ -95,7 +95,7 @@ class BelowFirstLayoutTests(unittest.TestCase):
 
 class FallbackLayoutTests(unittest.TestCase):
     def run_layout(self, notes, mask, staves=None):
-        with patch('annotate.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
+        with patch('render.layout.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
             return layout(notes, mask, 10, Path('unused-font'), font_size=30, staves=staves)
 
     def test_far_empty_space_is_used_after_normal_candidates_fail(self):
@@ -143,7 +143,7 @@ class AdaptiveLayoutTests(unittest.TestCase):
         if not blocked: mask[84:124, 45:85] = False
         if labels:
             labels = {str(n['interId']): {'noteId': str(n['interId']), **labels.get(str(n['interId']), {})} for n in notes}
-        with patch('annotate.label_geometry', side_effect=measured_label):
+        with patch('render.layout.label_geometry', side_effect=measured_label):
             return layout(notes, mask, 15, Path('unused-font'), labels=labels,
                           font_size=font_size, label_sizes=overrides)
 
@@ -179,7 +179,7 @@ class AdaptiveLayoutTests(unittest.TestCase):
         mask = np.ones((220, 220), dtype=bool)
         mask[85:99, 50:75] = False
         labels = {'1': {'noteId': '1', 'placement': {'x': 50, 'y': 85}}}
-        with patch('annotate.label_geometry', side_effect=measured_label):
+        with patch('render.layout.label_geometry', side_effect=measured_label):
             entry = layout([note()], mask, 15, Path('unused'), labels=labels)[0]
         self.assertEqual('manual', entry['placementDirection'])
         self.assertEqual([50, 85, 64, 99], entry['labelBounds'])
@@ -190,7 +190,7 @@ class AdaptiveLayoutTests(unittest.TestCase):
         mask = np.ones((220, 220), dtype=bool)
         mask[40:114, 45:85] = False
         mask[143:175, 45:85] = False
-        with patch('annotate.label_geometry', side_effect=measured_label):
+        with patch('render.layout.label_geometry', side_effect=measured_label):
             entries = layout(notes, mask, 15, Path('unused'))
         self.assertEqual(['above', 'above'], [n['placementDirection'] for n in entries])
         self.assertEqual([21, 21], [n['fontSize'] for n in entries])
@@ -204,7 +204,7 @@ class AdaptiveLayoutTests(unittest.TestCase):
                   {'id': 2, 'system': 1, 'left': 10, 'right': 210, 'top': [200, 200], 'bottom': [240, 240]}]
         mask = np.ones((300, 220), dtype=bool)
         mask[:, 45:75] = False
-        with patch('annotate.label_geometry', side_effect=measured_label):
+        with patch('render.layout.label_geometry', side_effect=measured_label):
             entries = layout(notes, mask, 15, Path('unused'), staves=staves)
         self.assertTrue(all(entry['status'] == 'placed' for entry in entries))
         self.assertEqual(['below'] * 4, [entry['placementDirection'] for entry in entries])
@@ -215,7 +215,7 @@ class AdaptiveLayoutTests(unittest.TestCase):
         notes = [note(), note(2, x=66, y=62, chord=7), note(3, x=66, y=72, chord=7)]
         mask = np.ones((220, 220), dtype=bool)
         mask[76:121, 50:100] = False
-        with patch('annotate.label_geometry', side_effect=measured_label):
+        with patch('render.layout.label_geometry', side_effect=measured_label):
             entries = layout(notes, mask, 15, Path('unused'))
         self.assertEqual(['placed']*3, [n['status'] for n in entries])
         self.assertGreaterEqual(entries[1]['fontSize'], 14)
@@ -225,7 +225,7 @@ class AdaptiveLayoutTests(unittest.TestCase):
         observed = []
         for count in range(1, 9):
             notes = [note(i+1, x=180, y=50+i*12, chord=7) for i in range(count)]
-            with patch('annotate.label_geometry', side_effect=measured_label):
+            with patch('render.layout.label_geometry', side_effect=measured_label):
                 entries = layout(notes, np.zeros((600, 600), dtype=bool), 20, Path('unused'))
             self.assertTrue(all(e['status'] == 'placed' for e in entries))
             self.assertEqual(1, len({e['fontSize'] for e in entries}))
@@ -236,7 +236,7 @@ class AdaptiveLayoutTests(unittest.TestCase):
     def test_hidden_member_does_not_reduce_visible_single_font(self):
         notes = [note(1, chord=7), note(2, chord=7)]
         labels = {'1': {'noteId': '1'}, '2': {'noteId': '2', 'placement': {'hidden': True}}}
-        with patch('annotate.label_geometry', side_effect=measured_label):
+        with patch('render.layout.label_geometry', side_effect=measured_label):
             entries = layout(notes, np.zeros((220, 220), dtype=bool), 15, Path('unused'), labels=labels)
         self.assertEqual(23, entries[0]['fontSize'])
         self.assertEqual('hidden', entries[1]['status'])

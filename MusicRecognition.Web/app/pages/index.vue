@@ -40,15 +40,9 @@ const engineMounted = ref(false)
 const toast = useToast()
 // 记住哪些页已经弹过节奏未解决提醒，避免每次刷新都重复打扰。
 const promptedPages = new Set<string>()
-// 画布显示选项，用 v-model 传给 ScoreWorkspace：缩放百分比、是否显示简谱数字、
-// 只看某个谱表（staff）或某个声部（voice）；这些只在本地，不进服务器。
-const zoom = ref(100)
-const labels = ref(true)
-// 谱号文字/状态标注默认关闭；谱号框仍由画布保留，供观察与点选。
-const clefLabels = ref(false)
-const scoreView = ref<'original' | 'musicxml'>('original')
-const staff = ref('all')
-const voice = ref('all')
+// 画布显示选项（缩放、简谱、谱号文字、谱表/声部筛选、视图切换）由 composable 管理；
+// 页面只创建一次默认值（谱号文字默认关闭，谱号框仍保留），用 v-model 传给 ScoreWorkspace。
+const { zoom, labels, clefLabels, scoreView, staff, voice } = useScoreViewOptions()
 
 // 点导入按钮时，替用户点一下隐藏的文件选择框。
 function pick() { fileInput.value?.click() }

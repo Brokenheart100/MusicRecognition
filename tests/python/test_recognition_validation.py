@@ -3,7 +3,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/runtime"))
-from recognition_validation import blocking_unsupported, drop_heads, record_unrecognized
+from recognition.recognition_validation import blocking_unsupported, drop_heads, record_unrecognized
 
 
 class PartialRecognitionTests(unittest.TestCase):

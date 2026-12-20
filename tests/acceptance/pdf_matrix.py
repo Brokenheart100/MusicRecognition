@@ -12,7 +12,7 @@ from pypdf import PdfReader,PdfWriter,Transformation
 from pypdf.generic import RectangleObject
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/runtime'))
-from pdf_geometry import geometry_for,prepare_pdf
+from recognition.pdf_geometry import geometry_for,prepare_pdf
 
 
 def write_json(path,value):
@@ -83,7 +83,7 @@ def check_matrix(root,font):
         write_json(target / "input/pdf-geometry.json",manifest)
         log = target / "matrix-pipeline.log"
         log.write_text("",encoding="utf-8")
-        run([sys.executable,script.parents[1] / "scripts/runtime/annotate.py","--image",image,
+        run([sys.executable,script.parents[1] / "scripts/runtime/render/annotate.py","--image",image,
              "--omr",reference / "omr/recognition.omr","--mxl",reference / "omr/recognition.mxl",
              "--notes",reference / "notes-1.json","--output",target,"--font",font,
              "--pdf-source",case["source"]],log)

@@ -19,6 +19,17 @@ MusicRecognition.Web/
   tests/e2e/                真实 SDK 流程
 ```
 
+## 运行时包布局
+
+2026-12-20 起 `scripts/runtime/` 按职责分包；根目录只保留 C# 直接调用的入口 `pipeline.py`、`document.py`、`preflight.py`，旧顶层模块不再保留兼容 shim：
+
+- `operations/`：`common.py`、`recognize.py`、`render.py`、`recompute.py`
+- `recognition/`：`preprocess.py`、`pdf_geometry.py`、`music_font.py`、`octaves.py`、`pitch_validation.py`、`recognition_validation.py`、`ExportNotes.java`
+- `clef/`：`timeline.py`、`timeline_model.py`、`timeline_evidence.py`、`gate.py`、`manual.py`、`scan.py`、`review.py`、`font_detector.py`、`pitch_resolver.py`
+- `render/`：`annotate.py`、`musicxml_timeline.py`、`layout.py`、`labels.py`、`drawing.py`
+
+下面“迁移关系”保留 2026-10-23 的历史对照；其中 `scripts/poc/...` 是当时的旧位置，不是当前可执行路径。
+
 ## 迁移关系
 
 | 原位置 | 新位置 |

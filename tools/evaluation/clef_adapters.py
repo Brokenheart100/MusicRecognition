@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
 from clef_benchmark import load_prediction
-from clef_font_detector import detect_clefs, CLEF_FONT_DETECTOR_VERSION
+from clef.font_detector import detect_clefs, CLEF_FONT_DETECTOR_VERSION
 
 BUILTIN_ADAPTERS = ("audiveris", "font-detector", "product")
 

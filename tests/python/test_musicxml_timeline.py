@@ -7,8 +7,8 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from musicxml_timeline import MUSICXML_TIMELINE_VERSION, apply_timeline_to_musicxml
-from pitch_validation import musicxml_root, validate_pitches
+from render.musicxml_timeline import MUSICXML_TIMELINE_VERSION, apply_timeline_to_musicxml
+from recognition.pitch_validation import musicxml_root, validate_pitches
 
 
 def write_score(path, step="A", octave=4, accidental=False):

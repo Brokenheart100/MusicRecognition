@@ -209,7 +209,7 @@ aspire start --apphost $appHost --non-interactive
 aspire describe --apphost $appHost --non-interactive
 ```
 
-开发入口通常为 **http://localhost:3000**，实际端口以 **aspire describe** 输出为准。日志查看与代理排障见 [Aspire 支持说明](docs/operations/aspire-agent-support.md)。
+开发入口通常为 **http://localhost:3000**，实际端口以 **aspire describe** 输出为准。Development 环境的 API 提供 **`/scalar/v1`** 作为 Scalar 接口调试页，OpenAPI JSON 为 **`/openapi/v1.json`**；生产环境不会映射这两个端点。日志查看与代理排障见 [Aspire 支持说明](docs/operations/aspire-agent-support.md)。
 
 ### 测试
 
@@ -254,7 +254,7 @@ aspire deploy --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.csproj
 ## 当前状态
 
 - **P0–P3 的本机闭环已经打通**：上传、拆分页任务、Audiveris 识别、坐标映射、简谱音高、留白布局、逐页校对、不可变修订、整份合并导出和浏览器下载均有真实样本验证。前端通过生成的 hey-api SDK、类型和 Zod 校验访问 API；TanStack Query 管理任务轮询和服务端状态，Pinia 管理本机草稿与撤销历史。
-- **C5/C6 谱号工作台与收口**：原谱叠加与检查器支持确认/修改/新增/删除谱号事件；保存后写入不可变修订并重算受影响音符，保留操作者与前后时间轴。接受/待确认/跳过策略已集中到 `clef_gate.py`，真实样本和浏览器验收记录见 [谱号补检](docs/recognition/clef-review.md#2026-12-19-c5c6-实现与验收)。
+- **C5/C6 谱号工作台与收口**：原谱叠加与检查器支持确认/修改/新增/删除谱号事件；保存后写入不可变修订并重算受影响音符，保留操作者与前后时间轴。接受/待确认/跳过策略已集中到 `clef/gate.py`，真实样本和浏览器验收记录见 [谱号补检](docs/recognition/clef-review.md#2026-12-19-c5c6-实现与验收)。
 - **真实样本复跑**：同一份六页真实 PDF 已重新跑通上传、逐页打开校对、保存修订、整份黑色标注合并与浏览器下载，独立验证保留原谱内容与页序。仍有漏识别、节奏/声部不确定及待人工放置的标注；全曲人工音高真值、真实 iOS / Safari 与生产发布尚未验收，依赖审计剩余问题见 [P3 多页报告](docs/reports/p3-multipage.md)。
 - **P5 部署与运维**：已完成本机 Docker Compose 部署、Linux 工具链、持久卷、限流、Worker 正常中断恢复、成对备份/隔离还原与过期清理演练。部署 Web 默认 **http://127.0.0.1:3080**，开发入口仍为 **http://localhost:3000**。P5 整阶段尚未验收：前端已知漏洞、远程主机与 HTTPS、生产容量、持续备份告警和实际使用反馈仍待完成。
 

@@ -18,7 +18,7 @@ args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]
 # 把运行时脚本目录加进导入路径，复用 annotate 里的 MusicXML 音高解析函数。
 sys.path.insert(0, str(root / "scripts/runtime"))
-from annotate import musicxml_pitches
+from recognition.pitch_validation import musicxml_pitches
 
 # 读取 A/B 实验的原始汇总；后面会在它上面追加字段。
 summary_path = args.output / "ab-results.json"

@@ -12,6 +12,8 @@
 @import "./workspace.css";
 /* 面板类：标注调整、导出等弹出面板。 */
 @import "./panels.css";
+/* 谱号工作台：从 workspace.css、panels.css、dark.css 抽取的谱号标注与编辑器样式。 */
+@import "./clef-workbench.css";
 /* 响应式：不同屏幕宽度下的布局调整，必须放在基础样式之后。 */
 @import "./responsive.css";
 /* 控件类：按钮、输入框等细节样式，放最后以便覆盖前面的通用规则。 */

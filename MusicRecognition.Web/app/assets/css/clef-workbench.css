@@ -1,0 +1,421 @@
+/* 谱号工作台样式：谱号标注开关、画布谱号事件标记、AI 谱号抽查和谱号编辑器。 */
+/* 从 workspace.css、panels.css、dark.css 抽取，保持原有视觉值；由 main.css 引入。 */
+
+/* 谱号标注开关：默认关闭，只保留谱号框。 */
+.clef-label-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 2px;
+    color: var(--ink-soft);
+    font-size: 10px;
+    line-height: 1;
+    white-space: nowrap;
+    user-select: none;
+}
+
+.clef-label-toggle > span {
+    cursor: pointer;
+}
+
+/* 谱号事件标记：画在原谱层上方、简谱数字和音符热区下方，避免影响音符拖动、框选和点选。 */
+.clef-event {
+    cursor: pointer;
+    outline: none;
+}
+
+.clef-box {
+    fill: #ffffffd9;
+    stroke: #64748b;
+    stroke-width: 1.2;
+}
+
+.clef-label {
+    fill: #334155;
+    font-family: "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-weight: 600;
+    pointer-events: none;
+    user-select: none;
+}
+
+/* 选中谱号的清晰外圈：用非缩放描边，缩放页面时保持线宽。 */
+.clef-ring {
+    fill: none;
+    stroke: #4f46e5;
+    stroke-width: 2.5;
+    pointer-events: none;
+}
+
+/* 自动通过的谱号：低对比外观，不抢音符。 */
+.clef-event.is-accepted .clef-box {
+    fill: #f8fafca6;
+    stroke: #94a3b8;
+}
+
+/* 人工修改或新增的谱号：用品牌紫区分来源。 */
+.clef-event.is-manual .clef-box {
+    fill: #ede9feb3;
+    stroke: #7c3aed;
+}
+
+.clef-event.is-manual .clef-label {
+    fill: #5b21b6;
+}
+
+/* courtesy 谱号：虚线描边并降低不透明度。 */
+.clef-event.is-courtesy .clef-box {
+    fill: #f8fafc80;
+    stroke: #94a3b8;
+    stroke-dasharray: 3 3;
+    opacity: .78;
+}
+
+.clef-event.is-courtesy .clef-label {
+    fill: #64748b;
+}
+
+/* 待确认谱号：红色高亮并呼吸，提示需要人工确认。 */
+.clef-event.is-pending .clef-box {
+    fill: #fee2e2b8;
+    stroke: #dc2626;
+    stroke-width: 1.8;
+    animation: note-attention-breathe 2.2s ease-in-out infinite;
+}
+
+.clef-event.is-pending .clef-label {
+    fill: #991b1b;
+}
+
+/* 已生效但置信度低的谱号：保持琥珀色高亮，与待确认红色区分。 */
+.clef-event.is-low-confidence .clef-box {
+    fill: #fde68ab8;
+    stroke: #d97706;
+    stroke-width: 1.8;
+    animation: note-attention-breathe 2.2s ease-in-out infinite;
+}
+
+.clef-event.is-low-confidence .clef-label {
+    fill: #92400e;
+}
+
+.clef-event.is-selected .clef-box {
+    stroke: #4f46e5;
+    stroke-width: 1.8;
+}
+
+.clef-event:hover .clef-box,
+.clef-event:focus-visible .clef-box {
+    stroke: #5961ce;
+}
+
+/* 系统要求减少动画时，关闭谱号高亮呼吸。 */
+@media (prefers-reduced-motion: reduce) {
+    .clef-event.is-pending .clef-box,
+    .clef-event.is-low-confidence .clef-box {
+        animation: none;
+        opacity: .9;
+    }
+}
+
+/* AI 谱号抽查：折叠列表，每条提示旁有“选中这段”。 */
+.review-summary>.clef-review {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line-soft);
+}
+
+.review-summary>.clef-review summary {
+    cursor: pointer;
+    color: var(--ink-soft);
+    font-size: var(--fs-sm);
+}
+
+.review-summary>.clef-review .clef-review-hint {
+    margin: 8px 0;
+    font-size: var(--fs-sm);
+}
+
+.review-summary>.clef-review ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.review-summary>.clef-review li {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    justify-content: space-between;
+    color: var(--ink-soft);
+    font-size: var(--fs-sm);
+    line-height: 1.6;
+}
+
+.review-summary>.clef-review li span {
+    flex: 1;
+}
+
+.review-summary>.clef-review li button {
+    flex: none;
+}
+
+/* 新增谱号模式：谱面鼠标变成十字准星。 */
+.is-adding-clef .score-paper {
+    cursor: crosshair;
+}
+
+/* 谱号事件校对区（C5）：复核状态、事件列表、选中编辑表单和校验提示。 */
+.clef-editor .clef-review-status {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    background: #f8f9fd;
+}
+
+.clef-editor .clef-review-head,
+.clef-editor .clef-selected-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: var(--fs-md);
+    color: var(--ink-soft);
+}
+
+.clef-editor .clef-selected-head {
+    justify-content: space-between;
+    margin-bottom: 2px;
+}
+
+.clef-editor .clef-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #7f8bed;
+    flex: none;
+}
+
+/* 三态门禁：通过为紫灰，需复核为琥珀色，阻断为红色。 */
+.clef-editor .status-needs_review .clef-status-dot {
+    background: #d97706;
+}
+
+.clef-editor .status-blocked .clef-status-dot {
+    background: #dc2626;
+}
+
+.clef-editor .status-needs_review,
+.clef-editor .status-blocked {
+    border-color: #f1d19b;
+    background: #fff9ed;
+}
+
+.clef-editor .status-blocked {
+    border-color: #f0c2bd;
+    background: #fff4f3;
+}
+
+.clef-editor .clef-review-meta {
+    margin-left: auto;
+    font-size: var(--fs-sm);
+    color: var(--ink-faint);
+}
+
+.clef-editor .clef-change-info {
+    margin-top: 0;
+    padding: 7px 10px;
+    border-left: 2px solid var(--line);
+    background: #f8f9fd;
+    border-radius: 0 8px 8px 0;
+}
+
+.clef-editor .clef-event-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 190px;
+    overflow: auto;
+    margin: 10px 0 12px;
+    padding: 0;
+}
+
+.clef-editor .clef-event-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 9px;
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink-soft);
+    font-size: var(--fs-sm);
+    text-align: left;
+    cursor: pointer;
+}
+
+.clef-editor .clef-event-item:hover {
+    border-color: #c8cff5;
+    background: #f5f6ff;
+}
+
+.clef-editor .clef-event-item.is-selected {
+    border-color: var(--accent-stroke);
+    background: #7f8bed1a;
+}
+
+.clef-editor .clef-event-item.is-pending {
+    border-color: #f0a3a3;
+    background: #dc262614;
+}
+
+.clef-editor .clef-event-item.is-low-confidence {
+    border-color: #e6b061;
+    background: #f59e0b14;
+}
+
+.clef-editor .clef-event-item.is-courtesy {
+    border-style: dashed;
+    opacity: .8;
+}
+
+.clef-editor .clef-event-item.is-manual .clef-event-kind {
+    color: #6d28d9;
+}
+
+.clef-editor .clef-event-kind {
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.clef-editor .clef-event-meta {
+    color: var(--ink-faint);
+}
+
+.clef-editor .clef-event-status {
+    margin-left: auto;
+    white-space: nowrap;
+    font-size: var(--fs-xs);
+    color: var(--ink-faint);
+}
+
+.clef-editor .clef-event-flag {
+    color: #b45309;
+    font-weight: 700;
+}
+
+.clef-editor .clef-event-item.is-pending .clef-event-flag {
+    color: #b91c1c;
+}
+
+.clef-editor .clef-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.clef-editor .clef-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.clef-editor .clef-validation {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 12px 0 0;
+    padding: 8px 10px 8px 24px;
+    border: 1px solid #efc27d;
+    border-radius: 8px;
+    background: #fff8ea;
+    color: #92400e;
+    font-size: var(--fs-sm);
+    line-height: 1.6;
+}
+
+.clef-editor .clef-validation li::marker {
+    color: #d97706;
+}
+
+.clef-editor .clef-save {
+    margin-top: 14px;
+}
+
+/* AI 谱号抽查：暗色下用低对比灰，避免抢过原谱。 */
+html.dark .review-summary>.clef-review {
+  border-color: #2a3346;
+}
+
+html.dark .review-summary>.clef-review summary {
+  color: #c8d2e4;
+}
+
+html.dark .review-summary>.clef-review li {
+  color: #8d96ab;
+}
+
+/* 谱号事件校对区：暗色下的复核卡片、事件列表和校验提示。 */
+html.dark .clef-editor .clef-review-status,
+html.dark .clef-editor .clef-change-info {
+  background: #1b2030;
+  border-color: #2a3346;
+}
+
+html.dark .clef-editor .clef-review-status.status-needs_review,
+html.dark .clef-editor .clef-review-status.status-blocked {
+  border-color: #4a3a22;
+  background: #241f16;
+}
+
+html.dark .clef-editor .clef-event-item:hover {
+  border-color: #3a4560;
+  background: #1d2434;
+}
+
+html.dark .clef-editor .clef-event-item.is-selected {
+  border-color: #6f7ce0;
+  background: #23294a;
+}
+
+html.dark .clef-editor .clef-event-item.is-pending {
+  border-color: #6b2f2f;
+  background: #2c1a1a;
+}
+
+html.dark .clef-editor .clef-event-item.is-low-confidence {
+  border-color: #6b4e1f;
+  background: #2a2115;
+}
+
+html.dark .clef-editor .clef-event-kind {
+  color: #c3c9da;
+}
+
+html.dark .clef-editor .clef-event-meta,
+html.dark .clef-editor .clef-event-status,
+html.dark .clef-editor .clef-review-meta {
+  color: #8e97ad;
+}
+
+html.dark .clef-editor .clef-event-flag {
+  color: #f2b56b;
+}
+
+html.dark .clef-editor .clef-event-item.is-pending .clef-event-flag {
+  color: #fca5a5;
+}
+
+html.dark .clef-editor .clef-validation {
+  border-color: #6b4e1f;
+  background: #2a2115;
+  color: #e2b98e;
+}

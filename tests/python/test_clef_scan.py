@@ -7,10 +7,10 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_scan import (SCALES, _append_candidate,
+from clef.scan import (SCALES, _append_candidate,
     _has_notes_after, _near_known, _near_notehead, _next_system_has_clef, confirm, describe,
     scan, templates)
-from clef_gate import (AUTO_ACCEPT_SCORE, CORRECTED_PREFIX, PREFIX, accepted_candidates,
+from clef.gate import (AUTO_ACCEPT_SCORE, CORRECTED_PREFIX, PREFIX, accepted_candidates,
     apply_candidate_policy, is_accepted, pending_candidates, suppress_uncertain_notes, warnings)
 
 
@@ -465,11 +465,11 @@ class PolicyTests(unittest.TestCase):
 class ScanClientTests(unittest.TestCase):
     def test_scan_closes_page_client(self):
         client = Mock()
-        with patch("clef_scan.available", return_value=True), \
-             patch("clef_scan._match", return_value=[candidate()]), \
-             patch("clef_scan._settings", return_value=("http://localhost", "key", "model", "session")), \
-             patch("clef_scan._client", return_value=client) as factory, \
-             patch("clef_scan.confirm", return_value=[candidate(confirmed=True)]) as confirm_call:
+        with patch("clef.scan.available", return_value=True), \
+             patch("clef.scan._match", return_value=[candidate()]), \
+             patch("clef.scan._settings", return_value=("http://localhost", "key", "model", "session")), \
+             patch("clef.scan._client", return_value=client) as factory, \
+             patch("clef.scan.confirm", return_value=[candidate(confirmed=True)]) as confirm_call:
             result = scan({}, Image.new("L", (100, 100)), confirm_candidates=True)
         factory.assert_called_once()
         client.close.assert_called_once()
@@ -477,10 +477,10 @@ class ScanClientTests(unittest.TestCase):
         self.assertTrue(result[0]["confirmed"])
 
     def test_scan_keeps_visual_candidates_when_sdk_missing(self):
-        with patch("clef_scan.available", return_value=True), \
-             patch("clef_scan._match", return_value=[candidate()]), \
-             patch("clef_scan._settings", return_value=("http://localhost", "key", "model", "session")), \
-             patch("clef_scan._client", side_effect=RuntimeError("requires openai")):
+        with patch("clef.scan.available", return_value=True), \
+             patch("clef.scan._match", return_value=[candidate()]), \
+             patch("clef.scan._settings", return_value=("http://localhost", "key", "model", "session")), \
+             patch("clef.scan._client", side_effect=RuntimeError("requires openai")):
             result = scan({}, Image.new("L", (100, 100)), confirm_candidates=True)
         self.assertEqual(result, [candidate()])
         self.assertFalse(result[0]["confirmed"])

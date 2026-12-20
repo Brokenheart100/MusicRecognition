@@ -16,7 +16,7 @@ from pypdf import PdfReader, PdfWriter
 
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'scripts/runtime'))
-from pdf_geometry import resolve_pdftoppm
+from recognition.pdf_geometry import resolve_pdftoppm
 
 # 离线验证脚本：把已保存的真实页面标注重新渲染到独立目录，逐页检查标注只出现在下方空白。
 # 从本地访问文件读取样本能力（含访问令牌），绝不修改服务器上已保存的修订。
@@ -67,7 +67,7 @@ for case, access_file in enumerate(a.access_file, 1):
         (folder / 'labels.json').write_text(json.dumps(labels), encoding='utf-8')
         (folder / 'style.json').write_text(json.dumps({'fontSizePoints': 10, 'color': '#000000'}), encoding='utf-8')
         # 调用渲染器生成带简谱的 PDF；参数里带原图、识别结果和字体。
-        run([sys.executable, root / 'scripts/runtime/annotate.py', '--image', raw / 'recognition.png',
+        run([sys.executable, root / 'scripts/runtime/render/annotate.py', '--image', raw / 'recognition.png',
              '--omr', raw / 'score.omr', '--mxl', raw / 'score.mxl', '--notes', raw / 'notes-1.json',
              '--pdf-source', source, '--dpi', geometry['rasterDpi'], '--font', a.font, '--labels', folder / 'labels.json',
              '--style', folder / 'style.json', '--output', folder], folder / 'render.log')

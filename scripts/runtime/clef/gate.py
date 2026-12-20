@@ -3,7 +3,7 @@
 clef_scan / clef_font_detector 只产候选与模型确认证据，clef_review 只产复核警告；
 本模块集中决定接受线、待确认候选、受影响音符跳过和页面状态。
 """
-from clef_timeline import validate_timeline
+from clef.timeline_model import validate_timeline
 
 GATE_SCHEMA_VERSION = 1
 STATUS_PASS = "pass"

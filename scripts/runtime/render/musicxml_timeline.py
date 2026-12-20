@@ -3,7 +3,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 import zipfile
 
-from pitch_validation import musicxml_root, validate_pitches
+from recognition.pitch_validation import musicxml_root, validate_pitches
 
 MUSICXML_TIMELINE_VERSION = 1
 CLEF_SIGNS = {

@@ -3,7 +3,8 @@
 引擎音高是在引擎当时假定的谱号下写出的；先用引擎谱号时间轴反推符头的谱表相对位置，
 再用权威 ClefTimeline 在该位置的谱号重新计算音名和八度。换谱号不是对已有音高做移调。
 """
-from clef_timeline import build_engine_clef_timeline, effective_clef
+from clef.timeline_evidence import build_engine_clef_timeline
+from clef.timeline_model import effective_clef
 
 PITCH_RULE_VERSION = 1
 _STEPS = "CDEFGAB"

@@ -174,7 +174,7 @@ pwsh -NoProfile -File tests/acceptance/run-pdf-matrix.ps1 -Python 'C:/Users/123/
 
 新增产物：
 
-- `scripts/runtime/pdf_geometry.py`：页面读取、正向识别图、DPI 与坐标契约。
+- `scripts/runtime/recognition/pdf_geometry.py`：页面读取、正向识别图、DPI 与坐标契约。
 - `tests/acceptance/pdf_matrix.py`：9 案例、独立对照、实际文字基线 / 栅格验证、汇总 PDF。
 - `tests/acceptance/run-pdf-matrix.ps1`：下载与校验真实谱例、一键执行。
 - `output/poc-pdf/matrix-results.json`：完整量化结果；逐案例还有 `matrix-result.json` 与 `matrix-pipeline.log`。

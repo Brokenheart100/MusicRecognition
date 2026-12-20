@@ -1,12 +1,12 @@
 import { acceptHMRUpdate, defineStore, skipHydrate } from 'pinia'
 import { StorageSerializers, useSessionStorage, useStorage as useVueUseStorage } from '@vueuse/core'
 import { defaultAnnotationStyle, RecentScoreSchema, type Annotations, type AnnotationStyle, type Draft, type Note, type NoteAddition, type Numbering, type Pitch, type RecentScore, type Revision } from '~~/shared/types/score'
-import type { ClefEvent, ClefStaffTimeline, ClefTimeline } from '~~/shared/types/clef'
+import type { ClefTimeline } from '~~/shared/types/clef'
 import type { MusicFontFamily } from '~~/shared/api/generated/types.gen'
 import { previewNumberedLabel } from '~/utils/annotationPreview'
 import { renderAnnotatedPageToPng } from '~/utils/imageExport'
 import { applyDraftEdit, clefTimelineChanged, draftFingerprint, emptyDraft, normalizeDraft, parseStoredDraft, revisionBaseline, revisionPayload, snapshotPlacements, snapshotStyles, useDraftHistory } from '~/utils/draft'
-import { confirmClefEvent, emptyClefTimeline, findClefEvent, isSupportedClefKind, markClefEventManual, normalizeClefTimeline, scoreClefChange, scoreClefReview, scoreClefTimeline, validateClefTimeline } from '~/utils/clef'
+import { findClefEvent, scoreClefTimeline } from '~/utils/clef'
 import { useConfirmStore } from './confirm'
 // 前端工作台的大脑（Pinia store）：保存当前打开哪份乐谱、第几页、选中哪些音符、
 // 本地草稿改了什么、能否撤销，以及最近打开的乐谱列表。
@@ -75,13 +75,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const { job, documentJob, documentExport: latestDocumentExport, revision, annotations, multiPage, currentJobId } = server
 // 当前页的原稿：Blob 是文件内容；PDF 走 canvas 渲染，扫描图会生成临时 URL。
   const source = shallowRef<{ url: string; pdf: boolean; blob: Blob; pageId?: string } | null>(null)
-// 选中集合：selectedId 是检查器的主音符，selection 支持 Shift 多选和框选。
-  const selectedId = ref<string | null>(null)
-  const selectedClefId = ref<string | null>(null)
-  // Shift/ctrl click and the canvas marquee keep a set; selectedId stays the inspector's primary note.
-  const selection = ref<string[]>([])
-// 防止 selectedId 变化触发的同步和 select 主动设置互相打架。
-  let syncingSelection = false
 // 本地草稿：音高修正、标注位置、简谱换算和样式；初值来自修订快照。
   const draft = ref<Draft>(emptyDraft())
   // Every edit replaces draft.value instead of mutating it, so snapshots can share the old object.
@@ -149,63 +142,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   watch(layoutPreview, preview => {
     if (submittedLayout.value && preview !== submittedLayout.value.preview) submittedLayout.value = null
   })
-// 当前主选中音符；不存在时返回 null，检查器据此显示空状态。
-  const selected = computed(() => notes.value.find(n => n.id === selectedId.value) ?? null)
-// 当前多选集合里的音符对象，批量修改样式时用。
-  const selectedNotes = computed(() => notes.value.filter(n => selection.value.includes(n.id)))
-// 选中音符的包围盒加一点留白，作为区域重识别的范围；坐标与识别图像素一致。
-  const selectionRegion = computed(() => {
-    const chosen = selectedNotes.value
-    const page = revision.value?.score
-    if (!chosen.length || !page) return null
-// 留白至少 4 像素，并随五线谱行距放大，避免只截到符头、丢掉临时记号或符干。
-    const pad = Math.max(4, page.interline * 1.5)
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
-    for (const note of chosen) {
-      left = Math.min(left, note.bounds.x)
-      top = Math.min(top, note.bounds.y)
-      right = Math.max(right, note.bounds.x + note.bounds.width)
-      bottom = Math.max(bottom, note.bounds.y + note.bounds.height)
-    }
-    left = Math.max(0, left - pad); top = Math.max(0, top - pad)
-    right = Math.min(page.width, right + pad); bottom = Math.min(page.height, bottom + pad)
-    if (right - left < 2 || bottom - top < 2) return null
-    const round = (value: number) => Math.round(value * 100) / 100
-    return { x: round(left), y: round(top), width: round(right - left), height: round(bottom - top) }
+  // 选中状态与选择动作集中到独立 composable，store 仍保留同一套公开接口。
+  let resolveClefTimeline: () => ClefTimeline | null = () => null
+  const {
+    selectedId, selectedClefId, selection, selected, selectedNotes, selectionRegion,
+    select, toggle, selectRegion, selectStaffMeasure, clearSelection, selectClef,
+  } = useWorkspaceSelection({
+    notes,
+    revision,
+    clefTimeline: () => resolveClefTimeline(),
   })
-  // Any direct selectedId write (canvas click, keyboard focus) keeps the set consistent.
-  watch(selectedId, id => {
-    if (syncingSelection) return
-    if (!id) { if (selection.value.length) selection.value = []; return }
-    selectedClefId.value = null
-    if (!selection.value.includes(id)) selection.value = [id]
-  }, { flush: 'sync' })
-// 统一的选择入口：过滤不存在的音符 id、去重，并把第一个设为主选中。
-  function select(ids: string[]) {
-    syncingSelection = true
-    selection.value = [...new Set(ids.filter(id => notes.value.some(n => n.id === id)))]
-    if (selection.value.length) selectedClefId.value = null
-    selectedId.value = selection.value[0] ?? null
-    syncingSelection = false
-  }
-// Ctrl 或 Cmd 点击：已选中就移除，否则加入选择集合。
-  function toggle(id: string) { select(selection.value.includes(id) ? selection.value.filter(value => value !== id) : [...selection.value, id]) }
-// 框选：additive 为真时把新选中的并进原选择，否则替换。
-  function selectRegion(ids: string[], additive = false) { select(additive ? [...selection.value, ...ids] : ids) }
-// 选中某一小节某一谱表的全部音符：用于整段核对换谱号或可疑谱号的提示。
-  function selectStaffMeasure(measure: number, staffInPart: number) {
-    const ids = notes.value.filter(note => note.measure === measure && note.staffInPart === staffInPart).map(note => note.id)
-    if (ids.length) selectRegion(ids)
-    return ids.length
-  }
-  function clearSelection() { selectedClefId.value = null; select([]) }
-// 选中一个谱号事件；与音符选择互斥，选中音符时也会清掉谱号选择。
-  function selectClef(id: string | null) {
-    if (!id) { selectedClefId.value = null; return }
-    if (!findClefEvent(clefTimeline.value, id)) { selectedClefId.value = null; return }
-    selectedClefId.value = id
-    if (selectedId.value || selection.value.length) select([])
-  }
 // 当前修订号落后于任务最新修订号，说明正在看历史版本（只读）。
   const historical = computed(() => !!revision.value && revision.value.version !== job.value?.currentRevision)
   // Server snapshots are the source of truth for manual placements, so a saved drag survives re-opening the revision.
@@ -225,18 +171,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   })
 // 只有有修订、不是历史版本、不在保存或导出中，才允许编辑。
   const editable = computed(() => !!revision.value && !historical.value && !saving.value && !exporting.value)
-// 谱号（C5）：草稿里的时间轴用于画布和检查器预览；草稿尚未恢复时退回服务器快照。
-  const clefTimeline = computed<ClefTimeline | null>(() => draft.value.clefTimeline ?? (revision.value ? scoreClefTimeline(revision.value.score) : null))
-// 当前草稿时间轴的校验结果；有谱号改动且无效时保存会禁用并在检查器里显示原因。
-  const clefValidation = computed(() => validateClefTimeline(draft.value.clefTimeline, { width: revision.value?.score.width, interline: revision.value?.score.interline }))
-// 谱号时间轴是否相对当前修订基线发生变化；改动随保存一起提交并触发重算。
-  const clefDirty = computed(() => !!revision.value && clefTimelineChanged(draft.value, revision.value.score))
-  const clefSaveBlocked = computed(() => clefDirty.value && !clefValidation.value.valid)
-// 后端门禁返回的谱号复核状态和最近一次人工修改记录。
-  const clefReview = computed(() => revision.value ? scoreClefReview(revision.value.score) : null)
-  const clefChange = computed(() => revision.value ? scoreClefChange(revision.value.score) : null)
-// 当前选中的谱号事件（按 id 在草稿时间轴里查找）。
-  const selectedClef = computed(() => findClefEvent(clefTimeline.value, selectedClefId.value)?.event ?? null)
+  // 谱号编辑状态和动作集中到独立 composable，store 继续暴露同名状态。
+  const clefState = useWorkspaceClefEditing({
+    draft, revision, notes, currentJobId, editable, change,
+    selectedClefId, selectClef,
+  })
+  const { clefTimeline, clefValidation, clefDirty, clefSaveBlocked, clefReview, clefChange, selectedClef, updateClefEvent, confirmClef, removeClef, addClefEvent } = clefState
+  resolveClefTimeline = () => clefTimeline.value
 // 保存修订后等待后端重算和排版完成的状态。
   const recomputing = computed(() => saving.value || ['Queued', 'Processing'].includes(revision.value?.state ?? ''))
 // 待手动放置的简谱数字数量，用于页头和检查器的黄色徽标。
@@ -461,90 +402,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function numbering(value: Numbering) { change(d => { d.numbering = clone(value) }) }
 // 修改整页默认标注样式（字号、颜色）。
   function annotationStyle(value: AnnotationStyle) { change(d => { d.annotationStyle = clone(value) }) }
-// 编辑谱号事件（C5）：所有改动写入草稿并标记为人工来源、置信度 1，保存时才提交并触发后端重算。
-  function updateClefEvent(id: string, patch: Partial<ClefEvent>) {
-    if (patch.x !== undefined && !Number.isFinite(patch.x)) return
-    change(d => {
-      const found = findClefEvent(d.clefTimeline, id)
-      if (!found) return
-      const index = found.staff.events.findIndex(event => event.id === id)
-      if (index < 0) return
-      found.staff.events[index] = markClefEventManual(found.staff.events[index]!, patch)
-    })
-  }
-// 确认待确认或低置信事件：设为生效（courtesy 除外），并标记为人工来源、置信度 1。
-  function confirmClef(id: string) {
-    change(d => {
-      const found = findClefEvent(d.clefTimeline, id)
-      if (!found) return
-      const index = found.staff.events.findIndex(event => event.id === id)
-      if (index < 0) return
-      found.staff.events[index] = confirmClefEvent(found.staff.events[index]!)
-    })
-  }
-// 删除一个谱号事件；只改草稿，不影响服务器上已保存的修订。
-  function removeClef(id: string) {
-    change(d => {
-      const found = findClefEvent(d.clefTimeline, id)
-      if (!found) return
-      found.staff.events = found.staff.events.filter(event => event.id !== id)
-    })
-    if (selectedClefId.value === id) selectedClefId.value = null
-  }
   // Editing targets the marquee/shift selection, else the primary note, else the whole page.
-// 在画布点击位置新增人工谱号事件：按 y 坐标选择最近的谱表（优先 centerY），没有时间轴时按最近音符补建。
-  function addClefEvent(input: { x: number; y: number; kind?: string }): string | null {
-    const score = revision.value?.score
-    if (!currentJobId.value || !score || !editable.value || !Number.isFinite(input.x) || !Number.isFinite(input.y)) return null
-    const round = (value: number) => Math.round(value * 100) / 100
-    // 后端要求事件 x 严格小于页面宽度，留出极小余量避免刚好落在右边界时被拒绝。
-    const x = round(Math.max(0, Math.min(Math.max(0.01, score.width - 0.01), input.x)))
-    const id = crypto.randomUUID()
-// 找最近的音符，用它的谱表几何信息在没有 centerY 或时间轴为空时兜底。
-    let nearest: Note | null = null
-    let nearestDistance = Infinity
-    for (const note of notes.value) {
-      const centerY = note.bounds.y + note.bounds.height / 2
-      const dx = note.bounds.x + note.bounds.width / 2 - input.x
-      const distance = Math.abs(centerY - input.y) + Math.abs(dx) * 0.05
-      if (distance < nearestDistance) { nearestDistance = distance; nearest = note }
-    }
-    const nearestCenterY = nearest ? round(nearest.bounds.y + nearest.bounds.height / 2) : round(input.y)
-    change(d => {
-      const timeline = normalizeClefTimeline(d.clefTimeline ?? emptyClefTimeline(score.interline), { interline: score.interline })!
-      const staves = timeline.staves
-// 有 centerY 时按垂直距离选谱表；否则按最近音符的 staff / staffInPart 匹配已有谱表。
-      let target: ClefStaffTimeline | undefined
-      let bestDistance = Infinity
-      for (const staff of staves) {
-        if (typeof staff.centerY === 'number' && Number.isFinite(staff.centerY)) {
-          const distance = Math.abs(staff.centerY - input.y)
-          if (distance < bestDistance) { bestDistance = distance; target = staff }
-        }
-      }
-      if (!target && nearest) target = staves.find(staff => staff.staff === nearest!.staff) ?? (typeof nearest.staffInPart === 'number' ? staves.find(staff => staff.staffInPart === nearest!.staffInPart) : undefined)
-      if (!target) target = staves[0]
-      if (!target) {
-        target = { system: nearest?.system ?? 1, staff: nearest?.staff ?? 1, staffInPart: typeof nearest?.staffInPart === 'number' ? nearest.staffInPart : 0, centerY: nearestCenterY, events: [] }
-        staves.push(target)
-      }
-      let centerY = typeof target.centerY === 'number' && Number.isFinite(target.centerY) ? target.centerY : undefined
-      if (centerY === undefined) {
-        centerY = nearest && target.staff === nearest.staff ? nearestCenterY : round(input.y)
-        target.centerY = centerY
-      }
-// 默认谱号种类沿用该谱表最近的生效谱号，没有则用高音谱号；添加后可在检查器里修改。
-      const previousKind = [...target.events].reverse().find(event => !event.courtesy && isSupportedClefKind(event.kind))?.kind
-      const kind = input.kind && isSupportedClefKind(input.kind) ? input.kind : previousKind ?? 'treble'
-      target.events.push({ id, x, kind, size: 'normal', courtesy: false, active: true, source: 'manual', confidence: 1, bbox: [x, round(centerY), 0, 0], measure: null })
-      target.events.sort((a, b) => a.x - b.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      staves.sort((a, b) => a.system - b.system || a.staff - b.staff || a.staffInPart - b.staffInPart)
-      d.clefTimeline = timeline
-    })
-    if (!findClefEvent(draft.value.clefTimeline, id)) return null
-    selectClef(id)
-    return id
-  }
   const styleTargets = computed(() => selection.value.length ? selection.value : selectedId.value ? [selectedId.value] : [])
   // Drafts restored from an older local copy can lack the styles map, so every read falls back to the page style.
 // 某个音符最终生效的样式：草稿里的单独设置优先，否则用整页默认样式。

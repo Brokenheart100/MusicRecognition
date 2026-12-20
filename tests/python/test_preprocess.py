@@ -12,7 +12,7 @@ from PIL import Image
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from preprocess import prepare, IDENTITY, PreprocessingUnavailable
+from recognition.preprocess import prepare, IDENTITY, PreprocessingUnavailable
 
 
 class PreprocessingTests(unittest.TestCase):

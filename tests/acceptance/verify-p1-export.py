@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/runtime"))
-from pdf_geometry import resolve_pdftoppm
+from recognition.pdf_geometry import resolve_pdftoppm
 
 parser=argparse.ArgumentParser()
 parser.add_argument("--job",required=True,type=Path)

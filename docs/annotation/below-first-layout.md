@@ -35,7 +35,7 @@
 
 ## 2026-11-21 宽间隙和弦字号修复
 
-真实样本 page-4 暴露了四音和弦被压到 11px（约 3.7pt）的问题，而单音为 25px（约 8.3pt）。根因不是和弦字号系数，而是 `scripts/runtime/annotate.py` 的 `staff_at` 把相邻谱表中线当作上下界，使谱表间可用高度只剩间隙的一半；四音 20px 堆叠需要约 103px，而中线以下只有约 70px，布局只能退到 11px。
+真实样本 page-4 暴露了四音和弦被压到 11px（约 3.7pt）的问题，而单音为 25px（约 8.3pt）。根因不是和弦字号系数，而是 `scripts/runtime/render/annotate.py` 的 `staff_at` 把相邻谱表中线当作上下界，使谱表间可用高度只剩间隙的一半；四音 20px 堆叠需要约 103px，而中线以下只有约 70px，布局只能退到 11px。
 
 修复后上下界使用相邻谱表边缘减去 `max(2, ceil(interline * 0.25))` 的安全边距；仍保留墨迹、列边界、碰撞和页面边界检查，不跨入相邻谱表本体。新增 `test_wide_inter_staff_gap_lets_four_note_chord_keep_preferred_size` 覆盖宽间隙四音和弦。
 

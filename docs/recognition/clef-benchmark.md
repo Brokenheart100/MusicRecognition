@@ -57,8 +57,8 @@ python tools/evaluation/clef_benchmark.py --annotations <annotations.json> --mod
 
 ## 人工标注与对比工具
 
-- `python tools/evaluation/clef_annotate.py --task-dir <任务目录> --output <annotation.json> --html <review.html>`：读取 `raw/notes-1.json` 的 `clefTimeline`（缺失时退回引擎 `clefs`），按系统/谱表预填 clef 位置、种类、大小、courtesy、角色和来源；`--html` 生成本地只读表格 + base64 裁剪图 + 可编辑 JSON 文本框，人工修改后下载 JSON。预填页 `reviewed=false`，必须人工复核，不能直接当作真值。
-- `python tools/evaluation/clef_annotate.py --merge <a.json> <b.json> --output <merged.json>`：合并多页注解，保留每页 `reviewed` 和注解 `schemaVersion`，遇到重复页 ID 抛出 `ValueError`。
+- `python tools/evaluation/clef_render/annotate.py --task-dir <任务目录> --output <annotation.json> --html <review.html>`：读取 `raw/notes-1.json` 的 `clefTimeline`（缺失时退回引擎 `clefs`），按系统/谱表预填 clef 位置、种类、大小、courtesy、角色和来源；`--html` 生成本地只读表格 + base64 裁剪图 + 可编辑 JSON 文本框，人工修改后下载 JSON。预填页 `reviewed=false`，必须人工复核，不能直接当作真值。
+- `python tools/evaluation/clef_render/annotate.py --merge <a.json> <b.json> --output <merged.json>`：合并多页注解，保留每页 `reviewed` 和注解 `schemaVersion`，遇到重复页 ID 抛出 `ValueError`。
 - 外部引擎/模型的预测可由调用方先写成页面 `externalPredictions`：`{"name": {"events": [{"staff": 1, "x": 115.0, "kind": "bass"}], "status": "pass", "meta": {"name": "name", "version": "..."}}}`，或提供按页面 ID 命名的 JSON 文件目录（`page["externalPredictions"]["name"]` 可为对象或路径）。
 - `python tools/evaluation/clef_compare.py --annotations <annotation.json> --adapters audiveris,font-detector,product,external:name --output <report.json>`：在同一份人工注解上运行多个统一适配器，输出版本、耗时、召回、精确、种类、音高、NeedsReview、静默错误等报告。
 - 两步流程：先完成 `reviewed=true` 的人工注解，再运行 `clef_compare.py` 或 `clef_benchmark.py`；两者的注解级入口会拒绝 `reviewed` 不是 `true` 的页并抛出 `ValueError`，未复核的预填结果不能作为验收数据。
@@ -84,7 +84,7 @@ python tools/evaluation/clef_benchmark.py --annotations <annotations.json> --mod
 
 ## 2026-12-18 三页 reviewed=true 冒烟
 
-输入为 `output/c24-smoke/merged-annotations-reviewed.json`（`schemaVersion=1`），由 `clef_annotate.py` 逐页预填后合并；三页均设为 `reviewed=true`，复核只确认预填谱号、没有增删改任何谱号，三页 `notes` 均为空（0 个音高真值），因此所有适配器的 `pitchAccuracy` 都是 `null`。JSON 核对实际共 **44 个谱号**（页面 `3267a905…` 14 个、`5737968f…` 20 个、`93a56e98…` 10 个；字体分别为 Bravura、Bravura、Leland）。报告见 `output/c24-smoke/report-reviewed.json`，汇总见 `output/c24-smoke/summary-reviewed.json`。
+输入为 `output/c24-smoke/merged-annotations-reviewed.json`（`schemaVersion=1`），由 `clef_render/annotate.py` 逐页预填后合并；三页均设为 `reviewed=true`，复核只确认预填谱号、没有增删改任何谱号，三页 `notes` 均为空（0 个音高真值），因此所有适配器的 `pitchAccuracy` 都是 `null`。JSON 核对实际共 **44 个谱号**（页面 `3267a905…` 14 个、`5737968f…` 20 个、`93a56e98…` 10 个；字体分别为 Bravura、Bravura、Leland）。报告见 `output/c24-smoke/report-reviewed.json`，汇总见 `output/c24-smoke/summary-reviewed.json`。
 
 | 适配器 | recall | precision | kindAccuracy | needsReviewRate | silentErrorRate |
 | --- | --- | --- | --- | --- | --- |
@@ -101,7 +101,7 @@ python tools/evaluation/clef_benchmark.py --annotations <annotations.json> --mod
 
 ## 初版选型结论
 
-当前 C2.4 固定使用现有 Audiveris 5.11.0（与 `font-detector`、`product` 对照），不等待升级版 Audiveris、其他 OMR 引擎或训练模型；这些外部候选只作为后续可选扩展。在当前离线环境可实际运行的候选中，只有 Audiveris 5.11.0 和项目内 `clef_scan.py`（OpenCV 模板扫描）具备可复现输入；没有可直接验证的升级版 Audiveris、其他 OMR 引擎或已授权离线谱号模型。因此本轮采取以下路线：
+当前 C2.4 固定使用现有 Audiveris 5.11.0（与 `font-detector`、`product` 对照），不等待升级版 Audiveris、其他 OMR 引擎或训练模型；这些外部候选只作为后续可选扩展。在当前离线环境可实际运行的候选中，只有 Audiveris 5.11.0 和项目内 `clef/scan.py`（OpenCV 模板扫描）具备可复现输入；没有可直接验证的升级版 Audiveris、其他 OMR 引擎或已授权离线谱号模型。因此本轮采取以下路线：
 
 1. **不引入新引擎依赖，不训练正式检测模型。** 先以 Audiveris + 独立视觉补检 + `ClefTimeline` + 唯一 `PitchResolver` + NeedsReview 门禁收敛本类静默错误。
 2. **保留升级/替换评估入口。** 升级版 Audiveris、其他 OMR/符号检测器候选和自训轻量检测器只作为后续可选扩展，不阻塞当前 C2.4；若后续纳入，再在完整人工真值集上对比，并记录模型体积、CPU 耗时、离线运行方式和许可证。

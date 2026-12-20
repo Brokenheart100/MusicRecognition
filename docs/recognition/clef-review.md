@@ -49,7 +49,7 @@ $env:MUSICRECOGNITION_PDFTOPPM = (Resolve-Path .tools/poppler/bin/pdftoppm.exe).
 python -u scripts/runtime/pipeline.py recognize --root . --job <任务目录> --extension .pdf --engine audiveris
 ```
 
-成功时日志里会出现 `CLEF_REVIEW calls=... warnings=...`。改过 `scripts/runtime/ExportNotes.java` 后先跑 `pwsh -File scripts/setup/prepare.ps1` 重新编译适配器。
+成功时日志里会出现 `CLEF_REVIEW calls=... warnings=...`。改过 `scripts/runtime/recognition/ExportNotes.java` 后先跑 `pwsh -File scripts/setup/prepare.ps1` 重新编译适配器。
 
 人工谱号重算（只读 canonical raw，不修改原始识别产物）：
 
@@ -89,11 +89,11 @@ Audiveris 还有一个更难发现的毛病：行中间的小号换谱号整个�
 
 ## 2026-12-16 C3/C4 实现与验收
 
-- 新增 `scripts/runtime/clef_timeline.py`、`pitch_resolver.py`、`clef_gate.py`：统一谱号事件时间轴、按达标谱号重算音高、Pass/NeedsReview/Blocked 门禁；`notes-1.json` 增加 `clefTimeline` 和 `clefReview`，另写 `clef-diagnostics.json`。
-- 独立字体检测器：新增 `scripts/runtime/clef_font_detector.py`，从 Audiveris 自带 Bravura/Leland/Primus 字体渲染 treble/bass 字形，去谱线后多尺度匹配（0.65–1.10 共 8 档，阈值 0.60），覆盖无音符谱表并输出 courtesy 过滤；3 个真实任务上检出全部 38 个参考谱号，另发现 9 个经放大核对的真实漏认谱号，阈值 0.60 下无假阳性；pipeline 将字体候选与 clef_scan 合并，并把冲突写入门禁。实现验证：3267a9、5737968、93a56e98 分别有 14/22/11 个字体检测，对账后 2/6/1 个漏认候选、0 个冲突；3267a9 pipeline 的 `fontDetections=14`、`fontConflicts=0`。
+- 新增 `scripts/runtime/clef/timeline.py`、`clef/pitch_resolver.py`、`clef/gate.py`：统一谱号事件时间轴、按达标谱号重算音高、Pass/NeedsReview/Blocked 门禁；`notes-1.json` 增加 `clefTimeline` 和 `clefReview`，另写 `clef-diagnostics.json`。
+- 独立字体检测器：新增 `scripts/runtime/clef/font_detector.py`，从 Audiveris 自带 Bravura/Leland/Primus 字体渲染 treble/bass 字形，去谱线后多尺度匹配（0.65–1.10 共 8 档，阈值 0.60），覆盖无音符谱表并输出 courtesy 过滤；3 个真实任务上检出全部 38 个参考谱号，另发现 9 个经放大核对的真实漏认谱号，阈值 0.60 下无假阳性；pipeline 将字体候选与 clef_scan 合并，并把冲突写入门禁。实现验证：3267a9、5737968、93a56e98 分别有 14/22/11 个字体检测，对账后 2/6/1 个漏认候选、0 个冲突；3267a9 pipeline 的 `fontDetections=14`、`fontConflicts=0`。
 - pipeline 不再向 `ExportNotes` 传 `clefOverrides` 覆盖表；音高改由 Python `PitchResolver` 基于引擎写出的音高、引擎谱号时间轴和权威时间轴重算，`manifest.json` 增加 `clefTimelineVersion`、`pitchRuleVersion`、`clefScanVersion`、`fontDetectorVersion` 并阻止旧缓存复用。
 - 真实任务 `3267a905a63c4771aefcee0403251e60` 的临时任务流水线复跑退出码 0：`clefReview.status=needs_review`，两条 `uncertain_clef_candidate`（measure 3 / staff 4 与 measure 8 / staff 8），共 18 个 `skipLabel`，`clefOverride=1` 为 0，`resolution` 为 300 resolved / 0 changed / 0 unresolved；`warnings` 中两条 `clef-*`。
-- MusicXML 预览统一（C3.5）：新增 `scripts/runtime/musicxml_timeline.py`，重写 clefOverride 音符的 `<pitch>` 并在受影响音符前插入带正确 `number` 的 `<clef>`；真实任务 3267a9 用 confirmed active 候选复测，changedPitches=9、insertedClefs=1、目标为 `clef number=2`，`validate_pitches` 通过；`pitch_validation.py` 按 `musicxmlTimelineVersion` 标记使用最终音高对账。
+- MusicXML 预览统一（C3.5）：新增 `scripts/runtime/render/musicxml_timeline.py`，重写 clefOverride 音符的 `<pitch>` 并在受影响音符前插入带正确 `number` 的 `<clef>`；真实任务 3267a9 用 confirmed active 候选复测，changedPitches=9、insertedClefs=1、目标为 `clef number=2`，`validate_pitches` 通过；`recognition/pitch_validation.py` 按 `musicxmlTimelineVersion` 标记使用最终音高对账。
 - 测试：`test_musicxml_timeline.py`、`test_clef_annotate.py`、`test_clef_adapters.py` 共 13 passed；全量 `python -m pytest tests/python -q` 为 198 passed、13 subtests passed。
 - 当时尚未完成：人工真值与完整引擎/模型对比（C2.1/C2.4）；人工按谱号校对界面已在 2026-12-19 的 C5 实现与验收中补齐（见下）。C2.1 的预填/复核工具和 C2.4 的适配器/对比入口已落地，仍需人工复核与外部候选模型。
 
@@ -101,7 +101,7 @@ Audiveris 还有一个更难发现的毛病：行中间的小号换谱号整个�
 
 - C5 校对工作台：`ScoreSnapshot` 增加 `clefTimeline`、`clefReview`、`clefChange`；`RevisionRequest` 支持 `clefTimeline` 与 `operator`。工作台在原谱上叠加自动/待确认/低置信/courtesy/人工谱号事件的谱号框；框内文字和状态标注默认关闭，由底部“谱号标注”开关控制显示，谱号框和点选始终保留；检查器可确认、修改种类/大小/courtesy/x、按画布位置新增、删除并校验同谱表事件关系；保存时由服务端 `pipeline.py recompute` 通过统一 `PitchResolver` 重算全部音符，写回新修订并刷新简谱、警告和预览。
 - 修订与历史：人工谱号修改写入新的不可变 `ScoreRevision`，快照中保留修改前后时间轴、`operator` 和 UTC 时间；旧修订仍只读。工作台按 `InterId` 继承旧音符 Id、位置、样式和人工/区域标记；`skipLabel` 音符在确认谱号后返回快照。
-- C6 清理：`clef_scan.py` 只负责模板扫描/候选和可选模型确认证据；`clef_review.py` 只负责已识别谱号的模型复核提示；接受线、待确认、受影响音符跳过和警告集中到 `clef_gate.py`（`AUTO_ACCEPT_SCORE=0.70` 或 `confirmed`）；`clef_timeline.py` 只读取候选显式 `active`，不再自行决定接受。
+- C6 清理：`clef/scan.py` 只负责模板扫描/候选和可选模型确认证据；`clef/review.py` 只负责已识别谱号的模型复核提示；接受线、待确认、受影响音符跳过和警告集中到 `clef/gate.py`（`AUTO_ACCEPT_SCORE=0.70` 或 `confirmed`）；`clef/timeline.py` 只读取候选显式 `active`，不再自行决定接受。
 - raw 与 MusicXML：识别时在套用时间轴前保存 `raw/timeline-base-score.mxl`；重算只读 canonical raw，不写回 raw；旧任务缺少该基线时用 `raw/export-work.omr` 在临时目录重建兼容性修复后的引擎 MusicXML，再生成 `score-{version}.mxl`；`/api/scores/{id}/musicxml` 返回最近一份生成的谱号重算 MusicXML。
 - 真实样本验收（Audiveris 5.11.0；clefTimelineVersion=1、pitchRuleVersion=1、clefScanVersion=2、fontDetectorVersion=1、musicxmlTimelineVersion=1）：
   - 任务 `3267a905…` 的 C4 raw 副本（`tmp/clef-verify-3267a9-pipeline-20261217071057`）只读重算：确认 staff 4 x=602 与 staff 8 x=1690 两个候选，`pipeline.py recompute` 退出码 0，`clefReview=pass`、pending=0；staff 8 在 x≥1690 的 12 个音符从全部 `skipLabel` 恢复，x=1722/1758/1795 分别为 E4/G4/A4；`changedPitches=15`、`insertedClefs=2`，raw 的 notes/score SHA-256 未变。原任务 `output/backend/3267…` 是 C4 前旧 raw，未改写；其旧 raw 无 `clefTimeline`，需重新识别。

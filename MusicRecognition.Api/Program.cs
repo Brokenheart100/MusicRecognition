@@ -6,6 +6,7 @@ using MusicRecognition.Api.Middleware;
 using MusicRecognition.Api.OpenApi;
 using MusicRecognition.Infrastructure;
 using MusicRecognition.ServiceDefaults;
+using Scalar.AspNetCore;
 
 // API 的启动入口（组合根）：把配置、数据库、限流、文档和路由按顺序装好。
 // 可以当成一份装配清单：先注册依赖，再排中间件，最后启动。
@@ -47,8 +48,12 @@ app.UseApiErrorHandling();
 app.UseRateLimiter();
 // 健康检查：/health 和 /alive 供 Aspire 探活。
 app.MapDefaultEndpoints();
-// 只有开发环境才暴露 OpenAPI 文档，生产环境不公开。
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
+// 只有开发环境才暴露 OpenAPI 文档与 Scalar 接口调试界面，生产环境不公开。
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference();
+}
 // 挂上 /api/scores 下的全部乐谱接口。
 app.MapScoreEndpoints();
 // 挂上本地 Agent 协调接口；未启用时由协调服务返回 503。

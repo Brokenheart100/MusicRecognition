@@ -12,8 +12,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "runtime"))
-from clef_manual import apply_manual_timeline
-from pitch_validation import musicxml_root
+from clef.manual import apply_manual_timeline
+from recognition.pitch_validation import musicxml_root
 
 
 def note(inter_id=1, chord_x=500.0, **overrides):

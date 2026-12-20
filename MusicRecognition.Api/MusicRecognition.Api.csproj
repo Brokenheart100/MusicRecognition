@@ -3,6 +3,7 @@
     <ProjectReference Include="../MusicRecognition.Infrastructure/MusicRecognition.Infrastructure.csproj" />
     <ProjectReference Include="../MusicRecognition.ServiceDefaults/MusicRecognition.ServiceDefaults.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Scalar.AspNetCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design"><PrivateAssets>all</PrivateAssets></PackageReference>
   </ItemGroup>
 </Project>

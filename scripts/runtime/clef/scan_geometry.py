@@ -1,25 +1,5 @@
-"""找漏认的印刷谱号：模板匹配只产候选，模型抽查只补确认证据。
-
-现有 clef_review 只能复核“引擎已经认出来的谱号”；如果行中的换谱号整个漏认，
-它就没有候选可查。这里反过来，从识别图里找所有像谱号的位置，再和引擎结果对账：
-- 同一位置已有谱号：正常，交给 clef_review 继续抽查。
-- 同一位置引擎没有谱号：作为候选交给 clef_gate；接受、待确认和跳过音符都由门禁决定。
-- 模板匹配是图像证据，不是乐理推断；本模块不决定音高或页面放行。
-"""
-import io
-import sys
-
-from PIL import Image
-
-from clef_review import _ask, _client, _settings, engine_kind
-from clef_gate import AUTO_ACCEPT_SCORE
-
-try:  # OpenCV 是可选依赖；没装时整页扫描自动跳过，不影响基础识谱。
-    import cv2
-    import numpy as np
-except ImportError:  # pragma: no cover - 只在没装 OpenCV 的环境走到
-    cv2 = None
-    np = None
+"""Geometry, staff-band and candidate-filtering helpers for visual clef scanning."""
+from __future__ import annotations
 
 # 候选几何/模板阈值集中在这里；警告前缀自动接受线在 clef_gate。
 SCORE_MIN = 0.60
@@ -35,12 +15,6 @@ TEMPLATE_GRADE_MARGIN = 0.05
 SCALES = (0.65, 0.75, 0.85, 0.95, 1.0, 1.05, 1.15)
 VERSION = 2
 KIND_NAMES = {"treble": "高音谱号", "bass": "低音谱号", "alto": "中音谱号", "tenor": "次中音谱号", "baritone": "上低音谱号"}
-
-
-def available():
-    """OpenCV 装好才做视觉扫描；返回 False 时调用方应静默跳过。"""
-    return cv2 is not None and np is not None
-
 
 def _number(value, default=0.0):
     try:
@@ -93,50 +67,6 @@ def staff_bands(data):
             "x0": x0, "x1": x1, "y0": y0, "y1": y1,
         })
     return bands
-
-
-def templates(data, gray):
-    """用本页高把握谱号做模板；模板自带行线和背景，匹配时对位置更敏感。"""
-    height, width = gray.shape[:2]
-    result = []
-    for clef in data.get("clefs") or []:
-        kind = engine_kind(clef.get("shape"))
-        # 覆盖表目前只支持高音/低音谱号；C 谱号不要生成无法应用的候选。
-        if kind not in {"treble", "bass"}:
-            continue
-        grade = _number(clef.get("grade"))
-        if grade < TEMPLATE_GRADE:
-            continue
-        x, y = _number(clef.get("x")), _number(clef.get("y"))
-        w, h = _number(clef.get("w")), _number(clef.get("h"))
-        if w < 8 or h < 8:
-            continue
-        left = max(0, int(round(x - w / 2.0)))
-        right = min(width, int(round(x + w / 2.0)))
-        top = max(0, int(round(y - h / 2.0)))
-        bottom = min(height, int(round(y + h / 2.0)))
-        patch = gray[top:bottom, left:right]
-        if patch.shape[0] < 8 or patch.shape[1] < 8:
-            continue
-        result.append({"kind": kind, "grade": grade, "image": patch, "w": patch.shape[1], "h": patch.shape[0]})
-    # 同种谱号若已有明显更可靠的模板，低分模板在原生尺度容易把符头误匹配成谱号。
-    best_grade = {}
-    for item in result:
-        best_grade[item["kind"]] = max(best_grade.get(item["kind"], 0.0), item["grade"])
-    result = [item for item in result
-              if item["grade"] >= best_grade[item["kind"]] - TEMPLATE_GRADE_MARGIN]
-    # 同一页的同类谱号通常重复出现；按种类和尺寸聚类，只保留最高分代表。
-    tolerance = max(2, round(_number(data.get("interline"), 20.0) * 0.15))
-    deduped = []
-    for item in sorted(result, key=lambda item: item["grade"], reverse=True):
-        if any(item["kind"] == kept["kind"]
-               and abs(item["w"] - kept["w"]) <= tolerance
-               and abs(item["h"] - kept["h"]) <= tolerance
-               for kept in deduped):
-            continue
-        deduped.append(item)
-    return deduped
-
 
 def _measure_at(data, staff_id, x):
     """谱号落在哪个小节：取同一谱表里横向位置在它之后的第一个音符。"""
@@ -234,7 +164,6 @@ def _next_system_has_clef(data, band, interline):
             return True
     return False
 
-
 def _diagnostic(band, kind, score, x, y, w, h, result, scale=None):
     """记录一个候选峰值的接受或拒绝原因，供诊断日志和回归测试定位误杀。"""
     item = {
@@ -305,47 +234,6 @@ def _dedupe(candidates, interline):
             break
     return sorted(kept, key=lambda item: (item["staff"], item["x"]))
 
-
-def _match(gray, data, diagnostics=None):
-    """在每条谱表带里做多尺度模板匹配，返回去重后的候选。"""
-    if cv2 is None or np is None:
-        return []
-    interline = _number(data.get("interline"), 20.0) or 20.0
-    patches = templates(data, gray)
-    if not patches:
-        return []
-    found = []
-    for band in staff_bands(data):
-        region = gray[band["y0"]:band["y1"], band["x0"]:band["x1"]]
-        if region.size == 0:
-            continue
-        for patch in patches:
-            for scale in SCALES:
-                tw = max(8, int(round(patch["w"] * scale)))
-                th = max(8, int(round(patch["h"] * scale)))
-                if tw >= region.shape[1] or th >= region.shape[0]:
-                    continue
-                resized = cv2.resize(patch["image"], (tw, th), interpolation=cv2.INTER_AREA)
-                result = cv2.matchTemplate(region, resized, cv2.TM_CCOEFF_NORMED)
-                result = np.nan_to_num(result, nan=-1.0)
-                for peak in range(MAX_PER_TEMPLATE):
-                    _, score, _, loc = cv2.minMaxLoc(result)
-                    x = band["x0"] + loc[0] + tw / 2.0
-                    y = band["y0"] + loc[1] + th / 2.0
-                    if score < SCORE_MIN:
-                        if diagnostics is not None and peak == 0:
-                            diagnostics.append(_diagnostic(band, patch["kind"], score, x, y, tw, th, "below_score_min", scale))
-                        break
-                    _append_candidate(found, data, band, patch["kind"], score, x, y, tw, th, interline, diagnostics, scale)
-                    # 把这个峰周围压掉，继续找同一条带里的下一个谱号。
-                    sx0 = max(0, loc[0] - tw // 2)
-                    sx1 = min(result.shape[1], loc[0] + tw // 2)
-                    sy0 = max(0, loc[1] - th // 2)
-                    sy1 = min(result.shape[0], loc[1] + th // 2)
-                    result[sy0:sy1, sx0:sx1] = -1.0
-    return _dedupe(found, interline)
-
-
 def _crop_candidate(data, image, candidate):
     """按候选中心裁一小块给模型看；范围和 clef_review 的裁图保持同一口径。"""
     interline = _number(data.get("interline"), 20.0) or 20.0
@@ -358,113 +246,3 @@ def _crop_candidate(data, image, candidate):
     if right - left < 8 or bottom - top < 8:
         return None
     return left, top, right, bottom
-
-
-def needs_model(candidate):
-    """只有本地证据不足、尚未达到自动接受线的候选才需要模型补充证据。
-
-    已达接受线的候选由 clef_gate 直接接受，再问模型既多一次请求，也可能被
-    模型误否；低于 SCORE_MIN 的候选连候选资格都没有，同样不交给模型。
-    """
-    score = _number(candidate.get("score"))
-    return SCORE_MIN <= score < AUTO_ACCEPT_SCORE
-
-
-def confirm(candidates, data, image, ask):
-    """让模型复核灰区候选；模型只能补充确认证据，不能抹掉候选。
-
-    模型否决、种类不符、置信度不足或裁图失败时，候选仍以未确认状态保留，
-    由 clef_gate 按待确认处理；否则候选一消失，页面就会拿错谱号静默导出。
-    """
-    kept = []
-    for candidate in candidates:
-        if not needs_model(candidate):
-            kept.append(candidate)
-            continue
-        box = _crop_candidate(data, image, candidate)
-        if box is None:
-            kept.append(candidate)
-            continue
-        buffer = io.BytesIO()
-        image.crop(box).save(buffer, format="PNG")
-        try:
-            reply = ask(buffer.getvalue())
-        except Exception as error:  # 网络失败不能拖垮识别；保留未确认候选交给阈值判断。
-            print(f"clef-scan confirm skipped: {error}", file=sys.stderr)
-            kept.append(candidate)
-            continue
-        if not reply:
-            kept.append(candidate)
-            continue
-        if not reply.get("present") or reply.get("clef") != candidate["kind"]:
-            kept.append(candidate)
-            continue
-        confidence = _number(reply.get("confidence"))
-        if confidence < CONFIRM_CONFIDENCE:
-            kept.append(candidate)
-            continue
-        candidate["confirmed"] = True
-        candidate["confidence"] = round(confidence, 3)
-        kept.append(candidate)
-    return kept
-
-
-def scan(data, image, ask=None, confirm_candidates=True, diagnostics=None):
-    """扫描一页识别图，返回引擎漏认的谱号候选（不改 data、不改音高）。
-
-    diagnostics 为可选列表；传入时记录每个模板/尺度峰值的接受或拒绝原因。
-    """
-    if not available():
-        return []
-    if cv2 is None or np is None:
-        return []
-    gray = np.asarray(image.convert("L"))
-    found = _match(gray, data, diagnostics)
-    if not found:
-        return []
-    client = None
-    if confirm_candidates and ask is None:
-        settings = _settings()
-        if settings is not None:
-            try:
-                client = _client(settings)
-                ask = lambda png: _ask(client, settings[2], png)
-            except Exception as error:  # SDK 缺失或配置错误时，仍保留本地视觉候选。
-                print(f"clef-scan confirm disabled: {error}", file=sys.stderr)
-    try:
-        if confirm_candidates and ask is not None:
-            found = confirm(found, data, image, ask)
-    finally:
-        if client is not None:
-            client.close()
-    return found
-
-
-def scan_file(data, path, ask=None, diagnostics=None):
-    """pipeline 入口：从识别图读图并扫描；OpenCV 缺失时返回空列表。"""
-    if not available():
-        return []
-    try:
-        with Image.open(path) as image:
-            return scan(data, image, ask, diagnostics=diagnostics)
-    except Exception as error:  # 扫描是保护性检查，读图失败至少不要让异常伪装成识别错误。
-        print(f"clef-scan skipped: {error}", file=sys.stderr)
-        return []
-
-
-
-def describe(candidates):
-    """给失败卡片用的人话：点出小节、谱表、谱号种类和证据强度。"""
-    if not candidates:
-        return "引擎漏认了印刷谱号，但证据不足，无法自动定位"
-    parts = []
-    for item in candidates[:2]:
-        name = KIND_NAMES.get(item["kind"], item["kind"])
-        evidence = f"模板匹配 {item['score']:.2f}"
-        if item.get("confirmed"):
-            evidence += f"，模型确认 {item['confidence']:.2f}"
-        parts.append(f"第{item['measure']}小节第{item['staffInPart'] + 1}谱表 {name}（{evidence}）")
-    tail = "；".join(parts)
-    if len(candidates) > 2:
-        tail += f"等 {len(candidates)} 处"
-    return f"引擎漏认了印刷谱号：{tail}。这些位置前后的音高可能整段不对，本页暂不生成简谱。"

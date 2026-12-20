@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $app = Join-Path $root '.tools/audiveris/Audiveris'
-$source = Join-Path $root 'scripts/runtime/ExportNotes.java'
+$source = Join-Path $root 'scripts/runtime/recognition/ExportNotes.java'
 $artifacts = if ($OutputDirectory) { $OutputDirectory } else { Join-Path $PSScriptRoot 'artifacts' }
 $manifestPath = Join-Path $PSScriptRoot 'audiveris-adapter.json'
 
@@ -80,7 +80,7 @@ try {
         adapter = 'audiveris-export-notes'
         version = $Version
         engineVersion = '5.11.0'
-        source = 'scripts/runtime/ExportNotes.java'
+        source = 'scripts/runtime/recognition/ExportNotes.java'
         sourceSha256 = $sourceHash
         artifact = $relativeArtifact
         sha256 = $artifactHash

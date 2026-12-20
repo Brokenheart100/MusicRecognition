@@ -9,7 +9,10 @@ import uuid
 
 from pypdf import PdfReader, PdfWriter
 
-from pdf_geometry import read_page, PdfInputError, choose_pdf_dpi
+_runtime_root = Path(__file__).resolve().parent
+if str(_runtime_root) not in sys.path:
+    sys.path.insert(0, str(_runtime_root))
+from recognition.pdf_geometry import read_page, PdfInputError, choose_pdf_dpi
 # 这个文件负责整份文档的两件事：把上传的 PDF 拆成单页（prepare），
 # 以及把各页校对后的修订（revision）按原顺序合成一本完整 PDF（merge）。
 # 拆页是为了让每页能单独识别、单独校对；合成是导出时把结果还原成一本谱子。

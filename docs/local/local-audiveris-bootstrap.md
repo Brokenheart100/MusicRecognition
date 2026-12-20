@@ -109,7 +109,7 @@
 
 ### P0 适配器与本地运行时记录（2026-12-06）
 
-- 适配器打包：[build-audiveris-adapter.ps1](../../scripts/setup/build-audiveris-adapter.ps1) 用 `.tools/jdk25` 编译 `runtime/ExportNotes.java`，固定 ZIP 时间戳，写 [audiveris-adapter.json](../../scripts/setup/audiveris-adapter.json)。
+- 适配器打包：[build-audiveris-adapter.ps1](../../scripts/setup/build-audiveris-adapter.ps1) 用 `.tools/jdk25` 编译 `runtime/recognition/ExportNotes.java`，固定 ZIP 时间戳，写 [audiveris-adapter.json](../../scripts/setup/audiveris-adapter.json)。
 - 产物：[audiveris-adapter-1.0.0.zip](../../scripts/setup/artifacts/audiveris-adapter-1.0.0.zip)，SHA256 `ef141cb4fd59da8d46ed9abaae64efc09e4d50e95e9b77058decd8b20e81a79f`，源码 SHA256 `141f75f89d6adfcf8ef494b77e6e4e7d0a2090d5bb9c2d64cce62437c1cc8fdb`；当前包含 `ExportNotes.class`、`ExportNotes$ClefEvent.class`、`ExportNotes$ClefOverride.class`。
 - [prepare.ps1](../../scripts/setup/prepare.ps1) 不再要求 `javac`，只要求 Audiveris 自带 `runtime/bin/java.exe`；新增 `-AdapterArchive`、`-RebuildAdapter`，校验 ZIP 与源码摘要，解压到 `.tools/poc-classes` 后刷新 class 时间戳。
 - 本机 `prepare.ps1` 通过：Python、Poppler 26.07.0、Java 25.0.3、`seguisym.ttf`、适配器路径和 PDF smoke raster 均正常；OpenCV 4.13.0 可用。

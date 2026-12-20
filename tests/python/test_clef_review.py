@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_review import MAX_TOKENS, _ask, _client, _settings, candidates, parse_reply, review, review_file
+from clef.review import MAX_TOKENS, _ask, _client, _settings, candidates, parse_reply, review, review_file
 
 
 def clef(**overrides):
@@ -133,12 +133,12 @@ class RequestTests(unittest.TestCase):
         self.assertIsNone(_ask(client, "model", b"png"))
 
     def test_client_requires_openai_package(self):
-        with patch("clef_review.OpenAI", None):
+        with patch("clef.review.OpenAI", None):
             with self.assertRaisesRegex(RuntimeError, "openai package"):
                 _client(("http://localhost", "key", "model", "session"))
 
     def test_client_uses_gateway_settings(self):
-        with patch("clef_review.OpenAI") as sdk:
+        with patch("clef.review.OpenAI") as sdk:
             client = _client(("http://localhost/v1", "secret", "model", "session-7"))
         self.assertIs(client, sdk.return_value)
         kwargs = sdk.call_args.kwargs
@@ -151,9 +151,9 @@ class RequestTests(unittest.TestCase):
 
     def test_review_closes_page_client(self):
         client = Mock()
-        with patch("clef_review._settings", return_value=("http://localhost", "key", "model", "session")), \
-             patch("clef_review._client", return_value=client), \
-             patch("clef_review._ask", return_value={"present": True, "clef": "bass", "confidence": 0.9}):
+        with patch("clef.review._settings", return_value=("http://localhost", "key", "model", "session")), \
+             patch("clef.review._client", return_value=client), \
+             patch("clef.review._ask", return_value={"present": True, "clef": "bass", "confidence": 0.9}):
             review(data([clef()]), Image.new("RGB", (400, 400), "white"))
         client.close.assert_called_once()
 

@@ -19,7 +19,7 @@ import tempfile
 def validate_runtime(root: Path, pdftoppm: str, font: Path, audiveris_root: Path | None = None, adapter_classes: Path | None = None, require_opencv=False):
     # 把 runtime 目录加进模块搜索路径，才能直接 import 同目录的工具模块。
     sys.path.insert(0, str(root / "scripts" / "runtime"))
-    from pdf_geometry import prepare_pdf, resolve_pdftoppm
+    from recognition.pdf_geometry import prepare_pdf, resolve_pdftoppm
 
     # 先解析 pdftoppm 的真实路径：配置可能给命令名，也可能指向 .tools 里的副本。
     executable = resolve_pdftoppm(pdftoppm)

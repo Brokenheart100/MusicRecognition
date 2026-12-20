@@ -12,8 +12,8 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/runtime'))
-from pitch_validation import validate_pitches
-from octaves import recover, apply_to_notes, OctaveRecoveryUnavailable, OctaveEvidenceError
+from recognition.pitch_validation import validate_pitches
+from recognition.octaves import recover, apply_to_notes, OctaveRecoveryUnavailable, OctaveEvidenceError
 
 
 class PitchValidationTests(unittest.TestCase):

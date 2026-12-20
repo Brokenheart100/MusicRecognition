@@ -4,10 +4,10 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "runtime"))
-from clef_timeline import (build_clef_timeline, build_engine_clef_timeline, effective_clef,
+from clef.timeline import (build_clef_timeline, build_engine_clef_timeline, effective_clef,
     normalize_timeline, validate_timeline)
-from pitch_resolver import key_alteration, resolve_note_pitches, resolve_pitch
-from clef_gate import (STATUS_BLOCKED, STATUS_NEEDS_REVIEW, STATUS_PASS, apply_candidate_policy,
+from clef.pitch_resolver import key_alteration, resolve_note_pitches, resolve_pitch
+from clef.gate import (STATUS_BLOCKED, STATUS_NEEDS_REVIEW, STATUS_PASS, apply_candidate_policy,
     evaluate_clef_review, review_warnings)
 
 

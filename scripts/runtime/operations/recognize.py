@@ -1,0 +1,171 @@
+"""识谱操作：调用 Audiveris、合并谱号证据并产出校验通过的 raw 目录。"""
+import hashlib
+import json
+import os
+import shutil
+import time
+import uuid
+
+from PIL import Image
+
+from clef.font_detector import (
+    CLEF_FONT_DETECTOR_VERSION,
+    compare_with_engine as compare_font_clefs,
+    detect_clefs as detect_font_clefs,
+    merge_candidates as merge_clef_candidates,
+)
+from clef.gate import (
+    apply_candidate_policy,
+    evaluate_clef_review,
+    review_warnings,
+    suppress_uncertain_notes,
+    warnings as clef_warnings,
+)
+from clef.review import review_file as review_clefs
+from clef.scan import VERSION as CLEF_SCAN_VERSION, scan_file as scan_clefs
+from clef.timeline_evidence import build_clef_timeline
+from clef.timeline_model import CLEF_TIMELINE_SCHEMA_VERSION
+from recognition.music_font import AUDIVERIS_MUSIC_FAMILY_QNAME, resolve_font as resolve_music_font
+from render.musicxml_timeline import MUSICXML_TIMELINE_VERSION, apply_timeline_to_musicxml
+from recognition.octaves import apply_to_notes, recover as recover_octaves
+from recognition.pdf_geometry import prepare_pdf, read_page
+from clef.pitch_resolver import PITCH_RULE_VERSION, resolve_note_pitches
+from operations.common import PipelineError, prepare_request, run, validate
+from recognition.preprocess import prepare as preprocess
+
+
+def recognize(args, started):
+    raw, source = prepare_request(args)
+    # 已有 raw 目录说明这个源识别成功过：先校验，能复用就不重跑。
+    if raw.exists():
+        # 强制识别目录必须为空：调用方要的是一次全新的区域识别。
+        if args.raw is not None:
+            raise PipelineError("raw-target-exists", "Forced recognition target already exists")
+        validate(raw)
+        manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
+        # 引擎、预处理方式或源文件哈希变了就不能复用，否则产物口径不一致。
+        if manifest.get("engineKind", "audiveris") != args.engine or manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest.get("clefTimelineVersion") != CLEF_TIMELINE_SCHEMA_VERSION or manifest.get("pitchRuleVersion") != PITCH_RULE_VERSION or manifest.get("clefScanVersion") != CLEF_SCAN_VERSION or manifest.get("fontDetectorVersion") != CLEF_FONT_DETECTOR_VERSION or manifest.get("musicxmlTimelineVersion") != MUSICXML_TIMELINE_VERSION or manifest["sourceSha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
+            raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, music font, or clef pipeline")
+        # 复用也打一行日志，方便排查这次任务为什么这么快。
+        print("Reusing previously validated recognition for this immutable source")
+    else:
+        # 临时目录名带随机串，避免并发或重试时互相覆盖；区域识别放在目标 raw 的父目录。
+        attempt = raw.parent / ("recognize-" + uuid.uuid4().hex)
+        # 先建临时目录，写完并校验通过后才改名 raw。
+        attempt.parent.mkdir(parents=True, exist_ok=True)
+        attempt.mkdir()
+        # PDF 输入：先检查页数、加密、旋转等边界，再栅格化成统一 DPI 的图片。
+        if args.extension == ".pdf":
+            # read_page 顺带做支持范围检查：单页、未加密、默认 UserUnit。
+            _, page = read_page(source)
+            # prepare_pdf 渲染识别用图片，并返回坐标换算所需的页面几何信息。
+            _, geometry = prepare_pdf(source, attempt)
+            (attempt / "pdf-geometry.json").write_text(json.dumps(geometry), encoding="utf-8")
+        else:
+            # 图片输入：限制 2000 万像素、只允许一帧，防止超大图拖垮内存。
+            with Image.open(source) as image:
+                if image.width * image.height > Image.MAX_IMAGE_PIXELS or getattr(image,"n_frames",1) != 1:
+                    raise PipelineError("unsupported-image", "Only one image frame up to 20 million pixels is supported")
+                image.convert("RGB").save(attempt / "recognition.png")
+        # 可选预处理只改颜色（如去底色），不改几何；none 表示原样输入。
+        preprocess(attempt / "recognition.png", attempt / "engine-input.png", args.preprocess)
+        # Audiveris 是当前唯一引擎；本机运行时装在仓库外，开发布局仍在 .tools 下。
+        app = args.audiveris_root or args.root / ".tools" / "audiveris" / "Audiveris"
+        classes = args.adapter_classes or args.root / ".tools" / "poc-classes"
+        compiled = classes / "musicrecognition" / "poc" / "ExportNotes.class"
+        # 适配器在安装阶段已用固定压缩包校验过；这里只确认 class 存在，不拿仓库源码时间误判。
+        if not compiled.exists():
+            raise PipelineError("adapter-not-provisioned", "Install the Audiveris adapter via scripts/setup/bootstrap-local-runtime.ps1 before running the worker")
+        java = app / "runtime" / "bin" / ("java.exe" if os.name == "nt" else "java")
+        # 一组固定的 JVM 参数：无图形界面、UTF-8、开放 Audiveris 所需模块。
+        common = [java,"-Djava.awt.headless=true","-Dfile.encoding=UTF-8","-Djpackage.app-version=5.11.0",f"-Dmusicrecognition.output={attempt}",
+                  "--add-exports=java.desktop/sun.awt.image=ALL-UNNAMED","--enable-native-access=ALL-UNNAMED","-cp",str(classes)+os.pathsep+str(app / "app" / "*"),"Audiveris","-batch"]
+        omr = attempt / "omr"
+        # 字体族按 PDF 内嵌字体或谱面图像判断，低置信时回落 Bravura，不阻断识别。
+        music = resolve_music_font(source, attempt / "recognition.png", app, args.music_family)
+        print(f"music family: {music['family']} ({music['source']})", flush=True)
+        font_constant = f"{AUDIVERIS_MUSIC_FAMILY_QNAME}={music['family']}"
+        # 第一步：跑 Audiveris 识别并导出 MusicXML，产物落在 omr/ 目录。
+        run(common + ["-constant", font_constant, "-transcribe","-export","-save","-output",omr,"--",attempt / "engine-input.png"])
+        # 把引擎产物复制成项目固定文件名，后续步骤不必关心引擎命名。
+        shutil.copyfile(omr / "engine-input.omr",attempt / "score.omr")
+        shutil.copyfile(omr / "engine-input.mxl",attempt / "score.mxl")
+        # The official CLI may auto-save a modified graph, even without -save.
+        # Compatibility changes therefore run on a separate OMR working copy.
+        # 导出步骤在单独副本上跑，避免官方 CLI 意外改写识别结果。
+        shutil.copyfile(attempt / "score.omr", attempt / "export-work.omr")
+        # 第二步：跑 Java 适配器，把音符与符头坐标导出成 notes-1.json。
+        run(common + ["-run","musicrecognition.poc.ExportNotes","--",attempt / "export-work.omr"])
+        # 兼容性导出可能已经修复并重写 score.mxl；套用谱号时间轴前保留干净基线，
+        # 供后续人工谱号重算复用，避免把旧的谱号补丁重复应用。
+        shutil.copyfile(attempt / "score.mxl", attempt / "timeline-base-score.mxl")
+        # 保留一份引擎原始音符 JSON，后面恢复八度时对照用。
+        notes_path = attempt / "notes-1.json"
+        shutil.copyfile(notes_path, attempt / "engine-notes-1.json")
+        # 视觉补检：Audiveris 会漏掉行中间的小号换谱号，漏掉后整段音高都会错。
+        # 证据够的候选自动修正；证据不足的候选不拦整页，只跳过它影响段落的标注。
+        notes_data = json.loads(notes_path.read_text(encoding="utf-8"))
+        clef_diagnostics = []
+        clef_candidates = scan_clefs(notes_data, attempt / "recognition.png", diagnostics=clef_diagnostics)
+        if not clef_candidates and clef_diagnostics:
+            best = max(clef_diagnostics, key=lambda item: float(item.get("score", 0.0)))
+            print(
+                f"clef scan: no candidate; best {best.get('kind')} score={best.get('score')} "
+                f"x={best.get('x')} result={best.get('result')}",
+                flush=True,
+            )
+        # 独立字体字形谱号检测：不依赖本页引擎谱号做模板，与引擎证据对账。
+        font_detections = []
+        font_conflicts = []
+        try:
+            font_detections = detect_font_clefs(notes_data, attempt / "recognition.png", app, music["family"])
+            font_check = compare_font_clefs(notes_data, font_detections)
+            font_conflicts = font_check["conflicts"]
+            clef_candidates = merge_clef_candidates(
+                clef_candidates,
+                font_check["missingCandidates"] + font_check["conflictCandidates"],
+                float(notes_data.get("interline") or 20.0),
+            )
+        except Exception as error:
+            print(f"font clef detector skipped: {error}", flush=True)
+        # 候选接受/待确认由门禁统一决定，时间轴只读取显式 active 标志。
+        apply_candidate_policy(clef_candidates)
+        # 统一谱号时间轴：引擎谱号、视觉候选和人工事件合成后，音高由 PitchResolver 精算。
+        clef_timeline = build_clef_timeline(notes_data, clef_candidates)
+        resolution = resolve_note_pitches(notes_data, clef_timeline)
+        notes_data["clefTimeline"] = clef_timeline
+        notes_path.write_text(json.dumps(notes_data, ensure_ascii=False), encoding="utf-8")
+        # 从图像里找八度虚线证据，恢复 Audiveris 漏掉的高低八度。
+        evidence = recover_octaves(notes_path, attempt / "recognition.png", attempt / "octave-repairs.json")
+        # 把有证据的八度修复写回音符；没证据的音保持不变。
+        notes = apply_to_notes(json.loads(notes_path.read_text(encoding="utf-8")), evidence)
+        # 证据不足的谱号候选：给其后、到下一个已知谱号前的音符打 skipLabel；
+        # C# 不把这些音放进校对快照，PDF 和界面都不标注它们，其余音符照常标注。
+        skipped = suppress_uncertain_notes(notes, clef_candidates)
+        if skipped:
+            print(f"clef uncertain notes skipped: {skipped}", flush=True)
+        review = evaluate_clef_review(notes, clef_timeline, clef_candidates, resolution=resolution, diagnostics=clef_diagnostics, suspicious=font_conflicts)
+        notes["clefTimeline"] = clef_timeline
+        notes["clefReview"] = review
+        clef_notices = clef_warnings(clef_candidates) + review_warnings(review)
+        # 可选的大模型谱号抽查：只往 warnings 里加提示，不改音高；默认关闭。
+        notes["warnings"] = list(notes.get("warnings", [])) + clef_notices + review_clefs(notes, attempt / "recognition.png")
+        (attempt / "clef-diagnostics.json").write_text(json.dumps({"schemaVersion": 1, "timeline": clef_timeline, "review": review, "resolution": resolution, "diagnostics": clef_diagnostics, "fontDetections": font_detections, "fontConflicts": font_conflicts}, ensure_ascii=False), encoding="utf-8")
+        # 用统一 ClefTimeline 同步 MusicXML 预览：重写 clefOverride 音高并插入行中谱号。
+        musicxml_report = apply_timeline_to_musicxml(
+            attempt / "score.mxl",
+            notes,
+            clef_timeline,
+            allow_missing_assigned=bool(notes.get("unsupported")),
+        )
+        if musicxml_report.get("changed"):
+            (attempt / "musicxml-timeline.json").write_text(
+                json.dumps({"schemaVersion": MUSICXML_TIMELINE_VERSION, **musicxml_report}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        notes_path.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
+        # 修复后再整体校验一次，确认数据仍然自洽。
+        validate(attempt)
+        # 记录 Audiveris 版本、预处理方式和耗时，写进 manifest。
+        (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"musicxmlTimelineVersion":MUSICXML_TIMELINE_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
+        attempt.rename(raw)

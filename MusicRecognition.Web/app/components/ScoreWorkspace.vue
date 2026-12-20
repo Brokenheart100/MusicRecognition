@@ -5,8 +5,8 @@
 // 可以把它看成编辑器外壳：把各零件摆好位置，并决定什么时候显示哪一块。
 
 import type { Pitch } from '~~/shared/types/score'
+import type { ScoreView } from '~/composables/useScoreViewOptions'
 
-type ScoreView = 'original' | 'musicxml'
 // 画布点击漏音位置后回传的上下文；父组件用它打开音高选择框。
 type AddNoteContext = { x: number; y: number; measure: number; part: number; staff: number; voice: number; system: number; pitch: Pitch }
 // 画布暴露给本组件的方法清单：放置、取消、跳到下一个待处理或未标注音符、微调位置。
@@ -33,6 +33,8 @@ const clefLabels = defineModel<boolean>('clefLabels', { required: true })
 const staff = defineModel<string>('staff', { required: true })
 const voice = defineModel<string>('voice', { required: true })
 const scoreView = defineModel<ScoreView>('scoreView', { required: true })
+// 从组合式函数拿到下拉选项和字符串模型，复用父页面的同一份视图状态。
+const { zoomOptions, labelItems, scoreViewItems, scoreViewMode, staffOptions, voiceOptions } = useScoreViewOptions({ zoom, labels, clefLabels, staff, voice, scoreView })
 // canvas 句柄用来调用画布内部方法；未标注数量由画布统计后回传给页头徽标。
 const canvas = ref<CanvasHandle>()
 // 画布尚未挂载时按 0 处理，避免页头出现 undefined。
@@ -66,53 +68,11 @@ defineExpose({
   moveSelection: (dx: number, dy: number) => canvas.value?.moveSelection(dx, dy),
 })
 
-// 缩放档位固定为 50%~200%，避免用户拖到极端比例看不清内容。
-// 50% 方便总览整页，200% 方便精确定位密集的数字。
-const zoomLevels = [50, 75, 100, 125, 150, 175, 200] as const
-// 下拉框需要 label 和 value 结构，这里把数字档位转成百分比文字。
-const zoomOptions: { label: string; value: number }[] = zoomLevels.map(n => ({ label: `${n}%`, value: n }))
-// 简谱数字和原文的切换项：开着 labels 时在原谱上叠简谱，关掉只看原文。
-// 关闭后原谱上不再叠加数字，方便对照原文。
-const labelItems = computed(() => [
-  { label: t('score.labelsOriginal'), value: 'original' },
-  { label: t('score.labelsNumbered'), value: 'numbered' },
-])
-// 把布尔值 labels 包装成下拉框用的字符串模型，set 时再转回布尔。
-// 默认值来自页面上的 labels（true 表示显示简谱）。
-const labelMode = computed({
-  get: () => labels.value ? 'numbered' : 'original',
-  set: (value: string | number) => { labels.value = value === 'numbered' },
-})
-// 原文视图和 MusicXML 预览两个页签。
-// MusicXML 是识别后的结构化乐谱，用来检查转换结果。
-const scoreViewItems = computed(() => [
-  { label: t('score.viewOriginal'), value: 'original' },
-  { label: t('score.viewMusicxml'), value: 'musicxml' },
-])
-// 页签的字符串模型，保证只可能是两个合法值。
-const scoreViewMode = computed({
-  get: () => scoreView.value,
-  set: (value: string | number) => { scoreView.value = value === 'musicxml' ? 'musicxml' : 'original' },
-})
-// 谱表筛选项：从当前修订的音符里取出所有谱表号，去重排序后加全部。
-// 多行五线谱（如钢琴大谱表）分别对应不同的谱表编号。
-const staffOptions = computed(() => [{ label: t('score.staffAll'), value: 'all' }, ...[...new Set(store.notes.map(n => n.staff))].sort((a, b) => a - b).map(n => ({ label: t('score.staffN', { n }), value: String(n) }))])
-// 声部筛选项同理；声部号 0 表示未分配，显示成未分配。
-const voiceOptions = computed(() => [{ label: t('score.voiceAll'), value: 'all' }, ...[...new Set(store.notes.map(n => n.voice))].sort((a, b) => a - b).map(n => ({ label: n ? t('score.voiceN', { n }) : t('score.voiceUnassigned'), value: String(n) }))])
 // 版本下拉：当前任务已经产生几个修订就列几项，最新的排最前面。
 const versionItems = computed(() => Array.from({ length: store.job?.currentRevision ?? 0 }, (_, i) => ({ label: t('score.version', { n: i + 1 }), value: i + 1 })).reverse())
 // 整份导出要求每一页都识别完成且排版完成，缺一页按钮就不可点。
 // 合并导出要求识别和排版两个阶段都结束。
 const allPagesReady = computed(() => store.multiPage && store.pages.length === store.documentJob?.pageCount && store.pages.every(p => p.state === 'Ready' && p.exportState === 'Ready'))
-// 把单页的任务状态翻译成给人看的文字：失败、处理中、已取消、排版中、就绪、等待。
-// 依据任务接口里的 state（识别状态）和 exportState（排版状态）两个字段。
-function pageStatus(page: { state: string; exportState: string | null }) {
-  if (page.state === 'Failed') return t('pageStatus.failed')
-  if (page.state === 'Queued' || page.state === 'Processing') return t('pageStatus.processing')
-  if (page.state === 'Cancelled') return t('pageStatus.cancelled')
-  if (page.exportState === 'Queued' || page.exportState === 'Processing') return t('pageStatus.layout')
-  return page.state === 'Ready' && page.exportState === 'Ready' ? t('pageStatus.ready') : t('pageStatus.waiting')
-}
 // 保存按钮的悬浮提示：根据当前情况解释为什么能存或不能存。
 // 例如历史版本、导出中、没有改动，都会显示对应原因。
 const saveHint = computed(() => {
@@ -213,54 +173,11 @@ const failureDescription = computed(() => {
       </div>
     </div>
 
-    <!-- 识别操作条：重新识别当前页，或用徽标跳到未标注的音符 -->
-    <div v-if="store.job" class="recognition-actions" role="group" :aria-label="$t('score.recognitionActionsAria')">
-      <!-- 重新识别当前页：任务完成或存在未保存改动时会先弹确认 -->
-      <UButton icon="i-lucide-refresh-cw" size="sm" color="neutral" variant="soft" :label="$t('score.rerecognizePage')"
-        :loading="store.processing" :disabled="!store.currentJobId || store.processing || store.exporting"
-        @click="store.rerecognizePage()" />
-      <!-- 选中音符后出现：只重识别这些音符所在区域，区域外保持不变 -->
-      <UButton v-if="store.selection.length" icon="i-lucide-scan-search" size="sm" color="warning" variant="soft"
-        :label="$t('score.rerecognizeSelection', { count: store.selection.length })"
-        :disabled="store.processing || store.exporting || store.revision?.state !== 'Ready'"
-        @click="store.rerecognizeSelection()" />
-      <!-- 有音符缺少简谱数字时出现，点击逐个跳转补标注 -->
-      <UButton v-if="unannotatedCount" icon="i-lucide-list-checks" size="sm" color="warning" variant="soft"
-        :label="$t('score.unannotatedAction', { count: unannotatedCount })"
-        :disabled="store.processing || store.exporting" @click="canvas?.nextUnannotated()" />
-      <!-- 手工补录漏掉的音符：只在原文视图可用，点击后在画布上选位置 -->
-      <UButton v-if="scoreView === 'original' && store.revision" icon="i-lucide-plus" size="sm" color="neutral"
-        variant="soft" :label="$t('score.addNote')" :disabled="!store.editable" @click="beginAddNote" />
-      <!-- 有未保存的谱号改动时，在工作区也提供一键保存并重算 -->
-      <UButton v-if="store.clefDirty" icon="i-lucide-refresh-cw" size="sm" color="primary" variant="soft"
-        :label="$t('clef.saveAndRecompute')" :loading="store.saving" :disabled="!store.editable || store.clefSaveBlocked"
-        @click="store.save()" />
-    </div>
+    <!-- 识别操作条：重新识别当前页/选区、跳到未标注音符、手工补录和保存谱号改动 -->
+    <RecognitionActions :score-view="scoreView" :unannotated-count="unannotatedCount" @next-unannotated="canvas?.nextUnannotated()" @add-note="beginAddNote" />
 
     <!-- 多页缩略导航：每页一个按钮，显示页码和该页的识别、排版状态 -->
-    <!-- 只有多页文档才显示，单页时整块隐藏 -->
-    <nav v-if="store.multiPage" class="page-navigation glass" :aria-label="$t('score.pageNavAria')">
-      <div class="page-navigation-heading"><strong>{{ $t('score.pageNavTitle') }}</strong><span>{{
-        $t('score.pageNavDone', {
-          done: store.pages.filter(p => p.state === 'Ready').length, total:
-            store.documentJob?.pageCount
-        })}}</span></div>
-      <div class="page-navigation-list">
-        <!-- 每页按钮的文案来自 pageStatus，点击切换到该页 -->
-        <UButton v-for="page in store.pages" :key="page.id" color="neutral" variant="ghost" size="sm"
-          class="page-navigation-item"
-          :class="{ active: store.pageNumber === page.number, failed: page.state === 'Failed' }"
-          :aria-current="store.pageNumber === page.number ? 'page' : undefined"
-          :ui="{ base: 'justify-start font-normal hover:bg-transparent' }" @click="store.selectPage(page.number)">
-          <span class="page-navigation-number">{{ String(page.number).padStart(2, '0') }}</span>
-          <span class="page-navigation-state">{{ pageStatus(page) }}</span>
-        </UButton>
-      </div>
-      <!-- 整份导出失败时显示错误码；否则显示导出说明 -->
-      <p v-if="store.documentExport?.state === 'Failed'" class="page-export-error" role="alert">{{
-        $t('score.exportFailed', { code: store.documentExport.errorCode }) }}</p>
-      <p v-else class="page-export-hint">{{ $t('score.exportHint') }}</p>
-    </nav>
+    <PageNavigation />
 
     <!-- 任务运行、失败或取消时出现的状态卡：说明、取消、重试或换文件 -->
     <div v-if="store.processing || store.exporting || failed || store.job?.state === 'Cancelled'"
@@ -353,28 +270,9 @@ const failureDescription = computed(() => {
             <div class="preview-loading">{{ $t('score.loading') }}</div>
           </template>
         </ClientOnly>
-        <!-- 底部视图工具条：简谱和原文切换、缩放按钮、整页适配 -->
-        <div class="view-dock glass">
-          <UTabs v-if="scoreView === 'original'" v-model="labelMode" :items="labelItems" :content="false" size="xs"
-            class="shrink-0" :ui="{ trigger: 'text-[10px]' }" />
-          <!-- 谱号文字/状态标注默认关闭，谱号框和点选仍保留；打开后显示框内标记 -->
-          <div v-if="scoreView === 'original'" class="clef-label-toggle" :title="$t('score.clefLabelsHint')">
-            <USwitch v-model="clefLabels" size="sm" :aria-label="$t('score.clefLabels')" />
-            <span @click="clefLabels = !clefLabels">{{ $t('score.clefLabels') }}</span>
-          </div>
-          <span class="toolbar-divider" />
-          <!-- 缩放只影响画布显示比例，不改动标注坐标 -->
-          <!-- 缩小、放大每次 25%，整页适配恢复 100% -->
-          <UButton icon="i-lucide-minus" color="neutral" variant="ghost" size="sm" :aria-label="$t('score.zoomOut')"
-            :disabled="zoom <= 50" @click="zoom = Math.max(50, zoom - 25)" />
-          <USelect v-model.number="zoom" :items="zoomOptions" size="sm" variant="ghost" class="zoom-select"
-            :aria-label="$t('score.zoomAria')"
-            :ui="{ base: 'w-[78px] justify-center ps-1.5 pe-6 text-[10px]/4 text-[var(--ink-soft)] hover:bg-transparent focus:bg-transparent max-[700px]:text-[9px]', value: 'text-center text-[10px] text-[var(--ink-soft)]', trailing: 'pe-1.5' }" />
-          <UButton icon="i-lucide-plus" color="neutral" variant="ghost" size="sm" :aria-label="$t('score.zoomIn')"
-            :disabled="zoom >= 200" @click="zoom = Math.min(200, zoom + 25)" />
-          <UButton icon="i-lucide-maximize" color="neutral" variant="ghost" size="sm" :aria-label="$t('score.fitPage')"
-            @click="zoom = 100" />
-        </div>
+        <!-- 底部视图工具条：简谱和原文切换、谱号标注开关、缩放按钮、整页适配 -->
+        <ScoreViewDock v-model:zoom="zoom" v-model:labels="labels" v-model:clef-labels="clefLabels"
+          :score-view="scoreView" :zoom-options="zoomOptions" :label-items="labelItems" />
       </section>
       <!-- 右侧检查器：改标注样式、换算简谱、修正音高、查看校对提醒 -->
       <ScoreInspector v-if="store.revision && scoreView === 'original'" :staff="staff" @place="canvas?.beginPlaceCurrent()"

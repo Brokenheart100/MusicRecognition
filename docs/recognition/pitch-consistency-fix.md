@@ -54,7 +54,7 @@ Aspire 中 API、Worker、数据库和 Web 为 Healthy。本次 prepare、recogn
 
 每页回放均验证：原始 OMR 哈希不变，原始 MusicXML 得到保留，全部符头 ID 与边框不变；再分别故意篡改音名、声部、横坐标，原有验证器均拒绝（8 × 3 = 24 个真实输出负例）。证据位于 `output/pitch-adapter-acceptance/verification.json`；前两行为失败页，后六行为 ninelie 页序。
 
-28 项 Python 测试通过，包括缺失已分配声部符头、错误音名/声部/坐标/八度、重复 XML 的来源及次数校验，以及 PDF/颜色/合并与预处理回归。前端类型检查和 ESLint 通过。没有降低 `pitch_validation.py` 的验收条件，也没有新增软件包。
+28 项 Python 测试通过，包括缺失已分配声部符头、错误音名/声部/坐标/八度、重复 XML 的来源及次数校验，以及 PDF/颜色/合并与预处理回归。前端类型检查和 ESLint 通过。没有降低 `recognition/pitch_validation.py` 的验收条件，也没有新增软件包。
 
 复跑时先运行 `pwsh -File scripts/setup/prepare.ps1` 编译 Java 适配器并检查依赖。保存 OMR 的验证命令：
 
