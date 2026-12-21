@@ -368,9 +368,11 @@ class PipelineRecomputeTests(unittest.TestCase):
             self.assertTrue(score.is_file())
             root = musicxml_root(score)
             clef = root.find(".//clef")
+            assert clef is not None
             self.assertEqual((clef.findtext("sign"), clef.findtext("line"), clef.get("number")),
                              ("G", "2", "1"))
             pitch = root.find(".//pitch")
+            assert pitch is not None
             self.assertEqual((pitch.findtext("step"), pitch.findtext("alter"), pitch.findtext("octave")),
                              ("F", None, "6"))
             self.assertIn("clef recompute:", result.stdout)
@@ -402,8 +404,10 @@ class PipelineRecomputeTests(unittest.TestCase):
             self.assertEqual(updated_note["clefOverride"], 1)
             self.assertEqual(updated["musicxmlTimelineVersion"], 1)
             root = musicxml_root(fixture["job"] / "score-3.mxl")
-            self.assertEqual(root.find(".//pitch").findtext("step"), "F")
-            self.assertEqual(root.find(".//pitch").findtext("octave"), "6")
+            pitch = root.find(".//pitch")
+            assert pitch is not None
+            self.assertEqual(pitch.findtext("step"), "F")
+            self.assertEqual(pitch.findtext("octave"), "6")
             self.assertIsNotNone(root.find(".//clef"))
 
     def test_recompute_rejects_invalid_timeline_without_writing(self):
@@ -451,6 +455,7 @@ class PipelineRecomputeTests(unittest.TestCase):
             root = musicxml_root(fixture["job"] / "score-3.mxl")
             self.assertEqual(len(root.findall(".//clef")), 1)
             pitch = root.find(".//pitch")
+            assert pitch is not None
             self.assertEqual((pitch.findtext("step"), pitch.findtext("octave")), ("F", "6"))
 
 

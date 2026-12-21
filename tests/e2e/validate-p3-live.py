@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 import time
 import uuid
+from typing import Any
 
 import httpx
 from pypdf import PdfReader
@@ -28,7 +29,7 @@ if expected_pages < 2:
     parser.error('This document-export verifier requires a PDF with at least two pages.')
 access = json.loads(access_path.read_text()) if args.resume else {'token': secrets.token_hex(32), 'key': str(uuid.uuid4())}
 
-def call(path, method='GET', data=None, content_type=None):
+def call(path, method='GET', data=None, content_type=None) -> Any:
     headers = {'X-Score-Token': access['token'], 'Idempotency-Key': access['key']}
     if content_type:
         headers['Content-Type'] = content_type

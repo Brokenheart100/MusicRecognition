@@ -56,8 +56,27 @@ public sealed class RecognitionEngineTests
     }
 
     [Fact]
-    public void Only_audiveris_is_a_defined_engine() =>
-        Assert.Equal(new[] { RecognitionEngineKind.Audiveris }, Enum.GetValues<RecognitionEngineKind>());
+    public void Audiveris_and_copisteria_are_defined_engines()
+    {
+        Assert.Equal(new[] { RecognitionEngineKind.Audiveris, RecognitionEngineKind.Copisteria }, Enum.GetValues<RecognitionEngineKind>());
+        Assert.Equal(0, (int)RecognitionEngineKind.Audiveris);
+        Assert.Equal(1, (int)RecognitionEngineKind.Copisteria);
+    }
+
+    [Fact]
+    public async Task Copisteria_engine_is_persisted_and_part_of_idempotency()
+    {
+        var repo = new MemoryRepository(); var files = new SourceStorage();
+        var service = new ScoreService(repo, files);
+        var first = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "engine-one", CancellationToken.None, engine: RecognitionEngineKind.Copisteria);
+        Assert.Equal(RecognitionEngineKind.Copisteria, first.Engine);
+        Assert.Equal(RecognitionEngineKind.Copisteria, repo.Jobs.Single(j => j.Id == first.Id).Engine);
+        var same = await service.ImportAsync(Stream.Null, "piano.pdf", Token, "engine-one", CancellationToken.None, engine: RecognitionEngineKind.Copisteria);
+        Assert.Equal(first.Id, same.Id);
+        var conflict = await Assert.ThrowsAsync<RequestFailure>(() => service.ImportAsync(Stream.Null, "piano.pdf", Token, "engine-one", CancellationToken.None, engine: RecognitionEngineKind.Audiveris));
+        Assert.Equal(409, conflict.Status);
+        Assert.Equal("idempotency-conflict", conflict.Code);
+    }
 
     [Fact]
     public async Task Undefined_engine_is_rejected_before_source_storage()

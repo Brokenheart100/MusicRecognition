@@ -43,7 +43,7 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files, IReco
     {
         // 先挡掉枚举范围外的值，避免脏参数进入后台。
         if (!Enum.IsDefined(preprocessing)) throw new RequestFailure(400, "invalid-preprocessing", "Choose None or Adaptive preprocessing.");
-        if (!Enum.IsDefined(engine)) throw new RequestFailure(400, "invalid-engine", "Choose Audiveris recognition.");
+        if (!Enum.IsDefined(engine)) throw new RequestFailure(400, "invalid-engine", "Choose Audiveris or Copisteria recognition.");
         if (!Enum.IsDefined(musicFamily)) throw new RequestFailure(400, "invalid-music-family", "Choose Auto, Bravura, Leland, or Primus music font.");
         // 令牌只存哈希（SHA-256），数据库里不保留明文。
         var hash = ScoreAccess.TokenHash(token);

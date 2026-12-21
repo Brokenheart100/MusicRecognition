@@ -36,15 +36,29 @@ from recognition.preprocess import prepare as preprocess
 
 def recognize(args, started):
     raw, source = prepare_request(args)
+    if source is None:
+        raise PipelineError("invalid-recognize-request", "--extension is required for recognize")
     # 已有 raw 目录说明这个源识别成功过：先校验，能复用就不重跑。
     if raw.exists():
         # 强制识别目录必须为空：调用方要的是一次全新的区域识别。
         if args.raw is not None:
             raise PipelineError("raw-target-exists", "Forced recognition target already exists")
-        validate(raw)
         manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
+        # 不同引擎的 raw 不能互相复用：先核对 manifest 的引擎种类，再按引擎校验产物。
+        if manifest.get("engineKind", "audiveris") != args.engine:
+            raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different recognition engine")
+        if args.engine == "copisteria":
+            from recognition.copisteria_adapter import ENGINE_NAME, detector_name
+            from recognition.copisteria_validation import validate_copisteria
+            validate_copisteria(raw)
+        else:
+            validate(raw)
+        source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
         # 引擎、预处理方式或源文件哈希变了就不能复用，否则产物口径不一致。
-        if manifest.get("engineKind", "audiveris") != args.engine or manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest.get("clefTimelineVersion") != CLEF_TIMELINE_SCHEMA_VERSION or manifest.get("pitchRuleVersion") != PITCH_RULE_VERSION or manifest.get("clefScanVersion") != CLEF_SCAN_VERSION or manifest.get("fontDetectorVersion") != CLEF_FONT_DETECTOR_VERSION or manifest.get("musicxmlTimelineVersion") != MUSICXML_TIMELINE_VERSION or manifest["sourceSha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
+        if args.engine == "copisteria":
+            if manifest.get("preprocessing", "none") != args.preprocess or manifest.get("sourceSha256") != source_sha256 or manifest.get("engine") != ENGINE_NAME or manifest.get("copisteriaDetector") != detector_name():
+                raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, or Copisteria engine settings")
+        elif manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest.get("clefTimelineVersion") != CLEF_TIMELINE_SCHEMA_VERSION or manifest.get("pitchRuleVersion") != PITCH_RULE_VERSION or manifest.get("clefScanVersion") != CLEF_SCAN_VERSION or manifest.get("fontDetectorVersion") != CLEF_FONT_DETECTOR_VERSION or manifest.get("musicxmlTimelineVersion") != MUSICXML_TIMELINE_VERSION or manifest["sourceSha256"] != source_sha256:
             raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, music font, or clef pipeline")
         # 复用也打一行日志，方便排查这次任务为什么这么快。
         print("Reusing previously validated recognition for this immutable source")
@@ -64,12 +78,21 @@ def recognize(args, started):
         else:
             # 图片输入：限制 2000 万像素、只允许一帧，防止超大图拖垮内存。
             with Image.open(source) as image:
-                if image.width * image.height > Image.MAX_IMAGE_PIXELS or getattr(image,"n_frames",1) != 1:
+                max_pixels = Image.MAX_IMAGE_PIXELS
+                if (max_pixels is not None and image.width * image.height > max_pixels) or getattr(image,"n_frames",1) != 1:
                     raise PipelineError("unsupported-image", "Only one image frame up to 20 million pixels is supported")
                 image.convert("RGB").save(attempt / "recognition.png")
         # 可选预处理只改颜色（如去底色），不改几何；none 表示原样输入。
         preprocess(attempt / "recognition.png", attempt / "engine-input.png", args.preprocess)
-        # Audiveris 是当前唯一引擎；本机运行时装在仓库外，开发布局仍在 .tools 下。
+        # Copisteria 是可选引擎：复用源图准备、页几何与预处理，只替换识别/导出步骤。
+        if args.engine == "copisteria":
+            from recognition.copisteria_adapter import recognize_page
+            from recognition.copisteria_validation import validate_copisteria
+            recognize_page(args, attempt, source, started)
+            validate_copisteria(attempt)
+            attempt.rename(raw)
+            return
+        # Audiveris 是默认引擎；本机运行时装在仓库外，开发布局仍在 .tools 下。
         app = args.audiveris_root or args.root / ".tools" / "audiveris" / "Audiveris"
         classes = args.adapter_classes or args.root / ".tools" / "poc-classes"
         compiled = classes / "musicrecognition" / "poc" / "ExportNotes.class"

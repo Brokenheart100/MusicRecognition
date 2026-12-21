@@ -279,7 +279,7 @@ export type ProblemDetails = {
     instance?: null | string;
 };
 
-export type RecognitionEngineKind = 'Audiveris';
+export type RecognitionEngineKind = 'Audiveris' | 'Copisteria';
 
 export type RecognitionRegion = {
     x: number;
@@ -366,7 +366,7 @@ export type ImportScoreData = {
     } & {
         preprocessing?: '' | 'None' | 'Adaptive' | 'none' | 'adaptive';
     } & {
-        engine?: '' | 'Audiveris' | 'audiveris';
+        engine?: '' | 'Audiveris' | 'audiveris' | 'Copisteria' | 'copisteria';
     } & {
         musicFamily?: '' | 'Auto' | 'Bravura' | 'Leland' | 'Primus' | 'auto' | 'bravura' | 'leland' | 'primus';
     };

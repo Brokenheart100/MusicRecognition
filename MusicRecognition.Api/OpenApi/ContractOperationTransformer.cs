@@ -44,7 +44,7 @@ internal sealed class ContractOperationTransformer : IOpenApiOperationTransforme
                 if (media.Schema is OpenApiSchema form)
                     foreach (var part in (form.AllOf ?? []).Append(form))
                         if (part.Properties?.TryGetValue("engine", out var property) == true && property is OpenApiSchema engine)
-                            engine.Enum = new[] { "", "Audiveris", "audiveris" }.Select(x => (JsonNode)JsonValue.Create(x)!).ToList();
+                            engine.Enum = new[] { "", "Audiveris", "audiveris", "Copisteria", "copisteria" }.Select(x => (JsonNode)JsonValue.Create(x)!).ToList();
         // 乐谱字形模板族：Auto 自动判断，Bravura/Leland/Primus 手动指定；同样兼容大小写和空值。
         if (operation.OperationId is "ImportScore" && operation.RequestBody?.Content is { } fontImports)
             foreach (var media in fontImports.Values)

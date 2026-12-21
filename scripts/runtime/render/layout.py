@@ -84,7 +84,10 @@ def layout(notes: list[dict[str, Any]], mask: Any, interline: float, font_path: 
     # 和弦越长字号越小，但不会小于最小备选字号。
     preferred_sizes = {i: max(reserve_sizes[0], round(preferred_size * chord_font_scale(chord_counts[chord_key(i)]))) for i in range(len(notes))}
     # 显式指定了字号的优先，其余用刚才算的自适应字号。
-    chosen_sizes = {i: requested_sizes[i] if requested_sizes[i] is not None else preferred_sizes[i] for i in range(len(notes))}
+    chosen_sizes: dict[int, int] = {}
+    for i in range(len(notes)):
+        requested = requested_sizes[i]
+        chosen_sizes[i] = preferred_sizes[i] if requested is None else requested
     # 按系统和谱表给音符分组，判断“左右邻音”时用。
     staff_members = defaultdict(list)
     for i, note in enumerate(notes):
@@ -110,7 +113,7 @@ def layout(notes: list[dict[str, Any]], mask: Any, interline: float, font_path: 
             return tuple(s[key][0]+fraction*(s[key][1]-s[key][0]) for key in ('top', 'bottom'))
         top, bottom = lines(own)
         # 找同 x 范围内上下相邻的谱表，确定标注不能越过的边界。
-        neighbors = [lines(s) for s in staves if s is not own and s['left']-interline <= x <= s['right']+interline]
+        neighbors = [lines(s) for s in (staves or []) if s is not own and s['left']-interline <= x <= s['right']+interline]
         previous = max((b for t, b in neighbors if b < top), default=None)
         following = min((t for t, b in neighbors if t > bottom), default=None)
         # A label may use the whole inter-staff gap, but keep a small safety
@@ -165,8 +168,11 @@ def layout(notes: list[dict[str, Any]], mask: Any, interline: float, font_path: 
             min_x, max_x = min_x - margin, max_x + margin
         # 按候选字号从大到小试，先试大的，排不下再缩。
         for size in font_sizes:
-            sizes = [requested_sizes[i] if requested_sizes[i] is not None else size for i in ordered]
-            boxes = [geometry_for(i, size) for i, size in zip(ordered, sizes)]
+            sizes: list[int] = []
+            for i in ordered:
+                requested = requested_sizes[i]
+                sizes.append(size if requested is None else requested)
+            boxes = [geometry_for(i, member_size) for i, member_size in zip(ordered, sizes)]
             widths, heights = [b['width'] for b in boxes], [b['height'] for b in boxes]
             # 组内竖向间距默认 2 像素，避免上下两个数字粘住；fallback 用 1 像素节省空间。
             gap = compact_gap
@@ -197,7 +203,7 @@ def layout(notes: list[dict[str, Any]], mask: Any, interline: float, font_path: 
         return (style.get("color") or default_color).upper()
     # 把一个音的识别信息、文字几何、颜色和放置状态合成最终输出条目。
     # status 有四种：placed、hidden、待人工放置、锚点待复核。
-    def entry(index: int, chosen: list[float] | None, direction='pending') -> dict[str, Any]:
+    def entry(index: int, chosen: list[float] | list[int] | None, direction='pending') -> dict[str, Any]:
         note = notes[index]
         label = labels[str(note["interId"])] if labels is not None else None
         return {**note, **geometry_for(index, chosen_sizes[index]),

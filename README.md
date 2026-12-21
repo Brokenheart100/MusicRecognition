@@ -140,7 +140,7 @@ flowchart TB
 | 编排 | Aspire 13.6，开发期本机编排，发布期生成 Docker Compose |
 | 前端 | Nuxt 4、Vue 3、TypeScript、Nuxt UI、Pinia、VueUse、TanStack Query、Zod |
 | 谱面显示 | PDF.js 负责原谱渲染，SVG 负责标注层，OpenSheetMusicDisplay 负责 MusicXML 预览 |
-| 识谱 | Audiveris 5.11.0、隔离的 Java 适配器、Python runtime（Poppler 渲染、ReportLab/pypdf 标注、音高校验、谱面字体选择） |
+| 识谱 | Audiveris 5.11.0（默认）、隔离的 Java 适配器、可选第二引擎 Copisteria 1.3.4、Python runtime（Poppler 渲染、ReportLab/pypdf 标注、音高校验、谱面字体选择） |
 | 可选图像增强 | OpenCV：扫描光照预处理、谱面字体自动判断、漏认谱号补检、八度虚线恢复；图像增强默认不改变几何 |
 | 数据与部署 | PostgreSQL、Docker Compose、GitHub Actions |
 
@@ -176,9 +176,10 @@ assets/readme/                    README 使用的效果图与界面截图
 
 - Windows 10/11 x64（当前本机脚本的主要验证平台）
 - PowerShell 7、.NET 10 SDK
+- uv（用于创建项目 Python 虚拟环境和安装依赖；当前验证版本 0.14.0，需在 PATH 中可用）
 - Node.js 与 npm（版本以 **MusicRecognition.Web/package.json** 和 CI 为准）
 - Docker Desktop（本机模式只用它运行 PostgreSQL）
-- 首次准备需要网络；默认识谱全程在本机 CPU 上运行，谱面不会发到外部服务。可选的谱号视觉复核（clef-review）会把局部裁图发送到显式配置的模型，默认关闭
+- 首次准备需要网络；默认识谱在本机运行（Audiveris 使用 CPU；可选的 Copisteria 引擎可使用本机 GPU，通过 `COPISTERIA_DEVICE=cuda` 选择），谱面不会发到外部服务。可选的谱号视觉复核（clef-review）会把局部裁图发送到显式配置的模型，默认关闭
 
 ### 本机一键运行
 

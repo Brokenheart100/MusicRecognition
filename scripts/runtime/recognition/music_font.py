@@ -10,13 +10,16 @@ from __future__ import annotations
 import io
 import zipfile
 from pathlib import Path
+from typing import Any
 
 try:
-    import cv2
-    import numpy as np
+    import cv2 as _cv2
+    import numpy as _np
 except ImportError:  # 本机依赖未安装时仍允许走默认字体；预处理阶段会另行报错。
-    cv2 = None
-    np = None
+    _cv2 = None
+    _np = None
+cv2: Any = _cv2
+np: Any = _np
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -111,8 +114,8 @@ def load_font_bytes(audiveris_root):
 def _render_glyph(font_bytes, codepoint, pixel_size):
     font = ImageFont.truetype(io.BytesIO(font_bytes), int(pixel_size))
     box = font.getbbox(chr(codepoint))
-    width = box[2] - box[0]
-    height = box[3] - box[1]
+    width = int(box[2] - box[0])
+    height = int(box[3] - box[1])
     if width <= 0 or height <= 0:
         raise ValueError(f"Font glyph U+{codepoint:04X} has no outline")
     image = Image.new("L", (width + 4, height + 4), 255)

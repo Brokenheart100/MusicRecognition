@@ -29,7 +29,9 @@ class AnnotationStyleTests(unittest.TestCase):
                                   'dots': [[5, 3, 1]]}], 1 / 3, 100, '#2563EB')
         painter.showPage()
         painter.save()
-        operations = PdfReader(output).pages[0].get_contents().operations
+        contents = PdfReader(output).pages[0].get_contents()
+        assert contents is not None
+        operations = contents.operations
         colors = [list(map(float, operands)) for operands, operator in operations if operator == b'rg']
         self.assertTrue(any(all(abs(a - b) < 1e-5 for a, b in zip(value, [37/255, 99/255, 235/255])) for value in colors))
         self.assertTrue(any(float(operands[1]) == 8 for operands, operator in operations if operator == b'Tf'))
@@ -45,7 +47,9 @@ class AnnotationStyleTests(unittest.TestCase):
         draw_pdf_labels(painter, [{**base, 'text': '1', 'color': '#DC2626'}, {**base, 'text': '2', 'color': '#2563EB'}], 1 / 3, 100, '#000000')
         painter.showPage()
         painter.save()
-        colors = [list(map(float, operands)) for operands, operator in PdfReader(output).pages[0].get_contents().operations if operator == b'rg']
+        contents = PdfReader(output).pages[0].get_contents()
+        assert contents is not None
+        colors = [list(map(float, operands)) for operands, operator in contents.operations if operator == b'rg']
         for wanted in ([220/255, 38/255, 38/255], [37/255, 99/255, 235/255]):
             self.assertTrue(any(all(abs(a - b) < 1e-5 for a, b in zip(value, wanted)) for value in colors))
 

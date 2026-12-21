@@ -4,11 +4,11 @@ Windows / PowerShell 7。首次运行下载约 85 MB Audiveris 发布包及 141 
 
 ## 运行
 
-安装 Python 依赖（建议虚拟环境）：
+安装 Python 依赖（建议使用 uv 创建虚拟环境）：
 
 ```powershell
-python -m venv .tools/poc-python
-.tools/poc-python/Scripts/python.exe -m pip install -r scripts/setup/requirements.txt
+uv venv --seed --python python .tools/poc-python
+uv pip install --python .tools/poc-python/Scripts/python.exe -r scripts/setup/requirements.txt
 pwsh -File tests/acceptance/run-poc.ps1 -Python .tools/poc-python/Scripts/python.exe
 ```
 

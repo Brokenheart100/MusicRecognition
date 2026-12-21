@@ -219,6 +219,10 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
                     "octave-evidence-ambiguous" => "无法可靠确定八度线的范围或所属谱表，尚未生成标注。请使用任务 ID 查看八度线诊断记录。",
                     "clef-missing" => "识别时发现印刷谱号可能被漏认，且证据不足以安全修正，尚未生成标注。请使用任务 ID 查看具体小节和谱表。",
                     "unsupported-notation" => "识别结果中有符头没有挂接到小节（可能是小节线或谱表连接不完整），尚未生成标注。请使用任务 ID 查看具体符头编号和小节线诊断。",
+                    "copisteria-unavailable" => "Copisteria 识别引擎当前不可用。请先按项目文档准备 Copisteria 运行环境（安装 Copisteria 及所需运行依赖并完成配置），再重试或改用 Audiveris 引擎。",
+                    "copisteria-inference-failed" => "Copisteria 识别执行失败，尚未生成标注。请使用任务 ID 查看服务器诊断日志，或改用 Audiveris 引擎。",
+                    "copisteria-mapping-failed" => "Copisteria 输出无法安全映射到原谱符头坐标，尚未生成标注。请使用任务 ID 查看服务器诊断日志。",
+                    "copisteria-invalid-output" => "Copisteria 输出未通过结构校验，尚未生成标注。请使用任务 ID 查看服务器诊断日志。",
                     _ => $"{operationName}失败，请使用任务 ID {id} 查看服务器诊断日志。"
                 };
                 logger.LogWarning("❌ {ScoreName}：{OperationName}失败，退出码 {ExitCode}，错误码 {ErrorCode}，原因 {FailureReason}；诊断日志 {DiagnosticLog}；标准错误末尾 {StderrTail}；诊断报告问题 {DiagnosticReportIssue}（任务 {ScoreId}，操作 {Operation}）",

@@ -89,6 +89,7 @@ def resolve_note_pitches(data, timeline, engine_timeline=None):
                 issue_by_key[key] = issue
             issue_by_key[key]["skipped"] += 1
             continue
+        assert result is not None
         resolved += 1
         source_step = str(note.get("sourceStep") or note.get("step") or "").upper()
         source_octave = int(note.get("sourceOctave", note.get("writtenOctave", note.get("octave", 0))))

@@ -22,13 +22,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  libgtk-3-0 libxi6 libxtst6 libxrender1 libfontconfig1 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /bin/uv
 ENV JAVA_HOME=/opt/java/openjdk PATH=/opt/java/openjdk/bin:/opt/recognition/.tools/poc-python/bin:$PATH
 WORKDIR /opt/recognition
 COPY scripts/runtime/ scripts/runtime/
 COPY scripts/setup/requirements*.txt scripts/setup/
 COPY deploy/toolchain.lock.json deploy/install-toolchain.py deploy/
-RUN python3 -m venv .tools/poc-python \
- && .tools/poc-python/bin/pip install --no-cache-dir -r scripts/setup/requirements-opencv.txt \
+RUN uv venv --seed --python /usr/bin/python3 .tools/poc-python \
+ && uv pip install --python .tools/poc-python/bin/python --no-cache -r scripts/setup/requirements-opencv.txt \
  && python3 deploy/install-toolchain.py \
  && mkdir -p .tools/poc-classes /data /home/app/.cache \
  && javac --release 25 -encoding UTF-8 -cp '.tools/audiveris/Audiveris/app/*' -d .tools/poc-classes scripts/runtime/recognition/ExportNotes.java \

@@ -1,5 +1,6 @@
 """音乐字体族选择：显式优先、PDF 线索、图像分类和低置信回落。"""
 from pathlib import Path
+from typing import cast
 import sys
 import tempfile
 import unittest
@@ -164,7 +165,7 @@ class ImageClassificationTests(unittest.TestCase):
                 result = resolve_font(path, path, AUDIVERIS_ROOT, "auto")
                 self.assertEqual(result["family"], expected, result)
                 self.assertEqual(result["source"], "image")
-                self.assertGreaterEqual(result["scores"][expected], 0.8)
+                self.assertGreaterEqual(cast(dict[str, float], result["scores"])[expected], 0.8)
 
     def test_treble_clefs_decide_when_whole_notes_are_inconclusive(self):
         if music_font.cv2 is None or music_font.np is None:
@@ -180,7 +181,7 @@ class ImageClassificationTests(unittest.TestCase):
                 self.assertEqual(result["family"], expected, result)
                 self.assertEqual(result["source"], "image")
                 self.assertEqual(result["basis"], "treble-clef")
-                self.assertGreaterEqual(result["scores"][expected], 0.7)
+                self.assertGreaterEqual(cast(dict[str, float], result["scores"])[expected], 0.7)
 
     def test_low_confidence_whole_notes_use_treble_clef_result(self):
         with tempfile.TemporaryDirectory() as directory:

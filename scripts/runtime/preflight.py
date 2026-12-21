@@ -57,7 +57,8 @@ def validate_runtime(root: Path, pdftoppm: str, font: Path, audiveris_root: Path
     # 打开标注字体，检查它有没有画简谱需要的字形。
     with TTFont(font) as face:
         # 简谱要用数字 1~7 和升降号 ♭ ♯ 共 9 个字符，缺一个都会印成空白方块。
-        if not set(map(ord, "1234567♭♯")) <= set(face.getBestCmap()):
+        cmap = face.getBestCmap()
+        if cmap is None or not set(map(ord, "1234567♭♯")) <= set(cmap):
             raise RuntimeError("Annotation font lacks required numbered-notation glyphs.")
     # OpenCV 是可选依赖：单独 import，并区分「没装」和「装了但坏」。
     try:

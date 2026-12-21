@@ -92,9 +92,10 @@ def normalize_timeline(timeline, data=None):
         if not isinstance(entry, dict):
             raise ValueError("ClefTimeline staff entries must be objects")
         prepared = dict(entry)
-        if prepared.get("centerY") is None and prepared.get("staff") is not None:
+        staff_value = prepared.get("staff")
+        if prepared.get("centerY") is None and staff_value is not None:
             try:
-                center = centers.get(int(prepared.get("staff")))
+                center = centers.get(int(staff_value))
             except (TypeError, ValueError):
                 center = None
             if center is not None:
@@ -109,8 +110,11 @@ def normalize_timeline(timeline, data=None):
             if not isinstance(event, dict):
                 raise ValueError("ClefTimeline events must be objects")
             item = dict(event)
+            raw_x = item.get("x")
+            if raw_x is None:
+                raise ValueError("ClefTimeline events require a numeric x")
             try:
-                x = float(item.get("x"))
+                x = float(raw_x)
             except (TypeError, ValueError):
                 raise ValueError("ClefTimeline events require a numeric x") from None
             if not math.isfinite(x):

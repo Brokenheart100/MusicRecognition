@@ -15,7 +15,7 @@ public sealed record AgentSourceReference(string Path, string Sha256, long SizeB
 // 任务 manifest：原谱地址、哈希、期望引擎、租约和允许上传的产物清单。
 public sealed record AgentTaskManifest(Guid TaskId, string FileName, string Extension,
     AgentSourceReference Source, string ExpectedEngine, string Preprocessing, string MusicFamily,
-    AgentLeaseView Lease, AgentArtifactSpec[] Artifacts);
+    AgentLeaseView Lease, AgentArtifactSpec[] Artifacts, string EngineKind = "Audiveris");
 
 public sealed record AgentHeartbeatView(string State, bool CancelRequested, DateTimeOffset ExpiresAt);
 public sealed record AgentFailureRequest(string Code, string? Message);

@@ -78,7 +78,9 @@
                         "enum": [
                           "",
                           "Audiveris",
-                          "audiveris"
+                          "audiveris",
+                          "Copisteria",
+                          "copisteria"
                         ],
                         "type": "string"
                       }
@@ -3257,7 +3259,8 @@
       },
       "RecognitionEngineKind": {
         "enum": [
-          "Audiveris"
+          "Audiveris",
+          "Copisteria"
         ],
         "default": "Audiveris"
       },

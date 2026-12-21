@@ -83,14 +83,19 @@ class TimelineTests(unittest.TestCase):
         self.assertFalse(uncertain_candidate["active"])
         self.assertTrue(accepted_visual["active"])
         self.assertFalse(uncertain_visual["active"])
-        self.assertEqual(effective_clef(accepted, 1, 500.0)["kind"], "treble")
-        self.assertEqual(effective_clef(uncertain, 1, 500.0)["kind"], "bass")
+        accepted_clef = effective_clef(accepted, 1, 500.0)
+        uncertain_clef = effective_clef(uncertain, 1, 500.0)
+        assert accepted_clef is not None and uncertain_clef is not None
+        self.assertEqual(accepted_clef["kind"], "treble")
+        self.assertEqual(uncertain_clef["kind"], "bass")
 
     def test_visual_candidate_without_gate_flag_is_inactive(self):
         timeline = build_clef_timeline(base_data(), [visual_candidate(0.9)])
         visual = [e for e in timeline["staves"][0]["events"] if e["source"] == "visual"][0]
         self.assertFalse(visual["active"])
-        self.assertEqual(effective_clef(timeline, 1, 500.0)["kind"], "bass")
+        timeline_clef = effective_clef(timeline, 1, 500.0)
+        assert timeline_clef is not None
+        self.assertEqual(timeline_clef["kind"], "bass")
 
     def test_events_have_deterministic_ids_and_center_y(self):
         first = build_engine_clef_timeline(base_data())
@@ -201,7 +206,7 @@ class PitchResolverTests(unittest.TestCase):
         note = base_data()["notes"][0]
         result, error = resolve_pitch(note, {"kind": "bass"}, {"kind": "baritone"})
         self.assertIsNone(result)
-        self.assertTrue(error.startswith("unsupported_clef"))
+        self.assertTrue(error is not None and error.startswith("unsupported_clef"))
 
 
 class GateTests(unittest.TestCase):

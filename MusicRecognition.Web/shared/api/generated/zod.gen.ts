@@ -227,7 +227,7 @@ export const zProblemDetails = z.object({
     instance: z.string().nullish()
 });
 
-export const zRecognitionEngineKind = z.enum(['Audiveris']).default('Audiveris');
+export const zRecognitionEngineKind = z.enum(['Audiveris', 'Copisteria']).default('Audiveris');
 
 export const zJobView = z.object({
     id: z.uuid(),
@@ -415,7 +415,9 @@ export const zImportScoreBody = z.object({
     engine: z.enum([
         '',
         'Audiveris',
-        'audiveris'
+        'audiveris',
+        'Copisteria',
+        'copisteria'
     ]).optional()
 })).and(z.object({
     musicFamily: z.enum([

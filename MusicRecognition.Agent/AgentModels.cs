@@ -1,4 +1,6 @@
 using System.Text.Json;
+using MusicRecognition.Application.Enums;
+using MusicRecognition.Infrastructure.Recognition;
 using MusicRecognition.Application.Serialization;
 
 namespace MusicRecognition.Agent;
@@ -156,6 +158,18 @@ public sealed record LocalRuntime(string EngineVersion, string EngineRoot, strin
         MinimumFreeSpaceMiB = 128,
         RequireOpenCv = true
     };
+}
+
+// 解析任务 manifest 的引擎种类；旧服务器缺少 EngineKind 时使用默认值 Audiveris。
+public static class AgentEngineKinds
+{
+    public static RecognitionEngineKind Parse(string? engineKind)
+    {
+        if (string.IsNullOrWhiteSpace(engineKind)) return RecognitionEngineKind.Audiveris;
+        if (Enum.TryParse<RecognitionEngineKind>(engineKind.Trim(), ignoreCase: true, out var engine) && Enum.IsDefined(engine))
+            return engine;
+        throw new ToolFailure("invalid-engine", "任务指定的识别引擎不受支持，请升级本地 Agent 或确认任务引擎配置。");
+    }
 }
 
 // ToolEngine 只依赖 ILogger；本地 Agent 不引入宿主，用一个简单的控制台实现。

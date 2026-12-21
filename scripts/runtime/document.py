@@ -112,9 +112,13 @@ try:
                 if list(page.cropbox) != list(source_page.cropbox) or list(page.mediabox) != list(source_page.mediabox) or page.rotation != source_page.rotation:
                     raise ValueError("Page geometry changed")
                 # 原谱的绘图指令必须原样保留，标注只能叠加、不能重画。
-                operations = list(source_page.get_contents().operations)
+                source_contents = source_page.get_contents()
+                page_contents = page.get_contents()
+                if source_contents is None or page_contents is None:
+                    raise ValueError("PDF pages must contain drawing operations")
+                operations = list(source_contents.operations)
                 # 跳过第一段（标注叠层），后面必须和原页指令逐条相同。
-                if page.get_contents().operations[1:1+len(operations)] != operations: raise ValueError("Original drawing operations changed")
+                if page_contents.operations[1:1+len(operations)] != operations: raise ValueError("Original drawing operations changed")
                 # 把这一页按顺序装进新文档；书签后面统一处理。
                 writer.append(annotated, import_outline=False)
                 # 收集每页的指标和标注 JSON，导出时供前端和排障使用。

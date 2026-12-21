@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import time
+from typing import Any
 
 import httpx
 
@@ -18,7 +19,7 @@ for case in summary["cases"]:
     folder = args.output / (case["case"] + "-" + case["mode"].lower())
     access = json.loads((folder / "access.json").read_text())
     base = args.url + "/api/scores/" + case["id"]
-    def call(method="GET", suffix=""):
+    def call(method="GET", suffix="") -> Any:
         response = httpx.request(method, base + suffix, content=b"" if method == "POST" else None,
                                  headers={"X-Score-Token": access["token"]}, timeout=30, follow_redirects=True)
         response.raise_for_status()

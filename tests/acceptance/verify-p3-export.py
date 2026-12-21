@@ -24,11 +24,16 @@ for index, (before, after, page) in enumerate(zip(source.pages, exported.pages, 
     assert list(before.mediabox) == list(after.mediabox) and list(before.cropbox) == list(after.cropbox) and before.rotation == after.rotation
     images = lambda pdf_page: [hashlib.sha256(image.data).hexdigest() for image in pdf_page.images]
     assert images(before) == images(after), 'Background images or page order changed'
-    operations = list(before.get_contents().operations)
-    assert after.get_contents().operations[1:1+len(operations)] == operations
+    before_contents = before.get_contents()
+    after_contents = after.get_contents()
+    assert before_contents is not None and after_contents is not None
+    operations = list(before_contents.operations)
+    assert after_contents.operations[1:1+len(operations)] == operations
     job = root/'output/backend'/page['id'].replace('-', '')
     child_export = PdfReader(job/'revisions'/str(page['version'])/'annotated.pdf').pages[0]
-    assert after.get_contents().operations == child_export.get_contents().operations, 'Merged page drawing differs from its verified revision'
+    child_contents = child_export.get_contents()
+    assert child_contents is not None
+    assert after_contents.operations == child_contents.operations, 'Merged page drawing differs from its verified revision'
     with (folder/f'page-{index}-verification.log').open('w', encoding='utf-8') as log:
         subprocess.run([sys.executable, str(root/'tests/acceptance/verify-p1-export.py'), '--job', str(job), '--version', str(page['version'])], stdout=log, stderr=log, check=True)
     notes = json.loads((job/'raw/notes-1.json').read_text(encoding='utf-8'))

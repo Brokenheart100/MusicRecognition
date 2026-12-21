@@ -25,7 +25,8 @@ public sealed class LocalEngineHost(ToolEngine engine, RecognitionOptions option
         repository.Track(manifest);
         var preprocessing = Enum.TryParse<PreprocessingMode>(manifest.Preprocessing, true, out var mode) ? mode : PreprocessingMode.None;
         var musicFamily = Enum.TryParse<MusicFontFamily>(manifest.MusicFamily, true, out var family) ? family : MusicFontFamily.Auto;
-        var snapshot = await engine.RecognizeAsync(id, extension, ct, preprocessing, RecognitionEngineKind.Audiveris, musicFamily);
+        var engineKind = AgentEngineKinds.Parse(manifest.EngineKind);
+        var snapshot = await engine.RecognizeAsync(id, extension, ct, preprocessing, engineKind, musicFamily);
         await engine.RenderAsync(id, 1, extension, snapshot, ct);
         return snapshot;
     }
@@ -47,7 +48,7 @@ public sealed class LocalScoreRepository : IScoreRepository
             Extension = manifest.Extension,
             FileHash = manifest.Source.Sha256,
             Preprocessing = Enum.TryParse<PreprocessingMode>(manifest.Preprocessing, true, out var mode) ? mode : PreprocessingMode.None,
-            Engine = RecognitionEngineKind.Audiveris,
+            Engine = AgentEngineKinds.Parse(manifest.EngineKind),
             MusicFamily = Enum.TryParse<MusicFontFamily>(manifest.MusicFamily, true, out var family) ? family : MusicFontFamily.Auto,
             State = "Processing"
         };

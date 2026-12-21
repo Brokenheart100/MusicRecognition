@@ -36,11 +36,12 @@ internal static class ScoreEndpoints
                 "Adaptive" or "adaptive" => PreprocessingMode.Adaptive,
                 _ => throw new RequestFailure(400, "invalid-preprocessing", "Choose None or Adaptive preprocessing.")
             };
-            // engine 选择识别引擎：当前只有 Audiveris；同样兼容大小写与空值。
+            // engine 选择识别引擎：默认 Audiveris，也可选择 Copisteria；同样兼容大小写与空值。
             var selectedEngine = engine switch
             {
                 null or "" or "Audiveris" or "audiveris" => RecognitionEngineKind.Audiveris,
-                _ => throw new RequestFailure(400, "invalid-engine", "Choose Audiveris recognition.")
+                "Copisteria" or "copisteria" => RecognitionEngineKind.Copisteria,
+                _ => throw new RequestFailure(400, "invalid-engine", "Choose Audiveris or Copisteria recognition.")
             };
             // musicFamily 选择乐谱字形模板族：默认 Auto 自动判断并低置信回退 Bravura；也可显式指定 Bravura/Leland/Primus。
             var selectedFontFamily = musicFamily switch

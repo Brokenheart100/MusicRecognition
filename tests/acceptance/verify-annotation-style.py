@@ -16,8 +16,11 @@ metrics = json.loads((revision / 'metrics.json').read_text(encoding='utf-8'))
 layout = json.loads((revision / 'annotations.json').read_text(encoding='utf-8'))
 original = PdfReader(job / 'source.pdf').pages[0]
 exported = PdfReader(root / args.pdf).pages[0]
-original_ops = original.get_contents().operations
-ops = exported.get_contents().operations
+original_contents = original.get_contents()
+exported_contents = exported.get_contents()
+assert original_contents is not None and exported_contents is not None
+original_ops = original_contents.operations
+ops = exported_contents.operations
 assert ops[1:1 + len(original_ops)] == original_ops
 assert list(original.mediabox) == list(exported.mediabox) and list(original.cropbox) == list(exported.cropbox) and original.rotation == exported.rotation
 assert metrics['annotationColor'] == layout['color'] == '#2563EB'

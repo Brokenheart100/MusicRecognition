@@ -2,6 +2,7 @@ import copy
 import builtins
 import json
 from pathlib import Path
+from typing import Any
 import sys
 import tempfile
 import unittest
@@ -56,7 +57,8 @@ class PitchValidationTests(unittest.TestCase):
         self.assertEqual(validate_pitches(data, self.path)['matchedMusicXmlNotes'], 2)
 
     def test_wrong_step_voice_anchor_or_unexplained_octave_is_rejected(self):
-        for values in ({'step': 'B'}, {'voice': 2}, {'x': 120}, {'octaves': (7,)}):
+        cases: list[dict[str, Any]] = [{'step': 'B'}, {'voice': 2}, {'x': 120}, {'octaves': (7,)}]
+        for values in cases:
             with self.subTest(values=values):
                 self.xml(**values)
                 with self.assertRaises(ValueError):

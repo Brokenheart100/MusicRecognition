@@ -125,6 +125,7 @@ class RequestTests(unittest.TestCase):
         }
         with patch.dict(os.environ, environment, clear=True):
             settings = _settings()
+        assert settings is not None
         self.assertEqual(settings[2], "deepseek-v4.1-flash")
 
     def test_ask_without_choices_returns_none(self):

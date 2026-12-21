@@ -19,6 +19,8 @@ pwsh -File scripts/setup/setup.ps1 -WithOpenCV
 pwsh -File scripts/setup/prepare.ps1
 ```
 
+Python 虚拟环境和依赖由 `uv` 创建/安装；脚本会在 PATH 或用户目录的 `~/.local/bin` 查找 `uv`（当前验证版本 0.14.0）。
+
 ## 本地 Audiveris 引擎（P0）
 
 `bootstrap-audiveris.ps1` 只准备独立的 Audiveris 5.11.0 引擎目录，不安装 JDK、不修改系统 PATH，也不上传用户文件。
@@ -88,10 +90,14 @@ pwsh -File scripts/setup/bootstrap-local-runtime.ps1 -ValidateOnly
 - MSI：用 `-OfflineMsi` 指向已下载的官方文件；仍校验 SHA256。
 - Poppler：用 `-PopplerDirectory` 复用现成目录，或先运行 `provision-poppler.ps1 -Destination <dir> -CacheDirectory <dir>`。
 - 适配器：把 `setup/artifacts/audiveris-adapter-1.0.0.zip` 随安装包分发，`prepare.ps1 -AdapterArchive` 或本地 runtime 的 adapter 阶段解压。
-- Python 依赖：`pip` 需访问 PyPI；内网可先 `pip download -r setup/requirements.txt` 再用 `--find-links`，脚本当前未内置镜像参数。
-- 代理：PowerShell 下载走 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量；`pip` 另有 `--proxy`。当前脚本不弹代理设置，需在启动前设置环境变量。
+- Python 依赖：`uv` 默认访问 PyPI；内网可先预置 wheel 缓存或通过 `UV_INDEX_URL` 等环境变量配置镜像（脚本当前未内置镜像参数）。
+- 代理：PowerShell 和 `uv` 均读取 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量；当前脚本不弹代理设置，需在启动前设置环境变量。
 
 NuGet 依赖仍使用根目录集中管理；Python 基础 / 可选 OpenCV 清单分别为 `setup/requirements.txt`、`setup/requirements-opencv.txt`。`.tools/poc-python`、`.tools/poc-classes` 和 Java 包名 `musicrecognition.poc` 保留兼容，目录名称不代表测试依赖。处理上传文件时不下载或安装工具。
+
+## 可选 Copisteria 引擎
+
+第二引擎默认不启用；固定上游 1.3.4 源码与权重后，通过 `COPISTERIA_ROOT`（默认 `.tools/copisteria`）查找。独立准备脚本 `pwsh -File scripts/setup/bootstrap-copisteria.ps1 -Python <Python 3.12+>` 使用 uv 安装依赖并下载固定权重；当前机器已在 `.tools/poc-python`（Python 3.14.7）安装 torch 2.13.0+cu130、torchvision 0.28.0+cu130、scipy 1.18.1，用户环境 `COPISTERIA_DEVICE=cuda`，并在 `.tools/copisteria` 放置源码与权重。完整用法、输出映射、校验与第一阶段限制见 [Copisteria 可选识别引擎](../docs/recognition/copisteria.md)。
 
 ## 本地识谱 Runner（P1）
 

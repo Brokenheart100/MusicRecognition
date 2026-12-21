@@ -24,7 +24,7 @@ def build_parser():
     parser.add_argument("--style", type=Path)
     parser.add_argument("--font", type=Path)
     parser.add_argument("--preprocess", choices=["none", "adaptive"], default="none")
-    parser.add_argument("--engine", choices=["audiveris"], default="audiveris")
+    parser.add_argument("--engine", choices=["audiveris", "copisteria"], default="audiveris")
     parser.add_argument("--music-family", choices=["auto", "bravura", "leland", "primus"], default="auto")
     # 本机运行时把引擎和预编译适配器装在仓库外；未传时保持 .tools 下的开发布局。
     parser.add_argument("--audiveris-root", type=Path)

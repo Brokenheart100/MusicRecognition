@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "runtime"))
@@ -57,11 +58,11 @@ class DispatchTests(unittest.TestCase):
         self.job = Path(self.temp.name) / "job"
         self.job.mkdir()
 
-    def dispatch(self, argv):
+    def dispatch(self, argv) -> PipelineError:
         args = pipeline.build_parser().parse_args(argv)
         with self.assertRaises(Exception) as caught:
             pipeline.dispatch(args)
-        return caught.exception
+        return cast(PipelineError, caught.exception)
 
     def error(self):
         return json.loads((self.job / "error.json").read_text(encoding="utf-8"))

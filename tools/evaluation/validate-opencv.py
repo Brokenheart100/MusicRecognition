@@ -12,6 +12,7 @@ import secrets
 import subprocess
 import sys
 import time
+from typing import Any
 
 import httpx
 import numpy as np
@@ -49,7 +50,7 @@ summary = {"date": "2026-10-22", "pipeline": "real HTTP API -> PostgreSQL -> Han
 
 
 # 统一发 HTTP 请求：令牌放进 X-Score-Token 请求头，并断言返回码符合预期。
-def request(method, path, token, data=None, headers=None, expected=200):
+def request(method, path, token, data=None, headers=None, expected=200) -> Any:
     response = httpx.request(method, args.url.rstrip("/") + path, content=data,
                              headers={"X-Score-Token": token, **(headers or {})}, timeout=30, follow_redirects=True)
     status, body = response.status_code, response.content
@@ -58,7 +59,7 @@ def request(method, path, token, data=None, headers=None, expected=200):
 
 
 # 手工拼 multipart 表单上传文件，同时带幂等键，模拟前端真实上传。
-def upload(path, mode, token, key, expected=202):
+def upload(path, mode, token, key, expected=202) -> Any:
     boundary = "ab-" + secrets.token_hex(16)
     parts = []
     # Omitting the mode for the control also checks backwards-compatible defaults.

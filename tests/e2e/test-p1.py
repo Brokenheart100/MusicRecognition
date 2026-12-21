@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import secrets
 import time
+from typing import Any
 
 import httpx
 
@@ -20,34 +21,34 @@ args=parser.parse_args()
 args.evidence.parent.mkdir(parents=True,exist_ok=True)
 state=json.loads(args.evidence.read_text()) if args.evidence.exists() else {"token":secrets.token_urlsafe(32),"key":secrets.token_hex(16),"checks":{}}
 def save(): args.evidence.write_text(json.dumps(state,indent=2),encoding="utf-8")
-def call(method,path,body=None,headers=None,expected=200):
+def call(method,path,body=None,headers=None,expected=200) -> Any:
     h={"X-Score-Token":state["token"],**(headers or {})}
     if isinstance(body,dict): body=json.dumps(body).encode();h["Content-Type"]="application/json"
     response=httpx.request(method,args.url+path,content=body,headers=h,timeout=30,follow_redirects=True)
     code=response.status_code;data=response.content
     assert code==expected,(method,path,code,data[:1000])
     return json.loads(data) if data.startswith(b"{") else data
-def upload(payload,name,key,expected=202):
+def upload(payload,name,key,expected=202) -> Any:
     boundary="score-"+secrets.token_hex(12)
     body=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: application/octet-stream\r\n\r\n').encode()+payload+f"\r\n--{boundary}--\r\n".encode()
     return call("POST","/api/scores/",body,{"Content-Type":"multipart/form-data; boundary="+boundary,"Idempotency-Key":key},expected)
-def submit():return upload(args.file.read_bytes(),args.file.name,state["key"])
-def wait_job():
+def submit() -> Any:return upload(args.file.read_bytes(),args.file.name,state["key"])
+def wait_job() -> Any:
     for _ in range(300):
         job=call("GET","/api/scores/"+state["id"])
         if job["state"] in ("Ready","Failed","Cancelled"): return job
         time.sleep(1)
     raise AssertionError("Recognition deadline exceeded")
-def revision(version=None):
+def revision(version=None) -> Any:
     if version is None: version=call("GET","/api/scores/"+state["id"])["currentRevision"]
     return call("GET",f'/api/scores/{state["id"]}/revisions/{version}')
-def wait_export(version):
+def wait_export(version) -> Any:
     for _ in range(180):
         r=revision(version)
         if r["state"] in ("Ready","Failed"): assert r["state"]=="Ready",r;return r
         time.sleep(1)
     raise AssertionError("Export deadline exceeded")
-def artifact(version,name):
+def artifact(version,name) -> Any:
     path={'annotated.pdf':f'revisions/{version}/annotated-pdf','annotations.json':f'revisions/{version}/annotations','metrics.json':f'revisions/{version}/metrics','source':'source','score.mxl':'musicxml'}[name]
     data=call("GET",f'/api/scores/{state["id"]}/{path}')
     folder=args.evidence.parent/args.evidence.stem/f'r{version}';folder.mkdir(parents=True,exist_ok=True)

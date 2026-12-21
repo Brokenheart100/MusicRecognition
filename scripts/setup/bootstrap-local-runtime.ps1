@@ -45,6 +45,21 @@ function Assert-File([string]$Path, [string]$Code) {
     }
 }
 
+function Get-UvExecutable {
+    if ($env:UV) {
+        $configured = Get-Command $env:UV -ErrorAction SilentlyContinue
+        if ($configured -and $configured.Source) { return $configured.Source }
+        if (Test-Path -LiteralPath $env:UV -PathType Leaf) { return $env:UV }
+    }
+    $command = Get-Command uv -ErrorAction SilentlyContinue
+    if ($command -and $command.Source) { return $command.Source }
+    $homeDir = [Environment]::GetFolderPath('UserProfile')
+    foreach ($candidate in @((Join-Path $homeDir '.local/bin/uv.exe'), (Join-Path $homeDir '.local/bin/uv'))) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    throw (New-RuntimeException 'LOCAL_RUNTIME_UV_MISSING' 'uv is required to create the local Python environment. Install uv 0.14.0 or newer and make it available on PATH.')
+}
+
 $layoutPath = Join-Path $PSScriptRoot '../lib/layout.ps1'
 if (!(Test-Path -LiteralPath $layoutPath -PathType Leaf)) {
     throw (New-RuntimeException 'LOCAL_RUNTIME_LAYOUT_MISSING' "Layout library not found: $layoutPath")
@@ -129,15 +144,15 @@ if ($WithOpenCV) { $requirements = Join-Path $root 'scripts/setup/requirements-o
     & $java -version 2>$null
     if ($LASTEXITCODE) { throw (New-RuntimeException 'LOCAL_RUNTIME_ENGINE_BROKEN' 'Audiveris Java runtime cannot start.') }
 
-    # 2. Python 虚拟环境；依赖仍使用仓库锁定的 requirements.txt。
+    # 2. Python 虚拟环境由 uv 创建；依赖仍使用仓库锁定的 requirements.txt。
     if (!$SkipPython -and !$ValidateOnly) {
-        New-Item -ItemType Directory -Force -Path $pythonRoot | Out-Null
+        $uv = Get-UvExecutable
         if (!(Test-Path -LiteralPath $pythonExe)) {
-            & $Python -m venv $pythonRoot
-            if ($LASTEXITCODE) { throw (New-RuntimeException 'LOCAL_RUNTIME_PYTHON_FAILED' 'Could not create the local Python environment.') }
+            & $uv venv --seed --clear --python $Python $pythonRoot
+            if ($LASTEXITCODE) { throw (New-RuntimeException 'LOCAL_RUNTIME_PYTHON_FAILED' 'Could not create the local Python environment with uv.') }
         }
-        & $pythonExe -m pip install --disable-pip-version-check -r $requirements 2>&1 | ForEach-Object { Write-Host "    $_" }
-        if ($LASTEXITCODE) { throw (New-RuntimeException 'LOCAL_RUNTIME_PYTHON_FAILED' 'Could not install recognition Python dependencies.') }
+        & $uv pip install --python $pythonExe -r $requirements 2>&1 | ForEach-Object { Write-Host "    $_" }
+        if ($LASTEXITCODE) { throw (New-RuntimeException 'LOCAL_RUNTIME_PYTHON_FAILED' 'Could not install recognition Python dependencies with uv.') }
     }
     Assert-File $pythonExe 'LOCAL_RUNTIME_PYTHON_MISSING'
     & $pythonExe -c 'import PIL,numpy,pypdf,reportlab,fontTools'

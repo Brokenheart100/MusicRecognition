@@ -120,7 +120,7 @@ def _normalize_reply(value):
     if clef not in MODEL_KINDS:
         clef = "unknown"
     confidence = value.get("confidence")
-    if isinstance(confidence, bool):
+    if isinstance(confidence, bool) or confidence is None:
         return None
     try:
         confidence = float(confidence)

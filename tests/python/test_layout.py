@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any, cast
 import sys
 import unittest
 from unittest.mock import patch
@@ -6,7 +7,11 @@ from unittest.mock import patch
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/runtime'))
-from render.annotate import layout
+from render.annotate import layout as _layout
+
+
+def layout(*args, **kwargs) -> list[dict[str, Any]]:
+    return cast(list[dict[str, Any]], _layout(*args, **kwargs))
 
 
 def note(identifier=1, x=60, y=60, chord=0, staff=1):
@@ -19,14 +24,15 @@ def measured_label(note, font, size, label):
 
 
 class BelowFirstLayoutTests(unittest.TestCase):
-    def run_layout(self, notes=None, mask=None, labels=None, staves=None):
+    def run_layout(self, notes=None, mask=None, labels=None, staves=None) -> list[dict[str, Any]]:
         # Fixed glyph boxes isolate placement decisions from platform font metrics.
         notes = notes or [note()]
         if labels is not None:
             labels = {str(n['interId']): {'noteId': str(n['interId']), **labels.get(str(n['interId']), {})} for n in notes}
         with patch('render.layout.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
-            return layout(notes, np.zeros((220, 220), dtype=bool) if mask is None else mask,
-                          10, Path('unused-font'), labels=labels, font_size=30, staves=staves)
+            result = layout(notes, np.zeros((220, 220), dtype=bool) if mask is None else mask,
+                            10, Path('unused-font'), labels=labels, font_size=30, staves=staves)
+            return cast(list[dict[str, Any]], result)
 
     def test_below_wins_even_when_above_is_free(self):
         result = self.run_layout()[0]

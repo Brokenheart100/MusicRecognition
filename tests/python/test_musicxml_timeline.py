@@ -61,16 +61,21 @@ class MusicXmlTimelineTests(unittest.TestCase):
         self.assertEqual(data["musicxmlTimelineVersion"], MUSICXML_TIMELINE_VERSION)
         root = musicxml_root(self.path)
         measure = root.find("./part/measure")
+        assert measure is not None
         self.assertEqual([child.tag for child in list(measure)[:2]], ["attributes", "note"])
         clef = root.find(".//clef")
+        assert clef is not None
         self.assertEqual(clef.findtext("sign"), "G")
         self.assertEqual(clef.findtext("line"), "2")
         self.assertEqual(clef.get("number"), "1")
         pitch = root.find(".//pitch")
+        assert pitch is not None
         self.assertEqual(pitch.findtext("step"), "C")
         self.assertEqual(pitch.findtext("alter"), "1")
         self.assertEqual(pitch.findtext("octave"), "5")
-        self.assertEqual(root.find(".//accidental").text, "sharp")
+        accidental = root.find(".//accidental")
+        assert accidental is not None
+        self.assertEqual(accidental.text, "sharp")
         report = validate_pitches(data, self.path)
         self.assertEqual(report["matchedMusicXmlNotes"], 1)
 
@@ -82,6 +87,7 @@ class MusicXmlTimelineTests(unittest.TestCase):
         result = apply_timeline_to_musicxml(self.path, data, timeline_data)
         self.assertEqual(result["insertedClefs"], 1)
         clef = musicxml_root(self.path).find(".//clef")
+        assert clef is not None
         self.assertEqual(clef.get("number"), "2")
 
     def test_no_changes_does_not_rewrite_file(self):

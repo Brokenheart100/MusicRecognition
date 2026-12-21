@@ -252,7 +252,7 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
         await ValidateMetricsAsync(Path.Combine(stage, "metrics.json"), snapshot, job, ct);
         ValidatePdf(Path.Combine(stage, "annotated.pdf"));
         await ValidateMusicXmlAsync(Path.Combine(stage, "score.mxl"), ct);
-        Require(snapshot.Engine.Contains("Audiveris", StringComparison.OrdinalIgnoreCase) || string.Equals(snapshot.Engine, options.ExpectedEngine, StringComparison.OrdinalIgnoreCase),
+        Require(SnapshotEngineMatches(job.Engine, snapshot.Engine),
             422, "engine-version-mismatch", "The revision engine does not match the expected engine.");
 
         var jobDir = files.JobDirectory(job.Id);
@@ -317,6 +317,22 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
         logger.LogWarning("⚠️ Agent 设备 {DeviceId} 上报任务 {TaskId} 失败：{Code} {Message}；任务状态 {State}", device.Id, taskId, code, message, job.State);
         return new(job.Id, job.State, job.ErrorCode, job.ErrorMessage);
     }
+
+    // 任务引擎与上传产物里的引擎报告必须匹配：Audiveris 保持原规则，Copisteria 接受其版本号字符串。
+    private bool SnapshotEngineMatches(RecognitionEngineKind taskEngine, string? reported) => taskEngine switch
+    {
+        RecognitionEngineKind.Audiveris => !string.IsNullOrWhiteSpace(reported) &&
+            (reported.Contains("Audiveris", StringComparison.OrdinalIgnoreCase) || string.Equals(reported, options.ExpectedEngine, StringComparison.OrdinalIgnoreCase)),
+        RecognitionEngineKind.Copisteria => !string.IsNullOrWhiteSpace(reported) && reported.Contains("Copisteria", StringComparison.OrdinalIgnoreCase),
+        _ => false
+    };
+
+    private bool MetricsEngineMatches(RecognitionEngineKind taskEngine, string? reported) => taskEngine switch
+    {
+        RecognitionEngineKind.Audiveris => string.Equals(reported, options.ExpectedEngine, StringComparison.OrdinalIgnoreCase),
+        RecognitionEngineKind.Copisteria => !string.IsNullOrWhiteSpace(reported) && reported.Contains("Copisteria", StringComparison.OrdinalIgnoreCase),
+        _ => false
+    };
 
     // 校验 revision 响应里的 score 对象；服务器的快照以这里验证后的结构为准。
     private async Task<ScoreSnapshot> ValidateSnapshotAsync(string path, CancellationToken ct)
@@ -399,7 +415,7 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
             Require(root.TryGetProperty(hashName, out var hash) && string.Equals(hash.GetString(), job.FileHash, StringComparison.OrdinalIgnoreCase),
                 422, "invalid-metrics", "metrics.json source hash does not match the uploaded source.");
             Require(root.TryGetProperty("toolchain", out var toolchain) && toolchain.ValueKind == JsonValueKind.Object, 422, "invalid-metrics", "metrics.json must contain toolchain information.");
-            Require(toolchain.TryGetProperty("engine", out var engine) && string.Equals(engine.GetString(), options.ExpectedEngine, StringComparison.OrdinalIgnoreCase),
+            Require(toolchain.TryGetProperty("engine", out var engine) && engine.ValueKind == JsonValueKind.String && MetricsEngineMatches(job.Engine, engine.GetString()),
                 422, "engine-version-mismatch", "The reported engine does not match the server's expected engine.");
             if (toolchain.TryGetProperty("preprocessing", out var preprocessing))
                 Require(string.Equals(preprocessing.GetString(), job.Preprocessing.ToString().ToLowerInvariant(), StringComparison.OrdinalIgnoreCase),
@@ -516,7 +532,7 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
         return new(job.Id, job.FileName, job.Extension, new("/api/agent/tasks/" + job.Id + "/source", job.FileHash, size),
             options.ExpectedEngine, job.Preprocessing.ToString().ToLowerInvariant(), job.MusicFamily.ToString().ToLowerInvariant(),
             new(token, lease.ExpiresAt, Math.Max(10, options.LeaseSeconds / 3), lease.ClaimCount),
-            ArtifactOrder.Select(n => new AgentArtifactSpec(n, ArtifactLimit(n))).ToArray());
+            ArtifactOrder.Select(n => new AgentArtifactSpec(n, ArtifactLimit(n))).ToArray(), job.Engine.ToString());
     }
 
     private string StagingDirectory(Guid taskId, int claimCount) => Path.Combine(files.JobDirectory(taskId), "agent-staging", claimCount.ToString(System.Globalization.CultureInfo.InvariantCulture));

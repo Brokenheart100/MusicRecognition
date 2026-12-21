@@ -4,6 +4,7 @@
 音乐字体渲染标准谱号字形，再在去谱线的识别图上做多尺度模板匹配。
 """
 from pathlib import Path
+from typing import Any
 from PIL import Image
 
 from clef.scan import _has_notes_after, _measure_at
@@ -11,11 +12,13 @@ from clef.timeline_evidence import build_engine_clef_timeline
 from recognition.music_font import load_font_bytes, _render_glyph, _remove_staff_lines
 
 try:
-    import cv2
-    import numpy as np
+    import cv2 as _cv2
+    import numpy as _np
 except ImportError:  # pragma: no cover
-    cv2 = None
-    np = None
+    _cv2 = None
+    _np = None
+cv2: Any = _cv2
+np: Any = _np
 
 CLEF_FONT_DETECTOR_VERSION = 1
 SCORE_THRESHOLD = 0.60

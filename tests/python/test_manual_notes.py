@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any, cast
 import sys
 import unittest
 from unittest.mock import patch
@@ -81,8 +82,8 @@ class ManualNoteTests(unittest.TestCase):
         labels = {'5': {'noteId': 'raw'}, '-1': manual_label()}
         notes, _, _ = merge_manual_notes([raw_note()], labels)
         with patch('render.layout.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
-            result = layout(notes, np.zeros((220, 220), dtype=bool), 10, Path('unused-font'),
-                            labels=labels, font_size=30)
+            result = cast(list[dict[str, Any]], layout(notes, np.zeros((220, 220), dtype=bool), 10, Path('unused-font'),
+                                                        labels=labels, font_size=30))
 
         self.assertEqual('00000000-0000-4000-8000-000000000010', result[1]['noteId'])
         self.assertTrue(result[1]['manual'])
@@ -93,8 +94,8 @@ class ManualNoteTests(unittest.TestCase):
         labels = {'5': {'noteId': 'raw'}, '-1': region_label()}
         notes, _, _ = merge_manual_notes([raw_note()], labels)
         with patch('render.layout.label_geometry', return_value={'width': 16, 'height': 16, 'fontSize': 30}):
-            result = layout(notes, np.zeros((220, 220), dtype=bool), 10, Path('unused-font'),
-                            labels=labels, font_size=30)
+            result = cast(list[dict[str, Any]], layout(notes, np.zeros((220, 220), dtype=bool), 10, Path('unused-font'),
+                                                        labels=labels, font_size=30))
 
         self.assertEqual('00000000-0000-4000-8000-000000000010', result[1]['noteId'])
         self.assertTrue(result[1]['region'])

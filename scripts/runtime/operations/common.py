@@ -33,6 +33,16 @@ def run(command):
 # raw 是放 notes-1.json、score.mxl、recognition.png 的目录。
 # 任何一条不满足都抛错——宁可失败，也不能拿错数据去标简谱。
 def validate(raw, write=True):
+    # Copisteria 产物按引擎专用规则校验；Audiveris 保持原有 xmlX/谱号路径不变。
+    manifest_path = raw / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            manifest = {}
+        if isinstance(manifest, dict) and manifest.get("engineKind") == "copisteria":
+            from recognition.copisteria_validation import validate_copisteria
+            return validate_copisteria(raw, write=write)
     data = json.loads((raw / "notes-1.json").read_text(encoding="utf-8"))
     # 未挂接小节或单线谱的符头可以缺失，其余“音高不确定”的结构仍然拦下。
     blocking = blocking_unsupported(data.get("unsupported"))
