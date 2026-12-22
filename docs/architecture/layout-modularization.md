@@ -33,8 +33,8 @@
 - [LocalHostOptions.cs](../../MusicRecognition.Infrastructure/Configuration/LocalHostOptions.cs)：拼 `RuntimeRoot` 和 `SetupScript`。
 - [install-local.ps1](../../scripts/release/install-local.ps1)、[update-local.ps1](../../scripts/release/update-local.ps1)、[uninstall-local.ps1](../../scripts/release/uninstall-local.ps1)：各自解析默认安装根。
 - [launcher.ps1](../../scripts/release/launcher.ps1)：解析 `InstallRoot`、`state.json`、`current`、`DataRoot`、`RuntimeRoot`。
-- [start-local.bundle.ps1](../../scripts/release/start-local.bundle.ps1)、[start-local.ps1](../../scripts/local/start-local.ps1)：解析 bundle 根、data、runtime。
-- [AppHost.cs](../../MusicRecognition.AppHost/AppHost.cs)：计算仓库根并注入 `Recognition__RepositoryRoot`。
+- [start-local.bundle.ps1](../../scripts/release/start-local.bundle.ps1)：解析 bundle 根、data、runtime。开发版 start-local 已合并进 AppHost（见 `MusicRecognition.AppHost/AppHost.cs` 的 LocalRuntime 模式）。
+- [AppHost.cs](../../MusicRecognition.AppHost/AppHost.cs)：计算仓库根并注入 `Recognition__RepositoryRoot`，LocalRuntime 模式还会读取 `runtime.json` 注入每用户工具路径。
 
 问题不是“缺一个服务”，而是“缺一个共享解析器”：同一套路径规则在 C# 和 PowerShell 里各写一遍，容易漂移。
 
@@ -132,6 +132,8 @@ tests/
 | `scripts/local/start-local.ps1` | 开发 | 仓库根 | `%LOCALAPPDATA%\MusicRecognition\local` | `%LOCALAPPDATA%\MusicRecognition\runtime` |
 | `launcher.ps1` | 安装版 | `<InstallRoot>/app/<version>` | `<InstallRoot>/local` | `<InstallRoot>/runtime`（存在 runtime.json 时） |
 | `start-local.bundle.ps1` 直接运行 | 安装包/构建输出 | bundle 根 | 默认 `%LOCALAPPDATA%\MusicRecognition\local` | 参数或默认 |
+
+> 2026-12-21：开发版 `scripts/local/start-local.ps1` 已合并进 AppHost 的 LocalRuntime 模式；安装版 bundle 启动器不变，本表保留为迁移前基线。
 
 安装版的 `Recognition__RepositoryRoot` 当前是版本根 `<InstallRoot>/app/<version>`（bundle 流程中为 `$bundleRoot`），不是安装根本身。
 

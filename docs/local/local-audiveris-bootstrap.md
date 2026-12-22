@@ -2,6 +2,10 @@
 
 2026-12-06，状态：**P0 本机 POC 已完成，干净 VM/P1 未开始**。分支：**feat/local-audiveris-bootstrap**，基于 **main** 的 **f591f6c**。本文记录计划与本机验证结果；不修改 main，不触发生产部署。
 
+> 2026-12-21 迁移：开发态 `scripts/local/start-local.ps1` 已删除并合并进 `MusicRecognition.AppHost` 的可选 LocalRuntime 模式（`LocalRuntime__Enabled=true`）；安装包仍使用 `scripts/release/start-local.bundle.ps1`（安装后为 `scripts/local/start-local.ps1`）。下文 P1/P3/P6 中的 start-local 命令保留为当时的历史验收记录。
+>
+> 2026-12-22 界面调整：识别设置和本机引擎管理已合并到 `/settings` 设置页，顶栏 CPU 入口和设置弹窗已移除；下文关于顶栏入口的浏览器验证保留为历史记录。
+
 本文已扩展为完整的“用户调用自己 CPU”方案；完整清单见下方 **完整方案 Todo List**。
 
 ## 与“用户调用自己 CPU”方案的关系

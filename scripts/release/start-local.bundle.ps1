@@ -6,8 +6,8 @@
   Runs the published API, Worker and Nuxt production server from this bundle and
   PostgreSQL in Docker. Recognition tools must already exist in RuntimeRoot; the
   bundle never downloads a runtime unless -BootstrapRuntime is passed explicitly.
-  State is written to <DataRoot>/local-run.json in the same schema as the P1
-  scripts/local/start-local.ps1 so stop-local.ps1 keeps working.
+  State is written to <DataRoot>/local-run.json in the same schema used by
+  stop-local.ps1, so stop-local.ps1 keeps working.
 #>
 [CmdletBinding()]
 param(

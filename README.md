@@ -159,7 +159,7 @@ MusicRecognition.Web/             Nuxt 4 工作台与同源代理
 MusicRecognition.AppHost/         Aspire 资源编排
 scripts/runtime/                  Python 工具、PDF 坐标、标注、校验、Java 适配器源码
 scripts/setup/                    环境准备、Audiveris/Python/Poppler 安装
-scripts/local/                    本机 API/Worker/Nuxt/PostgreSQL 启动脚本
+scripts/local/                    安装包版本机启动/停止脚本（开发入口在 AppHost）
 scripts/ops/                      备份、隔离恢复与数据清理
 tests/                            Python、.NET、前端契约、布局、SDK 与真实流程验收
 tests/acceptance/                 真实样本复跑入口
@@ -181,7 +181,7 @@ assets/readme/                    README 使用的效果图与界面截图
 - Docker Desktop（本机模式只用它运行 PostgreSQL）
 - 首次准备需要网络；默认识谱在本机运行（Audiveris 使用 CPU；可选的 Copisteria 引擎可使用本机 GPU，通过 `COPISTERIA_DEVICE=cuda` 选择），谱面不会发到外部服务。可选的谱号视觉复核（clef-review）会把局部裁图发送到显式配置的模型，默认关闭
 
-### 本机一键运行
+### 本机开发
 
 ```powershell
 # 1. 准备 Python 环境、Audiveris、Poppler、字体与预编译适配器
@@ -190,27 +190,24 @@ pwsh -File scripts/setup/setup.ps1
 # 可选：同时安装 OpenCV，用于光照预处理、谱号补检和八度虚线恢复
 pwsh -File scripts/setup/setup.ps1 -WithOpenCV
 
-# 2. 启动 API、Worker、Nuxt 和 PostgreSQL
-pwsh -File scripts/local/start-local.ps1
-```
-
-打开 **http://127.0.0.1:3000**。默认端口为 Web 3000、API 5080、Worker 5081、PostgreSQL 55432；可用脚本参数修改。停止并保留任务数据：
-
-```powershell
-pwsh -File scripts/local/stop-local.ps1
-```
-
-首次运行 **start-local.ps1** 也会检查并补齐 runtime；如果只想验证已有环境，可加 **-SkipRuntimeBootstrap**。完整参数、数据目录和离线代理配置见 [scripts/README.md](scripts/README.md)。
-
-### 用 Aspire 开发
-
-```powershell
+# 2. 启动 API、Worker、Nuxt 和 PostgreSQL（唯一开发入口）
 $appHost = 'MusicRecognition.AppHost/MusicRecognition.AppHost.csproj'
 aspire start --apphost $appHost --non-interactive
 aspire describe --apphost $appHost --non-interactive
 ```
 
 开发入口通常为 **http://localhost:3000**，实际端口以 **aspire describe** 输出为准。Development 环境的 API 提供 **`/scalar/v1`** 作为 Scalar 接口调试页，OpenAPI JSON 为 **`/openapi/v1.json`**；生产环境不会映射这两个端点。日志查看与代理排障见 [Aspire 支持说明](docs/operations/aspire-agent-support.md)。
+
+可选的本机 runtime 开发模式（与安装版使用同一份每用户 runtime，并显示本机引擎管理入口）：
+
+```powershell
+$env:LocalRuntime__Enabled = 'true'
+# runtime 缺失/损坏时允许 AppHost 先运行 bootstrap-local-runtime.ps1 -WithOpenCV
+$env:LocalRuntime__Bootstrap = 'true'
+aspire start --apphost $appHost --non-interactive
+```
+
+默认 AppHost 使用仓库 `.tools` 与 `output/backend`；LocalRuntime 模式默认使用 `%LOCALAPPDATA%\MusicRecognition\runtime` 与 `%LOCALAPPDATA%\MusicRecognition\local`。可设置 `LocalRuntime__RuntimeRoot`、`LocalRuntime__DataRoot`、`LocalRuntime__TimeoutSeconds`。安装包仍使用独立的本机启动器，命令和状态见 [scripts/README.md](scripts/README.md) 与 [本地分发文档](docs/local/local-distribution.md)。
 
 ### 测试
 

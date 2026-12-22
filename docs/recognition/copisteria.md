@@ -24,7 +24,7 @@ Copisteria 是项目新增的第二个 OMR 引擎，默认仍为 Audiveris 5.11.
 
    默认安装到 `.tools/copisteria`（`src/`、`models/`、`models/yolo_v7_taxonomy.json`）。也可以传入 `-Root` 指定位置。
 2. 运行时查找顺序：环境变量 `COPISTERIA_ROOT`，否则 `<repositoryRoot>/.tools/copisteria`。检测器用 `COPISTERIA_DETECTOR=28m|2m`（默认 `28m`），设备用 `COPISTERIA_DEVICE`（未设置时默认 `cpu`；本机已设为 `cuda`；使用 GPU 需安装匹配的 CUDA 版 torch/torchvision）。
-3. 上传时在 multipart 表单中传 `engine=copisteria`。例如上传接口目前没有单独的 Web 下拉框，需直接调用 `/api/scores` 或后续补 UI。
+3. 在网页右上角齿轮按钮打开的识别设置里，把「识别引擎」切换为 Copisteria 并保存；之后上传的新乐谱会随 multipart 表单传 `engine=copisteria`（选择保存在当前浏览器）。也可以直接调用 `/api/scores` 传该字段。
 
 缺源码、依赖、权重或 taxonomy 时返回稳定错误码 `copisteria-unavailable`；推理失败为 `copisteria-inference-failed`，无法安全映射框/事件为 `copisteria-mapping-failed`，结构不合法为 `copisteria-invalid-output`。任务日志中只记录错误码和脱敏后的原因。
 
@@ -32,7 +32,7 @@ Copisteria 是项目新增的第二个 OMR 引擎，默认仍为 Audiveris 5.11.
 
 - 不生成 `clefTimeline` / `clefReview`，因此不包含 Audiveris 链路的行中谱号视觉补检、字体字形谱号对账、八度虚线恢复和谱号门禁。人工谱号重算 `recompute` 对 Copisteria 产物尚不可用；修改前请重新识别或继续使用 Audiveris。
 - `preflight.py` 和 Worker 启动自检仍要求 Audiveris 工具链存在；因此第一版不是“没有 Audiveris 的纯 Copisteria 运行时”。
-- Web 上传界面还没有引擎选择控件；API/Worker 与 Agent 通道已支持。
+- Web 端引擎选择目前放在右上角齿轮打开的设置页中，保存于当前浏览器并作用于之后上传的新乐谱；欢迎页上传区还没有单独的引擎下拉框。
 - Copisteria 检测框是 detector 的符号框，不等同于 Audiveris `HeadInter.getBounds()` 的精确符头框；真实钢琴谱上的放置质量、跨谱表/和弦、极坐标映射仍需用样本验收。
 - 2026-12-21 已在本机用公开样本 `MusicRecognition.Web/public/samples/minuet.pdf` 通过 `scripts/runtime/pipeline.py --engine copisteria` 实际跑通 28m 检测器 + CPU 推理（约 20 秒）以及 CUDA 推理（torch 2.13.0+cu130，约 12.4 秒），均输出 200 个音符，engine 为 `Copisteria 1.3.4`；尚未建立人工真值，不据此宣称识别准确率，密集钢琴谱的放置质量、跨谱表/和弦与 `binary.png` 渲染效果仍需真实样本验收。
 

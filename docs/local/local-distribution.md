@@ -182,8 +182,8 @@ pwsh -File "$env:LOCALAPPDATA\\MusicRecognition\\app\\current\\scripts\\local\\s
 
 The launcher reads app/state.json, repairs the app/current junction if missing, rejects
 path traversal in the version string, and passes -DataRoot/-RuntimeRoot to the packaged
-start script. The packaged start script uses the same local-run.json state schema as
-scripts/local/start-local.ps1, so scripts/local/stop-local.ps1 also works against it.
+start script. The packaged start script writes local-run.json in the schema
+scripts/local/stop-local.ps1 expects, so stop-local.ps1 also works against it.
 
 If you installed under a custom root, pass the same `-InstallRoot` to update-local.ps1 and uninstall-local.ps1, and replace `$env:LOCALAPPDATA\MusicRecognition` in the launcher and stop commands above with that root.
 
@@ -360,7 +360,7 @@ by compressed JSON for machine consumption.
 
 - Privacy notes: [docs/privacy.md](../operations/privacy.md) describes local/server data, browser and Agent tokens, retention, redaction and telemetry defaults.
 - Signing evaluation: [docs/release-signing.md](../operations/release-signing.md) records the unsigned-build risks, SmartScreen/AV expectations, the Authenticode/Azure Trusted Signing recommendation, timestamp and verification commands.
-- Local runner hardening: the local engine API and Nuxt proxy are loopback-only; `start-local.ps1` uses `npm run dev:local` so the Web server binds `127.0.0.1`, not all interfaces. The API adds CSP for `/api` and both API and Web set nosniff, frame denial, same-origin referrer and Permissions-Policy.
+- Local runner hardening: the local engine API and Nuxt proxy are loopback-only; local development and installed runners must expose Web on `127.0.0.1`, not all interfaces. The API adds CSP for `/api` and both API and Web set nosniff, frame denial, same-origin referrer and Permissions-Policy.
 - Engine downloads accept HTTPS plus a pinned SHA256 only; managed engine/tool paths must stay under the runtime root; adapter classes are checked against `classSha256`; agent artifacts are limited to five fixed names and checked for size, digest, and JSON/PDF/ZIP magic before completion.
 
 ## 14. Known gaps

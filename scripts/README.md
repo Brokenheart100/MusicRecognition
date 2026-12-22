@@ -46,7 +46,7 @@ pwsh -File scripts/setup/bootstrap-audiveris.ps1 -Force
 - 参数：`-ManifestPath`、`-InstallRoot`、`-CacheDirectory`、`-ExistingEngineRoot`、`-OfflineMsi`、`-Force`、`-ValidateOnly`、`-TimeoutSec`。
 - 默认缓存：`%LOCALAPPDATA%\MusicRecognition\cache\audiveris\5.11.0`。
 - 输出 JSON；失败退出码 1，`code` 字段用于自动化。
-- 这是 P0 引擎 POC；完整本地 Runner 见「本地识谱 Runner（P1）」。预编译适配器已完成；干净 Windows VM、失败回滚和只读/磁盘不足测试仍待完成。方案与验收见 [本地 Audiveris 方案](../docs/local/local-audiveris-bootstrap.md)。
+- 这是 P0 引擎 POC；完整本地 Runner 见「本地识谱 Runner（AppHost 开发态 / 安装态）」。预编译适配器已完成；干净 Windows VM、失败回滚和只读/磁盘不足测试仍待完成。方案与验收见 [本地 Audiveris 方案](../docs/local/local-audiveris-bootstrap.md)。
 
 ## 预编译 Java 适配器
 
@@ -69,7 +69,7 @@ pwsh -File scripts/setup/prepare.ps1 -AdapterArchive D:/packages/audiveris-adapt
 
 ## 本地运行时（P0 staging）
 
-`bootstrap-local-runtime.ps1` 把引擎、Python、Poppler、字体和适配器集中到每用户目录，作为 P1 本地 Runner 的运行时；`start-local.ps1` 读取 `runtime.json` 并把路径注入 API / Worker。
+`bootstrap-local-runtime.ps1` 把引擎、Python、Poppler、字体和适配器集中到每用户目录；AppHost 的 LocalRuntime 模式（`LocalRuntime__Enabled=true`）和安装版启动器读取 `runtime.json` 并注入 API / Worker。
 
 ```powershell
 # 默认 %LOCALAPPDATA%\MusicRecognition\runtime
@@ -99,35 +99,32 @@ NuGet 依赖仍使用根目录集中管理；Python 基础 / 可选 OpenCV 清�
 
 第二引擎默认不启用；固定上游 1.3.4 源码与权重后，通过 `COPISTERIA_ROOT`（默认 `.tools/copisteria`）查找。独立准备脚本 `pwsh -File scripts/setup/bootstrap-copisteria.ps1 -Python <Python 3.12+>` 使用 uv 安装依赖并下载固定权重；当前机器已在 `.tools/poc-python`（Python 3.14.7）安装 torch 2.13.0+cu130、torchvision 0.28.0+cu130、scipy 1.18.1，用户环境 `COPISTERIA_DEVICE=cuda`，并在 `.tools/copisteria` 放置源码与权重。完整用法、输出映射、校验与第一阶段限制见 [Copisteria 可选识别引擎](../docs/recognition/copisteria.md)。
 
-## 本地识谱 Runner（P1）
+## 本地识谱 Runner（AppHost 开发态 / 安装态）
 
-`scripts/local/start-local.ps1` 在本机用原生 .NET 进程启动 API、Worker 和 Nuxt，Docker Desktop 只运行 PostgreSQL；识谱调用 `bootstrap-local-runtime.ps1` 生成的每用户 runtime，使用本机 CPU，不需要把 PDF 上传到远端服务器。
+开发态已统一到 `MusicRecognition.AppHost`，不再维护独立的 `scripts/local/start-local.ps1`。默认 `aspire start` 使用仓库 `.tools` 和 `output/backend`；需要与安装版一致的每用户 runtime、并启用本机引擎管理接口（`/api/local/engine`）时，打开 AppHost 的 LocalRuntime 模式：
 
 ```powershell
-# 首次会准备 runtime；成功后 Web 在 http://127.0.0.1:3000
-pwsh -File scripts/local/start-local.ps1
+# 可选：首次准备 runtime（%LOCALAPPDATA%\MusicRecognition\runtime）
+$env:LocalRuntime__Enabled = 'true'
+# runtime 缺失或校验失败时允许 AppHost 先运行 bootstrap-local-runtime.ps1 -WithOpenCV
+$env:LocalRuntime__Bootstrap = 'true'
 
-# runtime 已准备好，跳过校验/修复
-pwsh -File scripts/local/start-local.ps1 -SkipRuntimeBootstrap
+# 可选覆盖：runtime 根、数据根、识别超时（默认 1800 秒）
+$env:LocalRuntime__RuntimeRoot = '...'
+$env:LocalRuntime__DataRoot = '...'
+$env:LocalRuntime__TimeoutSeconds = '1800'
 
-# 只启动 API / Worker，不启动 Nuxt
-pwsh -File scripts/local/start-local.ps1 -SkipWeb
-
-# 不重新 dotnet build
-pwsh -File scripts/local/start-local.ps1 -NoBuild
-
-# 停止进程和 PostgreSQL，保留任务数据与卷
-pwsh -File scripts/local/stop-local.ps1
+$appHost = 'MusicRecognition.AppHost/MusicRecognition.AppHost.csproj'
+aspire start --apphost $appHost --non-interactive
 ```
 
-- 前提：Windows、Docker Desktop、.NET 10 SDK、Node.js / npm；首次 runtime 需要网络，脚本固定传 `-WithOpenCV`。
-- 默认端口：Web 3000、API 5080、Worker 5081、PostgreSQL 55432；可用 `-WebPort`、`-ApiPort`、`-WorkerPort`、`-PostgresPort` 改。
-- 数据：默认 `%LOCALAPPDATA%\MusicRecognition\local`；任务在 `jobs/<id>`，日志在 `logs/`，运行状态在 `local-run.json`。`stop-local.ps1` 默认保留 PostgreSQL 容器、卷和任务数据；`-RemoveData` 只删除默认数据目录，`-RemovePostgres` 删除容器。
-- 超时：`-RecognitionTimeoutSeconds` 默认 1800，允许 10–1800；小于 10 时 Worker 拒绝启动。
-- 健康检查：API `http://127.0.0.1:5080/health`，Worker `http://127.0.0.1:5081/health`；Web 通过 `NUXT_API_BASE` 代理到 API。
+- LocalRuntime 模式读取并校验 `runtime.json`：引擎/Java、adapter classes/ExportNotes.class、Python、Poppler、字体都必须存在；随后把路径注入 API/Worker，并设置 `LocalHost__Enabled=true`、`LocalHost__RuntimeRoot`、`LocalHost__SetupScript`。
+- 默认数据根为 `%LOCALAPPDATA%\MusicRecognition\local`；端口由 Aspire 分配，用 `aspire describe` 查看；PostgreSQL 由 Aspire 的 Docker 资源管理。
+- 配置项位于 `MusicRecognition.AppHost/appsettings.Development.json`；LocalRuntime 关闭时保持普通开发行为，不启用 `/api/local/engine`。
+- 本机安装版（bundle）继续使用独立启动器：`scripts/release/start-local.bundle.ps1`（安装后为 `scripts/local/start-local.ps1`）与 `scripts/local/stop-local.ps1`。它们运行发布产物和 bundled runtime，不依赖 .NET SDK/Aspire，详见 [本地分发文档](../docs/local/local-distribution.md)。
 - 已知限制：本机模式下识谱占用本机 CPU；`prepare` 等短操作可能记录 0 CPU / 0 内存；干净 Windows VM 和重新排版 PDF 导出尚未验证。
 
-验收记录与 P1 清单见 [本地 Audiveris 方案](../docs/local/local-audiveris-bootstrap.md)。
+验收记录与 P1/P3 清单见 [本地 Audiveris 方案](../docs/local/local-audiveris-bootstrap.md)。
 
 ## 本地 Agent（P2）
 
@@ -141,7 +138,7 @@ $env:Agent__LeaseSeconds = '300'       # 30..3600
 # 可选：MaxConcurrentTasksPerDevice=1、MaxActiveTasksPerOwner=2、MaxActiveTasks=8
 ```
 
-本机 P1 的 `start-local.ps1` 只启动 API/Worker/Web，不会自动打开 Agent 协调；P2 验收时单独用 5090 端口和独立数据库启动 API。Agent 运行示例：
+AppHost 的默认开发模式只启动 API/Worker/Web，不会自动打开 Agent 协调；P2 验收时单独用 5090 端口和独立数据库启动 API。Agent 运行示例：
 
 ```powershell
 dotnet build MusicRecognition.slnx
@@ -161,7 +158,7 @@ dotnet run --project MusicRecognition.Agent -- `
 
 ## 本机引擎管理（P3）
 
-`start-local.ps1` 会设置 `LocalHost__Enabled=true`，Nuxt 工作台探测 `/api/local/engine` 后显示顶栏 CPU 入口。没有 `LocalHost` 的远端 API 不注册这些接口，也不会显示入口。
+`LocalRuntime__Enabled=true` 模式下的 AppHost 会设置 `LocalHost__Enabled=true`，设置页的本机引擎区通过 `/api/local/engine` 提供状态、下载和修复入口。没有 `LocalHost` 的远端 API 或默认开发模式不注册这些接口，设置页会显示接口不可用。
 
 - 状态：`GET /api/local/engine` 返回 `ready|missing|incomplete|unsupported`、引擎/适配器/Python/Poppler 版本和依赖检查；`POST /api/local/engine/recheck` 重新读取 runtime。
 - 安装：`POST /api/local/engine/provision` 支持 `auto`、`repair`、`existing`；请求体可带 `proxy`，只写入安装子进程的 `HTTP_PROXY`/`HTTPS_PROXY`，不落盘。已有安装要求填写 Audiveris 根目录。
@@ -207,7 +204,7 @@ pwsh -File scripts/release/uninstall-local.ps1
 - 执行范围：`ToolEngine` 只运行 `scripts/runtime/pipeline.py` 和 `document.py`，脚本路径必须落在仓库 `scripts/runtime`；本机引擎安装只运行配置的 `scripts/setup/bootstrap-local-runtime.ps1`，普通用户不能提交任意脚本或参数。
 - 下载：引擎清单只接受 HTTPS 加固定 64 位 SHA256；Audiveris MSI、适配器 ZIP、Poppler 和 JDK 都有固定摘要，错误摘要或 HTTP 会被拒绝。
 - 路径：本机引擎的受管文件必须在 runtime 根内，适配器要求 `classSha256` 与 `ExportNotes.class` 一致；缓存/日志跳过 reparse point；任务源文件固定为 `source.<ext>`。
-- 本机接口：`/api/local/engine` 和 Nuxt 代理只接受回环地址；`start-local.ps1` 用 `npm run dev:local` 让 Web 只监听 `127.0.0.1:3000`。API `/api` 与 Nuxt 页面都返回 nosniff、DENY、same-origin 和 Permissions-Policy，API 额外返回 CSP。
+- 本机接口：`/api/local/engine` 和 Nuxt 代理只接受回环地址；本机开发/安装版 Web 只应监听回环地址，生产/远端部署不映射这些接口。API `/api` 与 Nuxt 页面都返回 nosniff、DENY、same-origin 和 Permissions-Policy，API 额外返回 CSP。
 - 日志：`LogRedaction` 把仓库/数据/runtime 根替换为 `<root>`、其它绝对路径替换为 `<path>`、`token=`/`password=` 替换为 `***`；新增异常日志不再直接传异常对象。
 - 遥测：默认不配置 OTLP 端点；宿主显式设置 `OTEL_EXPORTER_OTLP_ENDPOINT` 时导出 OTLP（Aspire Dashboard 走这条路径）。
 - 产物上传：只允许 5 个固定文件名，上传阶段校验大小、哈希、JSON/PDF/ZIP 魔数，完成阶段再校验结构、页几何、音符和版本。

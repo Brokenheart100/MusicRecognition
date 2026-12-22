@@ -2,6 +2,7 @@
 // 手工补录漏掉的音符：选择音名、八度和升降号，确认后加入草稿。
 // 位置、小节和谱表由画布点击决定，这里只负责音高。
 import type { Pitch, Step } from '~~/shared/types/score'
+import { alterationOptions, PITCH_STEPS } from '~/utils/pitchOptions'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{ initialPitch?: Pitch | null; position?: string }>()
@@ -17,16 +18,10 @@ watch(open, value => {
   alter.value = props.initialPitch?.alter ?? 0
   octave.value = props.initialPitch?.octave ?? 4
 })
-const steps: Step[] = ['C', 'D', 'E', 'F', 'G', 'A', 'B']
+const steps = PITCH_STEPS
 const octaves = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 // 升降号选项复用检查器里的符号文案，保证两处一致。
-const alterations = computed(() => [
-  { label: t('inspector.alterDoubleFlat'), value: -2 },
-  { label: t('inspector.alterFlat'), value: -1 },
-  { label: t('inspector.alterNatural'), value: 0 },
-  { label: t('inspector.alterSharp'), value: 1 },
-  { label: t('inspector.alterDoubleSharp'), value: 2 },
-])
+const alterations = computed(() => alterationOptions(t))
 const pitch = computed<Pitch>(() => ({ step: step.value, alter: alter.value, octave: octave.value }))
 </script>
 

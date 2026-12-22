@@ -3,6 +3,7 @@ import { StorageSerializers, useSessionStorage, useStorage as useVueUseStorage }
 import { defaultAnnotationStyle, RecentScoreSchema, type Annotations, type AnnotationStyle, type Draft, type Note, type NoteAddition, type Numbering, type Pitch, type RecentScore, type Revision } from '~~/shared/types/score'
 import type { ClefTimeline } from '~~/shared/types/clef'
 import type { MusicFontFamily } from '~~/shared/api/generated/types.gen'
+import { DEFAULT_RECOGNITION_ENGINE, parseRecognitionEngine, type RecognitionEngineKind } from '~~/shared/types/recognition'
 import { previewNumberedLabel } from '~/utils/annotationPreview'
 import { renderAnnotatedPageToPng } from '~/utils/imageExport'
 import { applyDraftEdit, clefTimelineChanged, draftFingerprint, emptyDraft, normalizeDraft, parseStoredDraft, revisionBaseline, revisionPayload, snapshotPlacements, snapshotStyles, useDraftHistory } from '~/utils/draft'
@@ -99,6 +100,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const enhanceScan = ref(false)
 // 谱面音乐字体：Auto 由识别运行时按图像判断 Bravura/Leland/Primus，也可在上传前手动指定。
   const musicFamily = ref<MusicFontFamily>('Auto')
+// 识别引擎：默认 Audiveris；设置页切换后保存到浏览器，并用于之后上传的新乐谱。
+  const engine = useVueUseStorage<RecognitionEngineKind>('pujian:engine', DEFAULT_RECOGNITION_ENGINE, undefined, {
+    ...storageOptions,
+    serializer: {
+      read: parseRecognitionEngine,
+      write: value => value,
+    },
+  })
   const saving = ref(false)
 // 图片导出期间显示加载状态，避免重复点击生成多张画布。
   const imageExporting = ref(false)
@@ -320,11 +329,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 // 图片扫描件可以选择自适应增强预处理，提升识别率。
     const preprocessing = enhanceScan.value ? 'Adaptive' : 'None'
     const musicFont = musicFamily.value
+    const engineKind = engine.value
     try {
 // 身份相同说明是同一份文件的重试，可以复用上次生成的凭证。
       // Retrying the same interrupted upload reuses its capability and idempotency key.
-// 文件身份由文件名、大小、修改时间、预处理和谱面字体组成。
-      const identity = `${file.name}:${file.size}:${file.lastModified}:${preprocessing}:${musicFont}`
+// 文件身份由文件名、大小、修改时间、预处理、谱面字体和识别引擎组成。
+      const identity = `${file.name}:${file.size}:${file.lastModified}:${preprocessing}:${musicFont}:${engineKind}`
       let pending = pendingUpload.value
       if (!pending || pending.identity !== identity) {
 // 生成 32 字节随机访问令牌和幂等键：令牌证明这份文件是我的，
@@ -334,7 +344,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         pendingUpload.value = pending
       }
 // 真正调用上传接口，得到任务 id 和文件名。
-      const value = await server.importMutation.mutateAsync({ file, preprocessing, musicFamily: musicFont, token: pending.token, key: pending.key })
+      const value = await server.importMutation.mutateAsync({ file, preprocessing, musicFamily: musicFont, engine: engineKind, token: pending.token, key: pending.key })
       if (ticket !== epoch) return
       const now = new Date().toISOString()
       const item: RecentScore = { id: value.id, name: value.fileName, token: pending.token, date: now, state: 'Queued', currentRevision: 0, errorCode: null, updatedAt: now }
@@ -647,7 +657,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function dispose() { ++epoch }
   return {
 // 对组件公开的全部状态和动作；未列出的内部变量只在 store 内部使用。
-    recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, selectedClefId, draft, canUndo, canRedo, uploading, enhanceScan, musicFamily, saving, imageExporting, groupExporting, groupExportProgress, error, ready,
+    recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, selectedClefId, draft, canUndo, canRedo, uploading, enhanceScan, musicFamily, engine, saving, imageExporting, groupExporting, groupExportProgress, error, ready,
     currentJobId, layoutPreview, musicXml: server.musicXml,
     notes, selected, selectedNotes, selection, selectionRegion, historical, dirty, processing, exporting, editable, pending, hiddenCount,
     clefTimeline, clefValidation, clefDirty, clefSaveBlocked, clefReview, clefChange, selectedClef, recomputing,

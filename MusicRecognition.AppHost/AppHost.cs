@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using System.Globalization;
 using Aspire.Hosting.Docker.Resources.ComposeNodes;
+using Microsoft.Extensions.Configuration;
 using MusicRecognition.Infrastructure.Configuration.Layout;
 
 // 这个文件是整套系统的“总开关”：决定 API、Worker、网页和数据库怎么一起启动。
@@ -87,13 +90,44 @@ if (publishing)
     builder.Build().Run();
     return;
 }
+// 本地开发模式：可选使用每用户 runtime（与安装版相同的 Audiveris/Python/Poppler 路径）。
+// 默认关闭，保持仓库 .tools 与 output/backend 的开发行为；LocalRuntime__Enabled=true 时打开。
+var localRuntimeEnabled = ReadConfigurationBool(builder.Configuration, "LocalRuntime:Enabled");
+LocalRuntimeManifest? localRuntime = null;
+if (localRuntimeEnabled)
+{
+    if (!OperatingSystem.IsWindows())
+        throw new InvalidOperationException("LocalRuntime requires the Windows per-user recognition runtime.");
+    var localRuntimeRoot = RuntimeLayout.ResolveRoot(builder.Configuration["LocalRuntime:RuntimeRoot"]);
+    try
+    {
+        localRuntime = LocalRuntimeManifest.Read(localRuntimeRoot);
+    }
+    catch (InvalidOperationException error)
+    {
+        if (!ReadConfigurationBool(builder.Configuration, "LocalRuntime:Bootstrap"))
+            throw new InvalidOperationException(
+                $"{error.Message} Set LocalRuntime__Bootstrap=true to let the AppHost run scripts/setup/bootstrap-local-runtime.ps1.", error);
+        RunLocalRuntimeBootstrap(repository.SetupScriptPath, localRuntimeRoot);
+        localRuntime = LocalRuntimeManifest.Read(localRuntimeRoot);
+    }
+}
+
 // 本地开发模式：先确定 Python 解释器路径。
 var projectPython = Path.Combine(repository.ToolsRoot, "poc-python", OperatingSystem.IsWindows() ? "Scripts" : "bin", OperatingSystem.IsWindows() ? "python.exe" : "python");
-// 优先级：显式配置 > 环境变量 MUSICRECOGNITION_PYTHON > 项目自带环境。
-var python = builder.Configuration["Recognition:Python"] ?? Environment.GetEnvironmentVariable("MUSICRECOGNITION_PYTHON") ?? projectPython;
+// 优先级：LocalRuntime > 显式配置 > 环境变量 MUSICRECOGNITION_PYTHON > 项目自带环境。
+var python = localRuntime?.Python
+    ?? builder.Configuration["Recognition:Python"]
+    ?? Environment.GetEnvironmentVariable("MUSICRECOGNITION_PYTHON")
+    ?? projectPython;
 // 自带环境不存在就报错，提示先跑准备脚本，避免启动后才出现难懂的失败。
-if (python == projectPython && !File.Exists(projectPython))
+if (localRuntime is null && python == projectPython && !File.Exists(projectPython))
     throw new InvalidOperationException("Prepare the project Python environment with scripts/setup/setup.ps1, or explicitly configure Recognition:Python / MUSICRECOGNITION_PYTHON.");
+
+var dataRoot = localRuntime is null
+    ? Path.Combine(root, "output", "backend")
+    : ResolveLocalRuntimeDataRoot(builder.Configuration["LocalRuntime:DataRoot"], root);
+var timeoutSeconds = localRuntime is null ? 0 : ResolveLocalRuntimeTimeoutSeconds(builder.Configuration["LocalRuntime:TimeoutSeconds"]);
 
 // API 项目：本机直接运行 .NET 进程，连数据库并监听 HTTP。
 var api = builder.AddProject<Projects.MusicRecognition_Api>("api")
@@ -104,12 +138,25 @@ var api = builder.AddProject<Projects.MusicRecognition_Api>("api")
     // 告诉后端仓库根在哪，识别工具和脚本按相对路径查找。
     .WithEnvironment("Recognition__RepositoryRoot", repository.Root)
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName)
-    // 识别产物落到 output/backend，开发时方便直接查看。
-    .WithEnvironment("Recognition__DataRoot", Path.Combine(root, "output", "backend"))
+    // 默认落到 output/backend；LocalRuntime 模式默认使用每用户的 local 数据目录。
+    .WithEnvironment("Recognition__DataRoot", dataRoot)
     // 指定 Python 解释器，识别脚本用它运行。
     .WithEnvironment("Recognition__Python", python)
     // 本地迁移由 api-migrations 资源负责，API 不再重复执行启动迁移。
     .WithEnvironment("Recognition__ApplyMigrationsOnStart", "false");
+
+if (localRuntime is not null)
+{
+    // 本机 runtime 模式：把 runtime.json 的路径和本机引擎管理接口配置注入 API。
+    api.WithEnvironment("Recognition__Pdftoppm", localRuntime.Pdftoppm)
+        .WithEnvironment("Recognition__Font", localRuntime.Font)
+        .WithEnvironment("Recognition__AudiverisRoot", localRuntime.EngineRoot)
+        .WithEnvironment("Recognition__AdapterClasses", localRuntime.AdapterClasses)
+        .WithEnvironment("Recognition__TimeoutSeconds", timeoutSeconds.ToString(CultureInfo.InvariantCulture))
+        .WithEnvironment("LocalHost__Enabled", "true")
+        .WithEnvironment("LocalHost__RuntimeRoot", localRuntime.RuntimeRoot)
+        .WithEnvironment("LocalHost__SetupScript", repository.SetupScriptPath);
+}
 
 // EF Core 迁移由 Aspire 的独立资源执行：API 作为启动项目，迁移文件在 Infrastructure。
 // 本地运行时先等 dotnet ef 把数据库升到最新版本，API 再开始接请求。
@@ -121,7 +168,7 @@ var apiMigrations = api.AddEFMigrations("api-migrations", "MusicRecognition.Infr
 api = api.WaitFor(apiMigrations);
 
 // Worker 项目：同样本机运行，与 API 共用数据库和文件。
-builder.AddProject<Projects.MusicRecognition_Worker>("worker")
+var worker = builder.AddProject<Projects.MusicRecognition_Worker>("worker")
     // 先等数据库和 API 就绪，再开始消费任务。
     .WithReference(database).WaitFor(database).WaitFor(api)
     .WithHttpEndpoint(name: "http")
@@ -129,11 +176,20 @@ builder.AddProject<Projects.MusicRecognition_Worker>("worker")
     // 仓库根、环境和输出目录与 API 保持一致，两边读写同一批文件。
     .WithEnvironment("Recognition__RepositoryRoot", repository.Root)
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName)
-    .WithEnvironment("Recognition__DataRoot", Path.Combine(root, "output", "backend"))
+    .WithEnvironment("Recognition__DataRoot", dataRoot)
     // Python 路径也一致，Worker 真正调用识别脚本。
     .WithEnvironment("Recognition__Python", python)
     // 本地迁移由 api-migrations 资源负责，Worker 不再重复执行启动迁移。
     .WithEnvironment("Recognition__ApplyMigrationsOnStart", "false");
+
+if (localRuntime is not null)
+{
+    worker.WithEnvironment("Recognition__Pdftoppm", localRuntime.Pdftoppm)
+        .WithEnvironment("Recognition__Font", localRuntime.Font)
+        .WithEnvironment("Recognition__AudiverisRoot", localRuntime.EngineRoot)
+        .WithEnvironment("Recognition__AdapterClasses", localRuntime.AdapterClasses)
+        .WithEnvironment("Recognition__TimeoutSeconds", timeoutSeconds.ToString(CultureInfo.InvariantCulture));
+}
 
 // 前端 Vite/Nuxt 开发服务器：由 Aspire 一起启动并分配端口。
 builder.AddViteApp("web", "../MusicRecognition.Web")
@@ -147,6 +203,50 @@ builder.AddViteApp("web", "../MusicRecognition.Web")
 
 // 本机开发收尾：启动全部进程并保持运行。
 builder.Build().Run();
+
+static bool ReadConfigurationBool(IConfiguration configuration, string key)
+{
+    var value = configuration[key];
+    if (string.IsNullOrWhiteSpace(value)) return false;
+    if (bool.TryParse(value, out var parsed)) return parsed;
+    throw new InvalidOperationException($"Configuration '{key}' must be true or false.");
+}
+
+static string ResolveLocalRuntimeDataRoot(string? configured, string repositoryRoot)
+{
+    return string.IsNullOrWhiteSpace(configured)
+        ? Path.Combine(LayoutPaths.GetDefaultInstallRoot(), "local")
+        : LayoutPaths.Normalize(configured, repositoryRoot);
+}
+
+static int ResolveLocalRuntimeTimeoutSeconds(string? configured)
+{
+    if (string.IsNullOrWhiteSpace(configured)) return 1800;
+    if (!int.TryParse(configured, out var value) || value < 10 || value > 1800)
+        throw new InvalidOperationException("LocalRuntime:TimeoutSeconds must be an integer between 10 and 1800.");
+    return value;
+}
+
+static void RunLocalRuntimeBootstrap(string setupScript, string runtimeRoot)
+{
+    if (!File.Exists(setupScript))
+        throw new InvalidOperationException($"Local runtime bootstrap script was not found: {setupScript}");
+    var start = new ProcessStartInfo("pwsh")
+    {
+        UseShellExecute = false,
+        WorkingDirectory = Path.GetDirectoryName(setupScript) ?? Environment.CurrentDirectory,
+    };
+    start.ArgumentList.Add("-NoProfile");
+    start.ArgumentList.Add("-File");
+    start.ArgumentList.Add(setupScript);
+    start.ArgumentList.Add("-RuntimeRoot");
+    start.ArgumentList.Add(runtimeRoot);
+    start.ArgumentList.Add("-WithOpenCV");
+    using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start local runtime bootstrap.");
+    process.WaitForExit();
+    if (process.ExitCode != 0)
+        throw new InvalidOperationException($"Local runtime bootstrap failed with exit code {process.ExitCode}.");
+}
 
 // Harden 是发布模式的加固函数，给一个容器加上安全、资源和探活配置。
 static void Harden(Service service, string cpus, string memory, bool external)
