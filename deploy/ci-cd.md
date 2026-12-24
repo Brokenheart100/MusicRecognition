@@ -94,7 +94,9 @@ gh secret set DEPLOY_KNOWN_HOSTS --env production < "$HOME/.ssh/musicrecognition
 
 ### 6. 服务器 `.env`
 
-服务器已有 `/home/ubuntu/musicrecognition/.env`（权限 600）。新机器的模板见 [.env.server.example](.env.server.example)：只要求有效的 `RECOGNITION_POSTGRES_PASSWORD`；三个 `*_IMAGE` 仅用于手工运行，Actions 会用本次 `sha-` 标签覆盖。
+服务器已有 `/home/ubuntu/musicrecognition/.env`（权限 600）。新机器的模板见 [.env.server.example](.env.server.example)：复制后保留有效的 `RECOGNITION_POSTGRES_PASSWORD`，并追加 `REDIS_PASSWORD=<随机值>`（例如 `openssl rand -hex 24`，避免使用会破坏连接串的 `;`、`,`、`=`）；三个 `*_IMAGE` 仅用于手工运行，Actions 会用本次 `sha-` 标签覆盖。
+
+已有服务器首次启用 Redis 前，也要先在 `.env` 追加 `REDIS_PASSWORD=<随机值>`。缺少该变量时 `docker-compose.server.yaml` 会直接报错，不会带空密码启动 Redis。Redis 只缓存可重建的已就绪修订，不持久化、不纳入备份与恢复。
 
 保持 LF 换行。不要提交真实 `.env`。
 

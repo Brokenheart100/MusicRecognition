@@ -54,6 +54,20 @@ class FontDetectorTests(unittest.TestCase):
         self.assertEqual(merged[0]["score"], 0.687)
         self.assertTrue(merged[1]["force_review"])
 
+    def test_merge_keeps_supersedes_when_font_detection_wins(self):
+        supersedes = [{"reason": "clef-glyph-misread", "chordId": 10070,
+                       "interIds": [6290, 6318, 6406],
+                       "headGrades": [0.322, 0.18, 0.174],
+                       "coverage": [1.0, 0.952, 1.0]}]
+        existing = [{"staff": 1, "x": 400.0, "kind": "treble", "score": 0.769,
+                     "measure": 1, "supersedes": supersedes}]
+        extra = [detection(401.0, "treble", 0.88)]
+        merged = merge_candidates(existing, extra, 18.0)
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["score"], 0.88)
+        self.assertEqual(merged[0]["source"], "font")
+        self.assertEqual(merged[0]["supersedes"], supersedes)
+
     def test_force_review_candidate_is_not_auto_accepted(self):
         self.assertFalse(is_accepted({"score": 0.9, "confirmed": False, "force_review": True}))
 

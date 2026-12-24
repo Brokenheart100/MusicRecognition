@@ -1,7 +1,7 @@
 # Third-party notices and license inventory
 
 Applies to: the private MusicRecognition repository and P4 local distribution (Windows x64).
-Last updated: 2026-12-06.
+Last updated: 2026-12-24.
 
 This file is an engineering inventory, not legal advice. It lists the third-party
 components a P4 bundle may contain, their licenses, whether they are shipped, where
@@ -55,7 +55,7 @@ equivalent written offer) and must remove the Windows system font described in s
 | Segoe UI Symbol | Windows system font | Microsoft proprietary | MUST NOT be redistributed; currently copied from the host to `runtime/fonts/seguisym.ttf` (section 10) | not available for redistribution | copied byte-for-byte by the bootstrap script |
 | Audiveris Java libraries | 55 JARs in engine `app/` | mixed (Apache-2.0, AGPL-3.0, MIT, BSD, EPL/LGPL, unverified) | with `-IncludeRuntime` (inside engine directory) | upstream JARs from the Audiveris 5.11.0 release; embedded notices where present (section 11) | none |
 | .NET / NuGet packages | versions in section 9 | MIT, Apache-2.0, PostgreSQL License, LGPL-3.0 | yes, as `app/api`, `app/worker`, `app/agent` DLLs (framework-dependent) | `Directory.Packages.props`, each project's `obj/project.assets.json`; https://www.nuget.org/ | none |
-| External prerequisites | .NET 10 runtime, Node.js (for the Nuxt server), PostgreSQL/Docker for self-host | not redistributed | no | official vendor installers | n/a |
+| External prerequisites | .NET 10 runtime, Node.js (for the Nuxt server), PostgreSQL/Redis/Docker for self-host | not redistributed | no | official vendor installers or container images | n/a |
 
 ## 4. Audiveris (AGPL-3.0)
 
@@ -255,13 +255,15 @@ runtime is an external prerequisite and is not redistributed.
 | Microsoft.AspNetCore.OpenApi | 10.0.13 | MIT |
 | Npgsql.EntityFrameworkCore.PostgreSQL | 10.0.3 | PostgreSQL License |
 | CliWrap | 3.10.5 | MIT |
-| Newtonsoft.Json | 13.0.4 | MIT |
-| Hangfire.AspNetCore | 1.8.25 | LGPL-3.0 |
-| Hangfire.PostgreSql | 1.21.1 | LGPL-3.0 |
+| TickerQ | 10.4.0 | MIT OR Apache-2.0 |
+| TickerQ.Utilities | 10.4.0 | MIT OR Apache-2.0 |
+| TickerQ.EntityFrameworkCore | 10.4.0 | MIT OR Apache-2.0 |
 | OpenTelemetry.Extensions.Hosting / Instrumentation.AspNetCore / Instrumentation.Http / Instrumentation.Runtime / Exporter.OpenTelemetryProtocol | 1.20.1 | Apache-2.0 |
 | Microsoft.Extensions.Http.Resilience | 10.11.1 | MIT |
 | Microsoft.Extensions.ServiceDiscovery | 10.11.0 | MIT |
-| Aspire.Hosting.Docker / .JavaScript / .PostgreSQL | 13.6.5 | MIT |
+| Aspire.Hosting.Docker / .JavaScript / .PostgreSQL / .Redis | 13.6.5 | MIT |
+| Aspire.StackExchange.Redis.DistributedCaching | 13.6.5 | MIT |
+| Riok.Mapperly | 4.3.1 | Apache-2.0 |
 | Aspire.Hosting.EntityFrameworkCore | 13.6.5-preview.1.26559.7 | MIT |
 | Microsoft.NET.Test.Sdk (tests only) | 18.11.0 | MIT |
 | xunit (tests only) | 2.9.3 | Apache-2.0 |
@@ -269,10 +271,10 @@ runtime is an external prerequisite and is not redistributed.
 NuGet license texts are not copied into the bundle. The full restore graph, including
 transitive packages such as Dapper, Dapper.AOT, Microsoft.Extensions.*, System.* and
 Npgsql 10.0.3, is recorded in each project's `obj/project.assets.json`; those packages are
-under their own licenses. Hangfire is LGPL-3.0: if its DLLs are distributed, LGPL requires
-the license text to accompany them and the library source to remain available. The texts
-are shipped as `LICENSES/LGPL-3.0.txt` and `LICENSES/GPL-3.0.txt`; the distributor must
-still provide the Hangfire source or a written offer as required by LGPL-3.0.
+under their own licenses. TickerQ 10.4.0 is dual-licensed under MIT OR Apache-2.0: no LGPL
+obligations attach to the current build. The repository intentionally pins 10.4.0 because
+10.5.0 and later switched TickerQ to a source-available license requiring a signed
+certificate; do not upgrade without obtaining a license from Arcenox.
 
 ## 10. Fonts
 
@@ -342,8 +344,8 @@ item. `audiveris.jar` itself is AGPL-3.0-only (covered by section 4).
 | `LICENSES/Apache-2.0.txt` | pdf.js, openai, OpenCV, PDFBox, Jackson and other Apache-2.0 components | https://www.apache.org/licenses/LICENSE-2.0.txt |
 | `LICENSES/PSF-2.0.txt` | CPython 3.14.7 | https://docs.python.org/3.14/license.html (text from the official python.org 3.14.7 Windows `LICENSE.txt`) |
 | `LICENSES/Bravura-OFL-1.1.txt` | Bravura music font (OFL-1.1) | https://raw.githubusercontent.com/steinbergmedia/bravura/master/LICENSE.txt |
-| `LICENSES/LGPL-3.0.txt` | Hangfire.AspNetCore / Hangfire.PostgreSql (LGPL-3.0) | https://ftp.gnu.org/gnu/Licenses/lgpl-3.0.txt |
-| `LICENSES/GPL-3.0.txt` | GPL-3.0 terms incorporated by LGPL-3.0 | https://ftp.gnu.org/gnu/Licenses/gpl-3.0.txt |
+| `LICENSES/LGPL-3.0.txt` | Legacy text from the removed Hangfire dependency; no current package uses it | https://ftp.gnu.org/gnu/Licenses/lgpl-3.0.txt |
+| `LICENSES/GPL-3.0.txt` | GPL-3.0 terms incorporated by the legacy LGPL-3.0 text; unused by current packages | https://ftp.gnu.org/gnu/Licenses/gpl-3.0.txt |
 | `LICENSES/Audiveris-AGPL-3.0.txt` | Audiveris component notice and source offer (not the license text) | local notice; upstream https://github.com/Audiveris/audiveris/tree/5.11.0 |
 
 ## 13. Known gaps and risks
@@ -366,9 +368,9 @@ item. `audiveris.jar` itself is AGPL-3.0-only (covered by section 4).
    license audit of the engine is still outstanding.
 8. npm license texts are not shipped and the web output is minified; VexFlow's MIT notice
    (code inside OSMD) is not separately shipped.
-9. Other NuGet license texts are not shipped; the LGPL-3.0/GPL-3.0 texts for Hangfire are
-   now bundled, but the Hangfire source or a written offer is still required when its DLLs
-   are distributed.
+9. Other NuGet license texts are not shipped; TickerQ 10.4.0's dual MIT OR Apache-2.0
+   declaration covers its direct packages, while transitive NuGet dependencies (for
+   example NCrontab and FlexLabs.EntityFrameworkCore.Upsert) remain under their own licenses.
 10. This file is an engineering inventory, not legal advice. Obtain legal review before
     public or commercial distribution.
 11. Release artifacts built before this inventory change still contain the old notices;

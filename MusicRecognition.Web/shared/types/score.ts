@@ -12,7 +12,8 @@ export { zJobView as JobSchema, zRevisionView as RevisionSchema, zDocumentExport
 
 // 最近打开的乐谱条目：token 是访问令牌（token），凭它才能读写这份乐谱，属于敏感信息。
 // state/currentRevision 等可选字段记录最后一次看到的服务器状态；旧版记录没有它们时仍能读取。
-export type RecentScoreState = 'Queued' | 'Processing' | 'Cancelling' | 'Cancelled' | 'Ready' | 'Failed' | 'Partial' | 'Missing'
+// Layout/LayoutFailed 是侧栏的排版阶段状态：识谱已完成但标注修订尚未全部就绪，或排版失败。
+export type RecentScoreState = 'Queued' | 'Processing' | 'Cancelling' | 'Cancelled' | 'Ready' | 'Failed' | 'Partial' | 'Missing' | 'Layout' | 'LayoutFailed'
 export interface RecentScore {
   id: string
   token: string
@@ -40,7 +41,7 @@ export interface Draft {
 // 最近乐谱的校验规则：token 长度限定 32~200，防止把异常字符串当成令牌存下来。
 export const RecentScoreSchema = z.object({
   id: z.string().uuid(), token: z.string().min(32).max(200), name: z.string(), date: z.string(),
-  state: z.enum(['Queued', 'Processing', 'Cancelling', 'Cancelled', 'Ready', 'Failed', 'Partial', 'Missing']).optional(),
+  state: z.enum(['Queued', 'Processing', 'Cancelling', 'Cancelled', 'Ready', 'Failed', 'Partial', 'Missing', 'Layout', 'LayoutFailed']).optional(),
   currentRevision: z.number().int().nonnegative().optional(), errorCode: z.string().nullable().optional(), updatedAt: z.string().optional(),
 })
 // 草稿校验规则：从浏览器缓存读草稿时先用它校验，旧版本结构对不上就丢弃重建。

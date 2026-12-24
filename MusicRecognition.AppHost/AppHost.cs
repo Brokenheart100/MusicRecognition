@@ -39,6 +39,8 @@ var postgres = builder.AddPostgres("recognition-postgres", port: 5432)
     .WithDataVolume(publishing ? "musicrecognition-deployed-postgres" : "musicrecognition-postgres-data");
 // 在数据库实例里建 recognitiondb 库，之后所有表都放这里。
 var database = postgres.AddDatabase("recognitiondb");
+// Redis 只缓存已就绪的不可变修订；容器重启或缓存丢失只会回源 PostgreSQL。
+var redis = builder.AddRedis("redis");
 
 // root 是仓库根目录：后面按相对路径找 Dockerfile、Python 环境和输出目录。
 // 路径形状由 Infrastructure 的 RepositoryLayout 统一，避免 AppHost 自己再拼一套。
@@ -51,7 +53,7 @@ if (publishing)
     var apiContainer = builder.AddDockerfile("api", root, "deploy/backend.Dockerfile", "api")
         .WithOtlpExporter()
         // 等数据库就绪再启动，并把数据库连接信息注入为环境变量。
-        .WithReference(database).WaitFor(database).WithHttpEndpoint(targetPort: 8080, name: "http")
+        .WithReference(database).WaitFor(database).WithReference(redis).WithHttpEndpoint(targetPort: 8080, name: "http")
         // 识别产物放 /data 卷，API 和 Worker 共用，容器重启也不丢。
         .WithVolume("musicrecognition-deployed-scores", "/data")
         // 识别超时放宽到 900 秒（默认 300），大谱子需要更久。
@@ -62,7 +64,7 @@ if (publishing)
     builder.AddDockerfile("worker", root, "deploy/backend.Dockerfile", "worker")
         .WithOtlpExporter()
         // 先等数据库和 API 就绪，避免任务抢跑或连不上接口。
-        .WithReference(database).WaitFor(database).WaitFor(apiContainer).WithHttpEndpoint(targetPort: 8080, name: "http")
+        .WithReference(database).WaitFor(database).WaitFor(apiContainer).WithReference(redis).WithHttpEndpoint(targetPort: 8080, name: "http")
         .WithVolume("musicrecognition-deployed-scores", "/data")
         .WithEnvironment("Recognition__TimeoutSeconds", "900")
         // Worker 要跑识别和导出，内存给到 4 GB。
@@ -85,6 +87,23 @@ if (publishing)
         service.Logging = new() { Driver = "json-file", Options = { ["max-size"] = "10m", ["max-file"] = "3" } };
         // 用 pg_isready 探活：5 秒一次、3 秒超时、启动后 15 秒才开始判定。
         service.Healthcheck = new() { Test = ["CMD-SHELL", "pg_isready -U postgres"], Interval = "5s", Timeout = "3s", StartPeriod = "15s", Retries = 20 };
+    });
+    // Redis 缓存容器：只在内网使用，不映射宿主机端口；非 root、只读根文件系统，缓存丢失可从 PostgreSQL 重建。
+    // 覆盖入口脚本用环境变量传密码时必须显式固定 user，否则会绕过镜像内降权而以 root 运行。
+    redis.PublishAsDockerComposeService((_, service) =>
+    {
+        service.Ports.Clear(); service.Restart = "unless-stopped";
+        service.User = "redis";
+        service.ReadOnly = true;
+        service.CapDrop.Add("ALL");
+        service.SecurityOpt.Add("no-new-privileges:true");
+        service.Tmpfs.Add("/data:rw,nosuid,nodev,noexec,size=16m,uid=999,gid=999,mode=0700");
+        // 显式禁用 RDB/AOF，与无持久卷、仅作缓存的定位一致；exec 让 redis-server 直接接收停止信号。
+        service.Entrypoint.Clear(); service.Entrypoint.Add("/bin/sh");
+        service.Command.Clear(); service.Command.Add("-c");
+        service.Command.Add("exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save \"\" --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru");
+        service.Deploy = new() { Resources = new() { Limits = new() { Cpus = "0.5", Memory = "256m" } } };
+        service.Logging = new() { Driver = "json-file", Options = { ["max-size"] = "10m", ["max-file"] = "3" } };
     });
     // 发布分支收尾：生成容器配置并启动；return 之后不再执行本机开发分支。
     builder.Build().Run();
@@ -131,7 +150,7 @@ var timeoutSeconds = localRuntime is null ? 0 : ResolveLocalRuntimeTimeoutSecond
 
 // API 项目：本机直接运行 .NET 进程，连数据库并监听 HTTP。
 var api = builder.AddProject<Projects.MusicRecognition_Api>("api")
-    .WithReference(database).WaitFor(database)
+    .WithReference(database).WaitFor(database).WithReference(redis)
     .WithHttpEndpoint(name: "http")
     // 健康检查打 /health；Aspire 靠它判断 API 是否可用。
     .WithHttpHealthCheck("/health")
@@ -170,7 +189,7 @@ api = api.WaitFor(apiMigrations);
 // Worker 项目：同样本机运行，与 API 共用数据库和文件。
 var worker = builder.AddProject<Projects.MusicRecognition_Worker>("worker")
     // 先等数据库和 API 就绪，再开始消费任务。
-    .WithReference(database).WaitFor(database).WaitFor(api)
+    .WithReference(database).WaitFor(database).WaitFor(api).WithReference(redis)
     .WithHttpEndpoint(name: "http")
     .WithHttpHealthCheck("/health")
     // 仓库根、环境和输出目录与 API 保持一致，两边读写同一批文件。

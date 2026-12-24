@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -17,18 +16,16 @@ using MusicRecognition.Infrastructure.Recognition;
 
 namespace MusicRecognition.Infrastructure;
 
-// 本文件是 Worker 里的“车间主任”：Hangfire 队列把排队的识谱/导出任务重放到这里执行。
+// 本文件是 Worker 里的“车间主任”：TickerQ 把排队的识谱/排版任务交给 ScoreTickerJobs 后，在这里执行。
 // Recognize 负责准备页面、逐页识别、把结果存成新修订；Render 负责把标注渲染成 PDF。
 // 它不自己做识谱计算和画图，那些交给识别引擎（engine）和 Python 脚本，这里只做编排。
 // 用生活类比：领活 → 分工 → 盯进度 → 记账、出错 → 收尾，每一步都写进日志。
-// Hangfire stores this type name and method signatures in queued jobs.
+// 任务的重试次数、并发闸门和调度由 DispatchService + TickerQ 管理；领域表里的 State/BackgroundId 仍是业务事实来源。
 // 依赖都由依赖注入（DI）提供：数据库、识别引擎、文件存储、日志、查询仓储。
-// Hangfire 是后台任务队列库：把方法调用和参数存进数据库，再由 Worker 进程取出来执行。
 public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScoreStorage files, IServiceScopeFactory scopes, ILogger<ScoreProcessor> logger, IScoreRepository repository)
 {
-    // 任务放进 recognition 队列；失败自动重试 2 次，间隔 5 秒、15 秒，给临时故障留恢复时间。
-    [Queue("recognition"), AutomaticRetry(Attempts = 2, DelaysInSeconds = new[] { 5, 15 })]
     // 识谱入口：id 是任务编号；shutdown 是服务停机时触发的取消令牌（token）。
+    // 失败重试与并发上限在 DispatchService / ScoreTickerJobs 中按 TickerQ 配置。
     public async Task Recognize(Guid id, CancellationToken shutdown)
     {
         // 同一任务用 PostgreSQL 会话锁串行化；连接断开（含 Worker 强杀）时数据库立即释放锁。
@@ -172,11 +169,10 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
         {
             // 清掉内存里的旧跟踪状态，重新读最新任务行，避免把脏数据写回库里。
             db.ChangeTracker.Clear(); job = await db.Jobs.SingleAsync(j => j.Id == id);
-            // 用户主动取消就落“已取消”；否则回到“排队中”，等待 Hangfire 重试。
+            // 用户主动取消就落“已取消”；否则回到“排队中”，由 outbox 调度器重新投递。
             job.State = job.CancelRequested ? "Cancelled" : "Queued"; job.BackgroundId = null; job.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync();
             logger.LogWarning("🛑 {ScoreName}：识谱已取消或中断，状态 {State}，用时 {ElapsedMs} 毫秒（任务 {ScoreId}）", name, job.State == "Cancelled" ? "已取消" : "等待重试", stopwatch.ElapsedMilliseconds, id);
-            // 服务停机导致的取消继续往外抛（交给队列重新入队）；用户取消则正常吞掉。
-            if (shutdown.IsCancellationRequested) throw;
+            // 服务停机时状态已回到 Queued 且清空 BackgroundId，新 Worker 的调度器会重新投递；这里不再向 TickerQ 抛异常。
         }
         // 其它失败：把任务标成 Failed，记录错误码和给用户看的中文原因，然后打错误日志。
         catch (Exception e)
@@ -208,9 +204,8 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
             if (await other.Jobs.AnyAsync(j => j.Id == id && j.CancelRequested, stop.Token)) { stop.Cancel(); return; }
         }
     }
-    // 导出任务单独放 render 队列；失败同样自动重试 2 次（5 秒、15 秒）。
-    [Queue("render"), AutomaticRetry(Attempts = 2, DelaysInSeconds = new[] { 5, 15 })]
     // 导出入口：把某个修订（version）的标注快照交给脚本，渲染成带简谱的 PDF。
+    // TickerQ 的独立 ScoreTickerJobs.LayoutAsync 包装负责高优先级、单并发与重试配置。
     public async Task Render(Guid id, int version, CancellationToken shutdown)
     {
         // 同一乐谱的导出也加会话锁，防止两次导出同时改同一批文件。
@@ -238,8 +233,8 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
             r.State = "Ready"; r.ErrorCode = null; await db.SaveChangesAsync(shutdown);
             logger.LogInformation("✅ {ScoreName}：标注导出完成，修订 {Revision}，共 {PageCount} 页，用时 {ElapsedMs} 毫秒（任务 {ScoreId}）", name, version, job.PageCount, stopwatch.ElapsedMilliseconds, id);
         }
-        // 服务停机导致的中断：退回“排队中”重新入队，重启后继续导出。
-        catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { r.State = "Queued"; r.BackgroundId = null; await db.SaveChangesAsync(); logger.LogWarning("⏸️ {ScoreName}：服务关闭，导出已中断，修订 {Revision}，用时 {ElapsedMs} 毫秒（任务 {ScoreId}）", name, version, stopwatch.ElapsedMilliseconds, id); throw; }
+        // 服务停机导致的中断：退回“排队中”并清空 BackgroundId，交给新 Worker 的 outbox 调度重新排版。
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { r.State = "Queued"; r.BackgroundId = null; await db.SaveChangesAsync(CancellationToken.None); logger.LogWarning("⏸️ {ScoreName}：服务关闭，导出已中断，修订 {Revision}，用时 {ElapsedMs} 毫秒（任务 {ScoreId}）", name, version, stopwatch.ElapsedMilliseconds, id); return; }
         // 导出失败：修订标 Failed，记录错误码和诊断原因。
         catch (Exception e) { r.State = "Failed"; r.ErrorCode = e is ToolFailure t ? t.Code : "render-failed"; await db.SaveChangesAsync(); logger.LogError("💥 {ScoreName}：导出失败，修订 {Revision}，错误码 {ErrorCode}，原因 {FailureReason}，异常 {ExceptionDetail}，用时 {ElapsedMs} 毫秒（任务 {ScoreId}）", name, version, r.ErrorCode, LogRedaction.Text(e is ToolFailure failure ? failure.DiagnosticReason ?? e.Message : e.Message), LogRedaction.Exception(e), stopwatch.ElapsedMilliseconds, id); }
     }

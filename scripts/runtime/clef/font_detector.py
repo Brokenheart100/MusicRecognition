@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 from PIL import Image
 
+from clef.artifacts import classify_glyph_artifact_overlap
+from clef.gate import AUTO_ACCEPT_SCORE
 from clef.scan import _has_notes_after, _measure_at
 from clef.timeline_evidence import build_engine_clef_timeline
 from recognition.music_font import load_font_bytes, _render_glyph, _remove_staff_lines
@@ -20,7 +22,7 @@ except ImportError:  # pragma: no cover
 cv2: Any = _cv2
 np: Any = _np
 
-CLEF_FONT_DETECTOR_VERSION = 1
+CLEF_FONT_DETECTOR_VERSION = 2
 SCORE_THRESHOLD = 0.60
 CLEF_CODES = {
     "Bravura": {"treble": 0xE050, "bass": 0xE062},
@@ -213,7 +215,13 @@ def compare_with_engine(data, detections, interline=None):
             if distance <= tolerance and distance < best:
                 nearest = event
                 best = distance
-        measure = _measure_at(data, detection["staff"], detection["x"])
+        # 字体检测独立发现行中谱号时，也要用同一套“低置信伪和弦”证据决定小节归属：
+        # 伪和弦所在小节不能当谱号所在小节，也不能当作“后面还有真实音符”。
+        artifact = classify_glyph_artifact_overlap(
+            data, detection["staff"], detection["x"], detection["y"],
+            detection["w"], detection["h"], interline)
+        excluded_ids = set(artifact["interIds"]) if artifact else set()
+        measure = _measure_at(data, detection["staff"], detection["x"], excluded_ids=excluded_ids)
         if nearest is not None:
             if nearest.get("courtesy") or nearest.get("kind") == detection.get("kind"):
                 continue
@@ -235,9 +243,9 @@ def compare_with_engine(data, detections, interline=None):
             continue
         if measure is None:
             continue
-        if not _has_notes_after(data, detection["staff"], detection["x"], interline):
+        if not _has_notes_after(data, detection["staff"], detection["x"], interline, excluded_ids=excluded_ids):
             continue
-        missing.append({
+        candidate = {
             "measure": int(measure),
             "staff": detection["staff"],
             "staffInPart": detection["staffInPart"],
@@ -250,7 +258,10 @@ def compare_with_engine(data, detections, interline=None):
             "confirmed": False,
             "confidence": 0.0,
             "source": "font",
-        })
+        }
+        if artifact and _number(detection.get("score")) >= AUTO_ACCEPT_SCORE:
+            candidate["supersedes"] = [artifact]
+        missing.append(candidate)
     return {"missingCandidates": missing, "conflictCandidates": conflict_candidates, "conflicts": conflicts}
 
 
@@ -266,7 +277,20 @@ def merge_candidates(existing, extra, interline):
             if abs(_number(current.get("x")) - _number(item.get("x"))) > tolerance:
                 continue
             force = bool(current.get("force_review") or item.get("force_review"))
-            if _number(item.get("score")) > _number(current.get("score")):
+            # 同一位置若两套视觉证据给出不同谱号种类，不能丢弃已确认的伪和弦取代证据
+            # 去自动接受另一种谱号；无论分数高低，都保留模板候选并强制人工复核。
+            conflicting_kind = bool(current.get("supersedes") and current.get("kind") != item.get("kind"))
+            if conflicting_kind:
+                force = True
+            elif _number(item.get("score")) > _number(current.get("score")):
+                # 字体候选接管同一位置时，不能丢掉模板补检已确认的“伪和弦取代证据”；
+                # 否则候选仍会接受，但被它取代的低分伪音不会被清理。
+                if current.get("supersedes") and not item.get("supersedes"):
+                    item = dict(item)
+                    item["supersedes"] = current["supersedes"]
+                    # 模板候选的小节已跳过伪和弦；字体候选自己的 _measure_at 还不知道取代关系。
+                    if current.get("measure") is not None:
+                        item["measure"] = current["measure"]
                 merged[index] = item
             if force:
                 merged[index]["force_review"] = True

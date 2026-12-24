@@ -15,8 +15,8 @@ test -f "${COMPOSE_FILE}"
 test -f "${ENV_FILE}"
 
 echo "Deploying ${IMAGE_TAG} on project musicrecognition"
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" pull api worker web
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d --wait --wait-timeout 300 api worker web
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" pull redis api worker web
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d --wait --wait-timeout 300 redis api worker web
 
 for attempt in $(seq 1 10); do
   if curl -fsS --max-time 5 "${HEALTH_URL}" > /dev/null; then

@@ -1,3 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup><ProjectReference Include="../MusicRecognition.Domain/MusicRecognition.Domain.csproj" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Riok.Mapperly" /></ItemGroup>
 </Project>

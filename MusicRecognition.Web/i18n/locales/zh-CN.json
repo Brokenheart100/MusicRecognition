@@ -158,6 +158,8 @@
     "historyCancelled": "已取消",
     "historyFailed": "识别失败",
     "historyPartial": "部分完成",
+    "historyLayout": "排版中",
+    "historyLayoutFailed": "排版未完成",
     "historyMissing": "记录已失效",
     "retryScore": "重试识别 {name}",
     "quietNote": "从读谱，到奏响。",

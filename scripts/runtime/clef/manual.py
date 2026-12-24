@@ -6,6 +6,7 @@
 """
 import copy
 
+from clef.artifacts import remove_accepted_glyph_artifacts, remove_recorded_glyph_artifacts
 from clef.gate import (
     evaluate_clef_review,
     review_warnings,
@@ -85,6 +86,24 @@ def apply_manual_timeline(data, timeline):
             continue
         note.pop("skipLabel", None)
         note.pop("clefOverride", None)
+    # 因模板/字体证据冲突而强制复核的候选带有 supersedes；人工时间轴在容差内确认后，
+    # 执行与自动接受相同的伪和弦清除，不能让它在人工重算时重新变成可标注音符。
+    pending_artifacts = []
+    current_note_ids = {note.get("interId") for note in updated.get("notes") or [] if isinstance(note, dict)}
+    for candidate in raw_review.get("pendingCandidates") or []:
+        if not isinstance(candidate, dict) or not candidate.get("supersedes"):
+            continue
+        if not _resolved_by_timeline(candidate, submitted, interline):
+            continue
+        artifact_ids = {inter_id for evidence in candidate["supersedes"] if isinstance(evidence, dict)
+                        for inter_id in evidence.get("interIds") or []}
+        if artifact_ids & current_note_ids:
+            pending_artifacts.append({**candidate, "confirmed": True, "force_review": False, "active": True})
+    if pending_artifacts:
+        remove_accepted_glyph_artifacts(updated, pending_artifacts)
+    # 字形伪音不是“可待确认的真实音符”：已登记在 glyphArtifacts 里的伪和弦必须在
+    # 重算前幂等清除，否则人工接受/修改谱号后它们会重新进入时间轴、校对快照和导出。
+    remove_recorded_glyph_artifacts(updated)
     # 引擎谱号时间轴只作为反推符头谱表位置的输入，不能替代提交的权威时间轴。
     engine_timeline = build_engine_clef_timeline(updated)
     resolution = resolve_note_pitches(updated, submitted, engine_timeline=engine_timeline)

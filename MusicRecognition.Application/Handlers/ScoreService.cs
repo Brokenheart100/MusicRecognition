@@ -18,10 +18,10 @@ namespace MusicRecognition.Application.Handlers;
 // 它只做编排和业务校验：读写交给 IScoreRepository，文件交给 IScoreStorage，
 // 识别和渲染交给后台任务（Infrastructure 层），这里不直接跑任何外部程序。
 // 涉及单个乐谱的方法都先做访问令牌校验（ScoreAccess），再检查任务状态和并发版本。
-public sealed class ScoreService(IScoreRepository db, IScoreStorage files, IRecognitionEngine? recognition = null) : IScoreService
+public sealed class ScoreService(IScoreRepository db, IScoreStorage files, IRecognitionEngine? recognition = null, IRevisionCache? revisionCache = null) : IScoreService
 {
-    // 把任务实体转成接口视图（DTO），前端只依赖这个形状，实体字段改名不影响接口契约。
-    private static JobView View(ScoreJob j) => new(j.Id, j.FileName, j.State, j.Attempts, j.CurrentRevision, j.CancelRequested, j.ErrorCode, j.ErrorMessage, j.CreatedAt, j.UpdatedAt, j.Preprocessing, j.PageCount, Engine: j.Engine, MusicFamily: j.MusicFamily);
+    // 把任务实体转成接口视图（DTO）；字段映射由 Mapperly 在编译期生成，避免手写列表与 DTO 漂移。
+    private static JobView View(ScoreJob j) => ScoreJobMappings.ToJobView(j);
     // 多页文档的状态要由子任务汇总：任何一页还在排队或识别，整份就算进行中。
     // 单页任务直接返回，不必多查一次子任务表。
     private async Task<JobView> WithPages(ScoreJob job, CancellationToken ct)
@@ -76,10 +76,15 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files, IReco
     // 多页文档的父任务没有自己的谱面，必须先选具体一页，所以这里要求单页任务。
     public async Task<RevisionView> RevisionAsync(Guid id, int version, string token, CancellationToken ct)
     {
+        // 先做令牌校验，再读缓存：缓存键不含令牌，不能绕过访问控制。
         var j = await ScoreAccess.AuthorizeAsync(db, id, token, ct);
         if (j.PageCount > 1) throw new RequestFailure(400, "select-page", "Select a page task to read its revisions.");
+        if (revisionCache is not null && await revisionCache.GetAsync(id, version, ct) is { } cached) return cached;
         var r = await db.FindRevisionAsync(id, version, ct) ?? throw new RequestFailure(404, "revision-not-found", "Revision not found.");
-        return new(r.Version, r.State, ScoreJson.Read<ScoreSnapshot>(r.Snapshot), r.ErrorCode);
+        var view = new RevisionView(r.Version, r.State, ScoreJson.Read<ScoreSnapshot>(r.Snapshot), r.ErrorCode);
+        // 只有 Ready 修订不可变；Queued/Processing/Failed 的状态仍会变化，不能写入长期缓存。
+        if (revisionCache is not null && r.State == "Ready") await revisionCache.SetAsync(id, version, view, ct);
+        return view;
     }
     // 保存人工校对：把音高、标注位置、单音样式、手工补录/删除应用到上一版快照，
     // 再用当前换算设置重算所有简谱数字，生成新修订交给后台重新渲染。

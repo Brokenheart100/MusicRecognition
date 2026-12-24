@@ -3,6 +3,8 @@
 clef_scan / clef_font_detector 只产候选与模型确认证据，clef_review 只产复核警告；
 本模块集中决定接受线、待确认候选、受影响音符跳过和页面状态。
 """
+import copy
+
 from clef.timeline_model import validate_timeline
 
 GATE_SCHEMA_VERSION = 1
@@ -60,7 +62,7 @@ def apply_candidate_policy(candidates):
 
 
 def _compact_candidate(item):
-    return {
+    compact = {
         "measure": item.get("measure"),
         "staff": item.get("staff"),
         "staffInPart": item.get("staffInPart"),
@@ -74,6 +76,11 @@ def _compact_candidate(item):
         "confidence": item.get("confidence", 0.0),
         "skipped": int(item.get("skipped", 0) or 0),
     }
+    # 待确认候选可能因模板/字体证据冲突被强制复核；保留它已确认的伪和弦取代证据，
+    # 人工核对并接受后才能在重算时清除这些伪音。
+    if item.get("supersedes"):
+        compact["supersedes"] = copy.deepcopy(item["supersedes"])
+    return compact
 
 
 def evaluate_clef_review(data, timeline, candidates, resolution=None, diagnostics=None,
@@ -167,6 +174,8 @@ def suppress_uncertain_notes(data, candidates):
 
     不确定的谱号只影响它之后的音符；从候选横坐标之后开始，到同一谱表下一个
     已知谱号之前为止。这些音符保留在 notes 里供音高对账，但不打简谱标注。
+    若待确认候选本身压着伪和弦符头（supersedes），这些伪音也要隐藏，直到人工
+    确认或拒绝；确认后由重算流程执行同一套原子清除。
     """
     uncertain = pending_candidates(candidates)
     if not uncertain:
@@ -178,6 +187,12 @@ def suppress_uncertain_notes(data, candidates):
     for item in uncertain:
         staff_id = int(item.get("staff", -1))
         x = _number(item.get("x"))
+        artifact_ids = {
+            inter_id
+            for evidence in item.get("supersedes") or []
+            if isinstance(evidence, dict)
+            for inter_id in evidence.get("interIds") or []
+        }
         next_clef_x = None
         staff = staves.get(staff_id)
         if staff:
@@ -196,14 +211,18 @@ def suppress_uncertain_notes(data, candidates):
                         next_clef_x = known_x
         skipped = 0
         for note in notes:
+            if note.get("skipLabel"):
+                continue
+            if int(note.get("staff", -1)) == staff_id and note.get("interId") in artifact_ids:
+                note["skipLabel"] = True
+                skipped += 1
+                continue
             if int(note.get("staff", -1)) != staff_id:
                 continue
             note_x = _number(note.get("chordX"))
             if note_x <= x + 0.25 * interline:
                 continue
             if next_clef_x is not None and note_x >= next_clef_x - 0.25 * interline:
-                continue
-            if note.get("skipLabel"):
                 continue
             note["skipLabel"] = True
             skipped += 1

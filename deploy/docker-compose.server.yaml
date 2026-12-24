@@ -39,6 +39,41 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Ephemeral non-root cache for Ready revisions only; no volume, no host port. Requires REDIS_PASSWORD in .env.
+  redis:
+    image: "redis:8.6"
+    # The image entrypoint drops privileges itself; overriding it for env-based auth requires pinning the runtime user.
+    user: "redis"
+    entrypoint:
+      - "/bin/sh"
+    command:
+      - "-c"
+      - 'exec redis-server --requirepass "$$REDIS_PASSWORD" --save "" --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru'
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"
+    expose:
+      - "6379"
+    networks:
+      - "aspire"
+    restart: "unless-stopped"
+    read_only: true
+    cap_drop:
+      - "ALL"
+    security_opt:
+      - "no-new-privileges:true"
+    tmpfs:
+      - "/data:rw,nosuid,nodev,noexec,size=16m,uid=999,gid=999,mode=0700"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "256m"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   api:
     image: "${API_IMAGE}"
     environment:
@@ -50,6 +85,7 @@ services:
       RECOGNITIONDB_URI: "postgresql://postgres:${RECOGNITION_POSTGRES_PASSWORD}@recognition-postgres:5432/recognitiondb"
       RECOGNITIONDB_JDBCCONNECTIONSTRING: "jdbc:postgresql://recognition-postgres:5432/recognitiondb"
       RECOGNITIONDB_DATABASENAME: "recognitiondb"
+      ConnectionStrings__redis: "redis:6379,password=${REDIS_PASSWORD}"
       Recognition__TimeoutSeconds: "900"
       Recognition__ApplyMigrationsOnStart: "true"
       OTEL_SERVICE_NAME: "api"
@@ -108,6 +144,7 @@ services:
       RECOGNITIONDB_URI: "postgresql://postgres:${RECOGNITION_POSTGRES_PASSWORD}@recognition-postgres:5432/recognitiondb"
       RECOGNITIONDB_JDBCCONNECTIONSTRING: "jdbc:postgresql://recognition-postgres:5432/recognitiondb"
       RECOGNITIONDB_DATABASENAME: "recognitiondb"
+      ConnectionStrings__redis: "redis:6379,password=${REDIS_PASSWORD}"
       Recognition__TimeoutSeconds: "900"
       Recognition__ApplyMigrationsOnStart: "false"
       Recognition__WorkerCount: "1"

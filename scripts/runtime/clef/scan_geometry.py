@@ -1,19 +1,21 @@
 """Geometry, staff-band and candidate-filtering helpers for visual clef scanning."""
 from __future__ import annotations
 
+from clef.artifacts import NOTEHEAD_OVERLAP, classify_glyph_artifact_overlap
+from clef.gate import AUTO_ACCEPT_SCORE
+
 # 候选几何/模板阈值集中在这里；警告前缀自动接受线在 clef_gate。
 SCORE_MIN = 0.60
 TEMPLATE_GRADE = 0.65
 CONFIRM_CONFIDENCE = 0.85
 MAX_PER_TEMPLATE = 8
 MAX_CANDIDATES = 40
-NOTEHEAD_OVERLAP = 0.25
 MIN_CLEF_HEIGHT = 2.2
 MAX_CLEF_HEIGHT = 7.5
 CLEF_CENTER_TOLERANCE = 0.60
 TEMPLATE_GRADE_MARGIN = 0.05
 SCALES = (0.65, 0.75, 0.85, 0.95, 1.0, 1.05, 1.15)
-VERSION = 2
+VERSION = 3
 KIND_NAMES = {"treble": "高音谱号", "bass": "低音谱号", "alto": "中音谱号", "tenor": "次中音谱号", "baritone": "上低音谱号"}
 
 def _number(value, default=0.0):
@@ -68,9 +70,14 @@ def staff_bands(data):
         })
     return bands
 
-def _measure_at(data, staff_id, x):
-    """谱号落在哪个小节：取同一谱表里横向位置在它之后的第一个音符。"""
-    notes = [note for note in data.get("notes") or [] if note.get("staff") == staff_id and note.get("measure") is not None]
+def _measure_at(data, staff_id, x, excluded_ids=None):
+    """谱号落在哪个小节：取同一谱表里横向位置在它之后的第一个真实音符。
+
+    excluded_ids 是本次候选即将取代的伪和弦符头；小节归属必须跳过它们，
+    否则谱号会被算进伪和弦所在的上一小节。
+    """
+    excluded = excluded_ids or set()
+    notes = [note for note in data.get("notes") or [] if note.get("staff") == staff_id and note.get("measure") is not None and note.get("interId") not in excluded]
     if not notes:
         return None
     notes.sort(key=lambda note: _number(note.get("chordX")))
@@ -124,10 +131,11 @@ def _near_notehead(data, staff, x, interline, y=None, w=0.0, h=0.0):
     return False
 
 
-def _has_notes_after(data, staff, x, interline):
-    """候选之后同谱表是否还有音符；没有就说明它不影响本行音高。"""
+def _has_notes_after(data, staff, x, interline, excluded_ids=None):
+    """候选之后同谱表是否还有真实音符；没有就说明它不影响本行音高。"""
+    excluded = excluded_ids or set()
     for note in data.get("notes") or []:
-        if int(note.get("staff", -1)) != staff:
+        if int(note.get("staff", -1)) != staff or note.get("interId") in excluded:
             continue
         if _number(note.get("chordX")) > x + 0.25 * interline:
             return True
@@ -202,23 +210,39 @@ def _append_candidate(found, data, band, kind, score, x, y, w, h, interline, dia
     if _near_known(data.get("clefs") or [], band["staffInPart"], x, y, interline):
         return reject("near_known_clef")
     # 有完整包围盒时按与符头的实际重叠面积过滤；只有缺几何信息才退回中心距离。
+    # 达到自动接受线的强候选若压到的是一整个被包住的低置信伪和弦，则不是
+    # “模板误压在真实音符上”，而是 Audiveris 把谱号字形拆成了音符。此时保留
+    # 候选并记录 supersedes，由门禁接受后的清理阶段原子删除伪和弦；其他重叠
+    # 情况（真实符头、半遮盖、混合和弦、灰区低分候选）继续沿用 near_notehead 拒绝。
+    supersedes = []
     if _near_notehead(data, band["staff"], x, interline, y=y, w=w, h=h):
-        return reject("near_notehead")
+        artifact = classify_glyph_artifact_overlap(data, band["staff"], x, y, w, h, interline)
+        if artifact is None or not (float(score) >= AUTO_ACCEPT_SCORE):
+            return reject("near_notehead")
+        supersedes.append(artifact)
+    excluded_ids = {inter_id for item in supersedes for inter_id in item.get("interIds") or []}
     # 行尾提示谱号后面没有本行音符；只有下一系统已有自己的谱号时才跳过，
     # 否则保留候选按“证据不足”拦下，避免把下一系统的音高悄悄读错。
-    if not _has_notes_after(data, band["staff"], x, interline) and _next_system_has_clef(data, band, interline):
+    # 判断“后面还有没有音”时不能把即将被取代的伪和弦算成真实后续音。
+    if not _has_notes_after(data, band["staff"], x, interline, excluded_ids=excluded_ids) and _next_system_has_clef(data, band, interline):
         return reject("courtesy_clef")
-    measure = _measure_at(data, band["staff"], x)
+    measure = _measure_at(data, band["staff"], x, excluded_ids=excluded_ids)
     if measure is None:
         return reject("no_measure")
-    found.append({
+    candidate = {
         "measure": measure, "staff": band["staff"], "staffInPart": band["staffInPart"],
         "kind": kind, "score": round(float(score), 3), "x": round(float(x), 1),
         "y": round(float(y), 1), "w": round(float(w), 1), "h": round(float(h), 1),
         "confirmed": False, "confidence": 0.0,
-    })
+    }
+    if supersedes:
+        candidate["supersedes"] = supersedes
+    found.append(candidate)
     if diagnostics is not None:
-        diagnostics.append(_diagnostic(band, kind, score, x, y, w, h, "accepted", scale))
+        diagnostic = _diagnostic(band, kind, score, x, y, w, h, "accepted", scale)
+        if supersedes:
+            diagnostic["supersedes"] = [item["chordId"] for item in supersedes]
+        diagnostics.append(diagnostic)
     return None
 
 

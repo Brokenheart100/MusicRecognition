@@ -1,0 +1,5 @@
+root = false
+
+[*.cs]
+# Mapperly: an unmapped target member must fail the build. Unmapped source members are intentionally projected away in the mapper.
+dotnet_diagnostic.RMG012.severity = error

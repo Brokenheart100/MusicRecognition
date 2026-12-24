@@ -24,6 +24,7 @@ const statusKeys: Record<string, string> = {
   Queued: 'shell.historyQueued', Processing: 'shell.historyProcessing', Cancelling: 'shell.historyCancelling',
   Cancelled: 'shell.historyCancelled', Ready: 'shell.historyReady', Failed: 'shell.historyFailed',
   Partial: 'shell.historyPartial', Missing: 'shell.historyMissing',
+  Layout: 'shell.historyLayout', LayoutFailed: 'shell.historyLayoutFailed',
 }
 function statusText(item: RecentScore) {
   const key = item.state ? statusKeys[item.state] : undefined

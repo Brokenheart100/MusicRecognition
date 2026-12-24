@@ -15,7 +15,7 @@ var builder = WebApplication.CreateBuilder(args);
 // 接入日志、指标和健康检查，让运维能观察这个服务。
 builder.AddServiceDefaults();
 // 注册后端共用组件；worker:false 表示本进程只接 HTTP，不跑后台识别任务。
-builder.Services.AddRecognition(builder.Configuration, worker: false);
+builder.AddRecognition(worker: false);
 // 统一 JSON 规则：下面两项决定枚举和数字怎么出现在接口里。
 builder.Services.ConfigureHttpJsonOptions(options =>
 {

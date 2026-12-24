@@ -10,6 +10,7 @@ using MusicRecognition.Application.DTOs;
 using MusicRecognition.Application.Enums;
 using MusicRecognition.Application.Exceptions;
 using MusicRecognition.Application.Interfaces;
+using MusicRecognition.Application.Mappings;
 using MusicRecognition.Application.Serialization;
 using MusicRecognition.Domain.ValueObjects;
 using MusicRecognition.Infrastructure.Configuration;
@@ -39,8 +40,14 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
         var token = NewToken();
         var device = new AgentDevice
         {
-            Id = Guid.NewGuid(), Name = name, Owner = owner, SecretHash = Hash(token), EngineVersion = engine,
-            Platform = platform, CreatedAt = now, LastSeenAt = now
+            Id = Guid.NewGuid(),
+            Name = name,
+            Owner = owner,
+            SecretHash = Hash(token),
+            EngineVersion = engine,
+            Platform = platform,
+            CreatedAt = now,
+            LastSeenAt = now
         };
         db.AgentDevices.Add(device);
         await db.SaveChangesAsync(ct);
@@ -98,7 +105,8 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
         // 配额先排除当前任务，避免重复领取自己的任务被自己的旧租约卡住。
         var deviceActive = await db.AgentLeases.CountAsync(l => l.DeviceId == device.Id && l.State == "Leased" && l.ExpiresAt > now && l.TaskId != taskId, ct);
         Require(deviceActive < options.MaxConcurrentTasksPerDevice, 429, "device-quota-exceeded", "This device already holds the maximum number of active tasks.");
-        var ownerActive = await (from l in db.AgentLeases join d in db.AgentDevices on l.DeviceId equals d.Id
+        var ownerActive = await (from l in db.AgentLeases
+                                 join d in db.AgentDevices on l.DeviceId equals d.Id
                                  where l.State == "Leased" && l.ExpiresAt > now && d.Owner == device.Owner && l.TaskId != taskId
                                  select l).CountAsync(ct);
         Require(ownerActive < options.MaxActiveTasksPerOwner, 429, "owner-quota-exceeded", "This owner already holds the maximum number of active tasks.");
@@ -519,8 +527,7 @@ public sealed class AgentCoordinationService(ScoreDb db, AgentOptions options, I
     private AgentTaskSummary Summary(ScoreJob job)
     {
         var path = SourcePath(job);
-        return new(job.Id, job.FileName, job.Extension, job.State, job.Preprocessing.ToString().ToLowerInvariant(),
-            job.Engine.ToString(), job.MusicFamily.ToString().ToLowerInvariant(), File.Exists(path) ? new FileInfo(path).Length : 0, job.CreatedAt);
+        return ScoreJobMappings.ToAgentTaskSummary(job, File.Exists(path) ? new FileInfo(path).Length : 0);
     }
 
     private string SourcePath(ScoreJob job) => Path.Combine(files.JobDirectory(job.Id), "source" + job.Extension);

@@ -5,8 +5,9 @@ import shutil
 import uuid
 
 from clef.manual import apply_manual_timeline
-from render.musicxml_timeline import MUSICXML_TIMELINE_VERSION, apply_timeline_to_musicxml
+from render.musicxml_timeline import apply_timeline_to_musicxml
 from operations.common import PipelineError, run, validate
+from recognition.pitch_validation import validate_pitches
 
 
 # 重建“已做兼容性修复、但尚未套用谱号时间轴”的引擎 MusicXML 基线。
@@ -76,7 +77,7 @@ def recompute(args):
     baseline_score = raw / "timeline-base-score.mxl"
     if baseline_score.is_file():
         shutil.copyfile(baseline_score, temp_score)
-    elif data.get("musicxmlTimelineVersion") == MUSICXML_TIMELINE_VERSION:
+    elif data.get("musicxmlTimelineVersion"):
         if (raw / "export-work.omr").is_file():
             rebuild_engine_musicxml(raw, temp_score, args)
         elif (raw / "omr" / "engine-input.mxl").is_file():
@@ -94,6 +95,8 @@ def recompute(args):
             updated["clefTimeline"],
             allow_missing_assigned=bool(updated.get("unsupported")),
         )
+        # 写出前对补丁后的 notes 与临时 MXL 再做一次整体对账，防止半清理状态发布。
+        validate_pitches(updated, temp_score, allow_missing_assigned=bool(updated.get("unsupported")))
     except (KeyError, OSError, TypeError, ValueError) as error:
         temp_score.unlink(missing_ok=True)
         raise PipelineError("musicxml-timeline-failed", str(error)) from error

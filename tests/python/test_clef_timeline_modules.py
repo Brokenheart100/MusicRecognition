@@ -45,7 +45,7 @@ class ClefTimelineSplitTests(unittest.TestCase):
         result = subprocess.run([
             sys.executable, "-c",
             "import sys; sys.path.insert(0, 'scripts/runtime'); "
-            "import clef.gate, clef.manual, clef.pitch_resolver, clef.timeline, "
+            "import clef.artifacts, clef.gate, clef.manual, clef.pitch_resolver, clef.timeline, "
             "clef.timeline_model, clef.timeline_evidence, pipeline; print('ok')",
         ], cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -4,7 +4,7 @@
 
 ## 代码入口
 
-- `MusicRecognition.Domain` 放音高、编号和标注规则，`MusicRecognition.Application` 放用例和接口。保持依赖从外层指向内层。EF Core、Hangfire、文件存储和识谱工具调用位于 `MusicRecognition.Infrastructure`。
+- `MusicRecognition.Domain` 放音高、编号和标注规则，`MusicRecognition.Application` 放用例和接口。保持依赖从外层指向内层。EF Core、TickerQ 调度、文件存储和识谱工具调用位于 `MusicRecognition.Infrastructure`。
 - `MusicRecognition.Api` 提供 HTTP 和 OpenAPI 契约，`MusicRecognition.Worker` 执行识谱与导出，`MusicRecognition.AppHost` 编排 API、Worker、Nuxt 和 PostgreSQL；`MusicRecognition.Agent` 在用户机器通过 `/api/agent/*` 领取单页任务并调用本地 runtime，不直接访问服务器数据库。沿用 `ToolEngine` 与 CliWrap 的工具调用、超时、取消和日志机制。
 - `MusicRecognition.Web` 是 Nuxt 4 工作台。通过生成的 hey-api SDK 与 Zod 校验访问 API，TanStack Query 管理任务轮询和服务端状态，Pinia 管理本机草稿和编辑历史。
 - `scripts/runtime/` 是正式运行脚本，`scripts/setup/` 准备依赖，`scripts/ops/` 管理备份和恢复。测试与验收放 `tests/`，识谱质量评估放 `tools/evaluation/`。
@@ -66,7 +66,7 @@
 | `Caching/`、`Identity/` | 缓存与会话适配、用户或租户身份上下文。 |
 | `Storage/` | 原稿、任务目录和产物的文件存储实现。 |
 | `Configuration/` | 基础设施 Options 和配置校验。 |
-| `BackgroundJobs/` | Hangfire 调度与识谱、导出任务执行。 |
+| `BackgroundJobs/` | TickerQ 函数包装、outbox 派发与识谱、排版任务执行。 |
 | `Recognition/` | 工具进程、识谱与拼谱引擎适配、运行依赖检查。 |
 | `HealthChecks/`、`Observability/` | 依赖健康检查及任务诊断、指标和追踪。 |
 | `DependencyInjection.cs` | 后端基础设施与 Worker 组件的注册入口。 |
@@ -88,7 +88,7 @@
 
 ### 迁移与任务兼容
 
-- `ScoreProcessor` 的完整类型名 `MusicRecognition.Infrastructure.ScoreProcessor` 和 `Recognize`、`Render` 方法签名供已入队的 Hangfire 任务恢复使用。
+- `ScoreTickerJobs` 的 TickerQ 函数名 `score.recognize`、`score.layout` 与请求记录字段用于恢复已入队的 ticker；它们调用 `ScoreProcessor.Recognize`、`Render`，保持这两个方法的签名。TickerQ 固定 10.4.0（MIT OR Apache-2.0），不要升级到需要许可证证书的 10.5.0+。
 - `ScoreDb`、`ScoreJob`、`ScoreRevision` 和已生成的 EF 迁移使用原完整类型名。整理目录时保留迁移 ID 与内容，并检查 `dotnet ef migrations has-pending-model-changes`。新增迁移时使用 `--output-dir Persistence/Migrations --namespace MusicRecognition.Infrastructure.Migrations`。
 - 文件落位后复查命名空间引用、已存在的运行数据与接口契约。ASP.NET Core 路由、`operationId`、请求参数和响应模型以实时 OpenAPI 与仓库快照对照验证。
 

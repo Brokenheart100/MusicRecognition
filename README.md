@@ -106,7 +106,9 @@ flowchart LR
 flowchart TB
   Web[Nuxt 4 工作台] -->|hey-api SDK / Zod / TanStack Query| Api[ASP.NET Core API]
   Api --> Db[(PostgreSQL)]
-  Api --> Worker[Worker + Hangfire]
+  Api --> Cache[(Redis 修订缓存)]
+  Worker --> Cache
+  Api --> Worker[Worker + TickerQ]
   Worker --> Runtime[Python runtime]
   Runtime --> Adapter[Java ExportNotes 适配器]
   Adapter --> Audiveris[Audiveris 5.11.0]
@@ -120,29 +122,33 @@ flowchart TB
 
 依赖方向保持从外层指向内层：`Domain <- Application <- Infrastructure`。`Api`、`Worker` 和 `Agent` 作为组合根引用内层；其中 `Agent` 只通过 `/api/agent/*` 与服务器协作，不直接访问服务器数据库。
 
+Redis 只作为已就绪修订的只读缓存：缓存键为任务 ID 与版本号，不含访问令牌，默认 30 分钟过期（`RevisionCache:TtlMinutes`）；Redis 不可用时回源 PostgreSQL，一次失败后默认 15 秒内跳过缓存尝试（`RevisionCache:FailureBackoffSeconds`），健康检查报告 Degraded，未配置 `ConnectionStrings:redis` 时不启用缓存。Mapperly 在构建期生成任务实体到 `JobView` / `AgentTaskSummary` 的字段映射。
+
+TickerQ 10.4.0（固定为 MIT OR Apache-2.0 的开源稳定版；10.5.0 起改为 source-available 并需要签名许可证证书）负责后台任务持久化与调度，ticker 表位于同一个 PostgreSQL 的 `ticker` schema。识谱并发由 `Recognition:WorkerCount` 控制（默认 1），排版另占 1 个 `maxConcurrency=1` 的专用槽位，TickerQ 全局并发为 `WorkerCount + 1`；批量导入时短排版不会被长识谱饿死。领域表仍是业务事实来源，`DispatchService` 作为 outbox 投递任务并在启动时接管旧 Hangfire 数字作业号上未完成的工作。
+
 | 项目 | 职责 |
 | --- | --- |
 | **MusicRecognition.Domain** | 音高拼写、简谱换算、调性与转调、标注位置、修订快照等纯领域规则 |
-| **MusicRecognition.Application** | 上传、识别、校对、修订、导出等用例，以及文件、识谱、存储端口 |
-| **MusicRecognition.Infrastructure** | EF Core/PostgreSQL、Hangfire、ToolEngine、文件存储、Audiveris 适配、本机引擎与遥测 |
+| **MusicRecognition.Application** | 上传、识别、校对、修订、导出等用例，文件/识谱/存储/缓存端口，以及 Mapperly 编译期 DTO 映射 |
+| **MusicRecognition.Infrastructure** | EF Core/PostgreSQL、TickerQ 调度、Redis 缓存、ToolEngine、文件存储、Audiveris 适配、本机引擎与遥测 |
 | **MusicRecognition.Api** | Minimal API、认证与限流、OpenAPI 契约、错误响应 |
 | **MusicRecognition.Worker** | 执行耗时识别与导出任务，写入任务目录和数据库 |
 | **MusicRecognition.Agent** | 在用户机器领取单页任务并调用本地 runtime，不直接访问服务器数据库 |
 | **MusicRecognition.Web** | Nuxt 4 工作台：上传、PDF.js 预览、SVG 标注、校对、修订与下载 |
-| **MusicRecognition.AppHost** | Aspire 编排 API、Worker、Nuxt、PostgreSQL 与部署资源 |
+| **MusicRecognition.AppHost** | Aspire 编排 API、Worker、Nuxt、PostgreSQL、Redis 与部署资源 |
 | **MusicRecognition.ServiceDefaults** | 健康检查、OpenTelemetry 与服务发现默认配置 |
 
 ### 主要技术栈
 
 | 层 | 选型 |
 | --- | --- |
-| 后端 | .NET 10 / ASP.NET Core 10、EF Core 10、Npgsql、Hangfire + PostgreSQL、CliWrap |
+| 后端 | .NET 10 / ASP.NET Core 10、EF Core 10、Npgsql、TickerQ 10.4（与 EF Core 共用 PostgreSQL）、Redis 分布式缓存、Mapperly、CliWrap |
 | 编排 | Aspire 13.6，开发期本机编排，发布期生成 Docker Compose |
 | 前端 | Nuxt 4、Vue 3、TypeScript、Nuxt UI、Pinia、VueUse、TanStack Query、Zod |
 | 谱面显示 | PDF.js 负责原谱渲染，SVG 负责标注层，OpenSheetMusicDisplay 负责 MusicXML 预览 |
 | 识谱 | Audiveris 5.11.0（默认）、隔离的 Java 适配器、可选第二引擎 Copisteria 1.3.4、Python runtime（Poppler 渲染、ReportLab/pypdf 标注、音高校验、谱面字体选择） |
 | 可选图像增强 | OpenCV：扫描光照预处理、谱面字体自动判断、漏认谱号补检、八度虚线恢复；图像增强默认不改变几何 |
-| 数据与部署 | PostgreSQL、Docker Compose、GitHub Actions |
+| 数据与部署 | PostgreSQL、Redis、Docker Compose、GitHub Actions |
 
 Java 适配器从同一个 Audiveris HeadInter 同时读取符头边界、音高、谱号和变化音，因此音符与原谱坐标的关联不依赖按顺序猜配。Python 负责渲染、布局、谱号时间轴与统一 `PitchResolver` 音高重算；C# 领域层持有音高/简谱编号规则、修订合并和门禁展示，不再维护第二套谱号音高算法。
 
@@ -151,7 +157,7 @@ Java 适配器从同一个 Audiveris HeadInter 同时读取符头边界、音高
 ```text
 MusicRecognition.Domain/          领域模型与规则
 MusicRecognition.Application/     用例、端口、DTO 与序列化
-MusicRecognition.Infrastructure/  EF Core、Hangfire、存储、识谱与引擎适配
+MusicRecognition.Infrastructure/  EF Core、TickerQ、存储、识谱与引擎适配
 MusicRecognition.Api/             HTTP API 与 OpenAPI
 MusicRecognition.Worker/          后台识别与导出
 MusicRecognition.Agent/           服务端协调模式的本机执行客户端
@@ -178,7 +184,7 @@ assets/readme/                    README 使用的效果图与界面截图
 - PowerShell 7、.NET 10 SDK
 - uv（用于创建项目 Python 虚拟环境和安装依赖；当前验证版本 0.14.0，需在 PATH 中可用）
 - Node.js 与 npm（版本以 **MusicRecognition.Web/package.json** 和 CI 为准）
-- Docker Desktop（本机模式只用它运行 PostgreSQL）
+- Docker Desktop（本机模式用它运行 PostgreSQL 与 Redis）
 - 首次准备需要网络；默认识谱在本机运行（Audiveris 使用 CPU；可选的 Copisteria 引擎可使用本机 GPU，通过 `COPISTERIA_DEVICE=cuda` 选择），谱面不会发到外部服务。可选的谱号视觉复核（clef-review）会把局部裁图发送到显式配置的模型，默认关闭
 
 ### 本机开发
@@ -190,7 +196,7 @@ pwsh -File scripts/setup/setup.ps1
 # 可选：同时安装 OpenCV，用于光照预处理、谱号补检和八度虚线恢复
 pwsh -File scripts/setup/setup.ps1 -WithOpenCV
 
-# 2. 启动 API、Worker、Nuxt 和 PostgreSQL（唯一开发入口）
+# 2. 启动 API、Worker、Nuxt、PostgreSQL 和 Redis（唯一开发入口）
 $appHost = 'MusicRecognition.AppHost/MusicRecognition.AppHost.csproj'
 aspire start --apphost $appHost --non-interactive
 aspire describe --apphost $appHost --non-interactive
@@ -232,7 +238,7 @@ dotnet build MusicRecognition.slnx
 aspire deploy --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.csproj --environment p5 --output-path output/p5-compose --non-interactive
 ```
 
-默认 Web 监听 **http://127.0.0.1:3080**，API、Worker 和 PostgreSQL 只在内网；Aspire Dashboard 监听 **127.0.0.1:18888**。远程 HTTPS、反向代理、容量和备份策略见 [deploy/README.md](deploy/README.md) 与 [P5 运维说明](docs/operations/p5-operations.md)。不要用 **docker compose down -v** 作为日常停止方式，它可能删除持久数据。
+默认 Web 监听 **http://127.0.0.1:3080**，API、Worker、PostgreSQL 和 Redis 只在内网；Aspire Dashboard 监听 **127.0.0.1:18888**。远程 HTTPS、反向代理、容量和备份策略见 [deploy/README.md](deploy/README.md) 与 [P5 运维说明](docs/operations/p5-operations.md)。不要用 **docker compose down -v** 作为日常停止方式，它可能删除持久数据。
 
 ## 识别质量与失败处理
 

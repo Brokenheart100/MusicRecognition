@@ -32,6 +32,7 @@ public sealed class RecognitionOptions
     public string Font { get; set; } = "C:/Windows/Fonts/seguisym.ttf";
     // 单个识谱或渲染进程最长运行秒数，默认 300 秒，超时会强制终止。
     public int TimeoutSeconds { get; set; } = 300;
+    // 识谱并发上限（1~4）；排版另有 1 个专用槽位，TickerQ 全局并发为 WorkerCount + 1。
     public int WorkerCount { get; set; } = 1;
     // 数据盘剩余空间低于这个值（MiB，默认 512）时，健康检查就报不健康。
     public int MinimumFreeSpaceMiB { get; set; } = 512;

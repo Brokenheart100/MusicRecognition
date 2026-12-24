@@ -8,6 +8,7 @@ import uuid
 
 from PIL import Image
 
+from clef.artifacts import remove_accepted_glyph_artifacts
 from clef.font_detector import (
     CLEF_FONT_DETECTOR_VERSION,
     compare_with_engine as compare_font_clefs,
@@ -34,11 +35,51 @@ from operations.common import PipelineError, prepare_request, run, validate
 from recognition.preprocess import prepare as preprocess
 
 
+def _audiveris_cache_action(manifest, args, source_sha256):
+    """Return ('reuse'|'refresh', changed_versions) for an existing Audiveris raw.
+
+    Source/settings mismatches still reject reuse explicitly. Pipeline version
+    changes only invalidate the cache: retries of an old raw must run the current
+    pipeline and replace that cache after the new attempt passes validation.
+    """
+    if manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest.get("sourceSha256") != source_sha256:
+        raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, music font, or clef pipeline")
+    versions = {
+        "clefTimelineVersion": CLEF_TIMELINE_SCHEMA_VERSION,
+        "pitchRuleVersion": PITCH_RULE_VERSION,
+        "clefScanVersion": CLEF_SCAN_VERSION,
+        "fontDetectorVersion": CLEF_FONT_DETECTOR_VERSION,
+        "musicxmlTimelineVersion": MUSICXML_TIMELINE_VERSION,
+    }
+    changed = [name for name, expected in versions.items() if manifest.get(name) != expected]
+    return ("refresh" if changed else "reuse"), changed
+
+
+def _publish_attempt(attempt, raw, replace_existing):
+    """Atomically publish a validated attempt, optionally replacing a stale raw."""
+    if not replace_existing:
+        attempt.rename(raw)
+        return
+    # Keep the old cache intact while the new attempt is still running; only move
+    # the validated directory into place, and restore the backup if the swap fails.
+    backup = raw.with_name(raw.name + ".replaced-" + uuid.uuid4().hex)
+    raw.rename(backup)
+    try:
+        attempt.rename(raw)
+    except OSError:
+        if not raw.exists() and backup.exists():
+            backup.rename(raw)
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
+
+
 def recognize(args, started):
     raw, source = prepare_request(args)
     if source is None:
         raise PipelineError("invalid-recognize-request", "--extension is required for recognize")
-    # 已有 raw 目录说明这个源识别成功过：先校验，能复用就不重跑。
+    reuse = False
+    replace_existing = False
+    # 已有 raw 目录说明这个源识别成功过：设置一致且流水线版本未变时直接复用。
     if raw.exists():
         # 强制识别目录必须为空：调用方要的是一次全新的区域识别。
         if args.raw is not None:
@@ -47,19 +88,24 @@ def recognize(args, started):
         # 不同引擎的 raw 不能互相复用：先核对 manifest 的引擎种类，再按引擎校验产物。
         if manifest.get("engineKind", "audiveris") != args.engine:
             raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different recognition engine")
+        source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
         if args.engine == "copisteria":
             from recognition.copisteria_adapter import ENGINE_NAME, detector_name
             from recognition.copisteria_validation import validate_copisteria
             validate_copisteria(raw)
-        else:
-            validate(raw)
-        source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
-        # 引擎、预处理方式或源文件哈希变了就不能复用，否则产物口径不一致。
-        if args.engine == "copisteria":
+            # 引擎、预处理方式或源文件哈希变了就不能复用，否则产物口径不一致。
             if manifest.get("preprocessing", "none") != args.preprocess or manifest.get("sourceSha256") != source_sha256 or manifest.get("engine") != ENGINE_NAME or manifest.get("copisteriaDetector") != detector_name():
                 raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, or Copisteria engine settings")
-        elif manifest.get("preprocessing", "none") != args.preprocess or manifest.get("musicFamilyRequested", "bravura") != args.music_family or manifest.get("clefTimelineVersion") != CLEF_TIMELINE_SCHEMA_VERSION or manifest.get("pitchRuleVersion") != PITCH_RULE_VERSION or manifest.get("clefScanVersion") != CLEF_SCAN_VERSION or manifest.get("fontDetectorVersion") != CLEF_FONT_DETECTOR_VERSION or manifest.get("musicxmlTimelineVersion") != MUSICXML_TIMELINE_VERSION or manifest["sourceSha256"] != source_sha256:
-            raise PipelineError("recognition-settings-mismatch", "Cannot reuse recognition with a different source, preprocessing mode, music font, or clef pipeline")
+            reuse = True
+        else:
+            action, changed_versions = _audiveris_cache_action(manifest, args, source_sha256)
+            if action == "refresh":
+                replace_existing = True
+                print("Recognition pipeline changed (" + ", ".join(changed_versions) + "); re-running instead of reusing cached raw", flush=True)
+            else:
+                validate(raw)
+                reuse = True
+    if reuse:
         # 复用也打一行日志，方便排查这次任务为什么这么快。
         print("Reusing previously validated recognition for this immutable source")
     else:
@@ -90,7 +136,7 @@ def recognize(args, started):
             from recognition.copisteria_validation import validate_copisteria
             recognize_page(args, attempt, source, started)
             validate_copisteria(attempt)
-            attempt.rename(raw)
+            _publish_attempt(attempt, raw, replace_existing)
             return
         # Audiveris 是默认引擎；本机运行时装在仓库外，开发布局仍在 .tools 下。
         app = args.audiveris_root or args.root / ".tools" / "audiveris" / "Audiveris"
@@ -153,6 +199,16 @@ def recognize(args, started):
             print(f"font clef detector skipped: {error}", flush=True)
         # 候选接受/待确认由门禁统一决定，时间轴只读取显式 active 标志。
         apply_candidate_policy(clef_candidates)
+        # 被已接受强谱号候选取代的伪和弦必须先从派生 notes 原子移除，再建时间轴、
+        # 重算音高和写入校对快照；只带 supersedes 证据的 accepted 候选参与，
+        # 原始 engine-notes-1.json 与 OMR 保持不变，清理记录写入 data["glyphArtifacts"]。
+        glyph_artifacts = remove_accepted_glyph_artifacts(notes_data, clef_candidates)
+        if glyph_artifacts:
+            print(
+                "clef glyph artifacts removed: chords=" + str([item["chordId"] for item in glyph_artifacts])
+                + " heads=" + str(sorted(inter_id for item in glyph_artifacts for inter_id in item["interIds"])),
+                flush=True,
+            )
         # 统一谱号时间轴：引擎谱号、视觉候选和人工事件合成后，音高由 PitchResolver 精算。
         clef_timeline = build_clef_timeline(notes_data, clef_candidates)
         resolution = resolve_note_pitches(notes_data, clef_timeline)
@@ -173,7 +229,7 @@ def recognize(args, started):
         clef_notices = clef_warnings(clef_candidates) + review_warnings(review)
         # 可选的大模型谱号抽查：只往 warnings 里加提示，不改音高；默认关闭。
         notes["warnings"] = list(notes.get("warnings", [])) + clef_notices + review_clefs(notes, attempt / "recognition.png")
-        (attempt / "clef-diagnostics.json").write_text(json.dumps({"schemaVersion": 1, "timeline": clef_timeline, "review": review, "resolution": resolution, "diagnostics": clef_diagnostics, "fontDetections": font_detections, "fontConflicts": font_conflicts}, ensure_ascii=False), encoding="utf-8")
+        (attempt / "clef-diagnostics.json").write_text(json.dumps({"schemaVersion": 1, "timeline": clef_timeline, "review": review, "resolution": resolution, "diagnostics": clef_diagnostics, "fontDetections": font_detections, "fontConflicts": font_conflicts, "glyphArtifacts": notes.get("glyphArtifacts", [])}, ensure_ascii=False), encoding="utf-8")
         # 用统一 ClefTimeline 同步 MusicXML 预览：重写 clefOverride 音高并插入行中谱号。
         musicxml_report = apply_timeline_to_musicxml(
             attempt / "score.mxl",
@@ -191,4 +247,4 @@ def recognize(args, started):
         validate(attempt)
         # 记录 Audiveris 版本、预处理方式和耗时，写进 manifest。
         (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"musicxmlTimelineVersion":MUSICXML_TIMELINE_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
-        attempt.rename(raw)
+        _publish_attempt(attempt, raw, replace_existing)

@@ -158,6 +158,8 @@
     "historyCancelled": "Cancelled",
     "historyFailed": "Recognition failed",
     "historyPartial": "Partly ready",
+    "historyLayout": "Laying out",
+    "historyLayoutFailed": "Layout not ready",
     "historyMissing": "Record no longer available",
     "retryScore": "Retry recognition for {name}",
     "quietNote": "From reading to playing.",

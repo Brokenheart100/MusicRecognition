@@ -13,7 +13,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "runtime"))
 from clef.manual import apply_manual_timeline
-from recognition.pitch_validation import musicxml_root
+from recognition.pitch_validation import musicxml_root, validate_pitches
+from render.musicxml_timeline import MUSICXML_TIMELINE_VERSION
 
 
 def note(inter_id=1, chord_x=500.0, **overrides):
@@ -258,6 +259,44 @@ def write_engine_score(path, step="A", octave=4, with_clef=False):
         archive.writestr("score.xml", xml)
 
 
+def write_artifact_baseline(path):
+    """未套用时间轴的引擎基线：一枚伪和弦 + 一枚真实 A4，用于验证重算时重放清理。"""
+    xml = (
+        '<score-partwise><part id="P1"><measure number="1">'
+        '<note default-x="90"><pitch><step>C</step><octave>4</octave></pitch>'
+        '<duration>24</duration><voice>5</voice><type>half</type><staff>1</staff></note>'
+        '<note default-x="98"><chord /><pitch><step>E</step><octave>4</octave></pitch>'
+        '<duration>24</duration><voice>5</voice><type>half</type><staff>1</staff></note>'
+        '<note default-x="97"><chord /><pitch><step>G</step><octave>4</octave></pitch>'
+        '<duration>24</duration><voice>5</voice><type>half</type><staff>1</staff></note>'
+        '<note default-x="100"><pitch><step>A</step><octave>4</octave></pitch>'
+        '<duration>24</duration><voice>1</voice><type>half</type><staff>1</staff></note>'
+        '</measure></part></score-partwise>'
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("META-INF/container.xml", "<container><rootfile full-path=\"score.xml\"/></container>")
+        archive.writestr("score.xml", xml)
+
+
+def artifact_record():
+    notes = []
+    for inter_id, xml_x, step in ((31, 90, "C"), (32, 98, "E"), (33, 97, "G")):
+        notes.append({
+            "interId": inter_id, "chordId": 99, "part": 1, "xmlMeasure": "1",
+            "staff": 1, "staffInPart": 0, "voice": 5, "xmlX": xml_x,
+            "xmlExportOccurrences": 1, "chordX": 100.0, "step": step,
+            "alter": 0, "writtenOctave": 4, "octave": 4, "octaveShift": 0,
+            "nativeOctaveShift": 0, "engineAlter": 0, "grade": 0.2,
+        })
+    return {
+        "reason": "clef-glyph-misread", "staff": 1, "staffInPart": 0,
+        "kind": "treble", "candidateX": 92.0, "candidateScore": 0.78,
+        "chordId": 99, "interIds": [31, 32, 33],
+        "headGrades": [0.2, 0.2, 0.2], "coverage": [1.0, 1.0, 1.0],
+        "notes": notes,
+    }
+
+
 def create_recompute_job(base):
     job = base / "job"
     raw = job / "raw"
@@ -356,7 +395,7 @@ class PipelineRecomputeTests(unittest.TestCase):
             self.assertEqual(updated_note["clefOverride"], 1)
             self.assertNotIn("skipLabel", updated_note)
             self.assertEqual(updated["warnings"], ["octave-candidate-without-line:1"])
-            self.assertEqual(updated["musicxmlTimelineVersion"], 1)
+            self.assertEqual(updated["musicxmlTimelineVersion"], MUSICXML_TIMELINE_VERSION)
             staff = updated["clefTimeline"]["staves"][0]
             self.assertEqual(staff["centerY"], 135.5)
             events = staff["events"]
@@ -376,6 +415,39 @@ class PipelineRecomputeTests(unittest.TestCase):
             self.assertEqual((pitch.findtext("step"), pitch.findtext("alter"), pitch.findtext("octave")),
                              ("F", None, "6"))
             self.assertIn("clef recompute:", result.stdout)
+
+    def test_recompute_replays_artifact_cleanup_on_dirty_engine_baseline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = create_recompute_job(Path(temp))
+            raw = fixture["raw"]
+            notes_data = json.loads((raw / "notes-1.json").read_text(encoding="utf-8"))
+            notes_data["glyphArtifacts"] = [artifact_record()]
+            (raw / "notes-1.json").write_text(json.dumps(notes_data, ensure_ascii=False), encoding="utf-8")
+            write_artifact_baseline(raw / "timeline-base-score.mxl")
+            before = {str(path.relative_to(raw)): path.read_bytes()
+                      for path in sorted(raw.rglob("*")) if path.is_file()}
+            result = run_recompute(fixture)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            after = {str(path.relative_to(raw)): path.read_bytes()
+                     for path in sorted(raw.rglob("*")) if path.is_file()}
+            self.assertEqual(after, before)
+            updated = json.loads(fixture["output"].read_text(encoding="utf-8"))
+            self.assertEqual([note["interId"] for note in updated["notes"]], [1])
+            self.assertEqual(updated["headCount"], 1)
+            self.assertEqual(len(updated["glyphArtifacts"]), 1)
+            self.assertEqual((updated["notes"][0]["step"], updated["notes"][0]["writtenOctave"]),
+                             ("F", 6))
+            root = musicxml_root(fixture["job"] / "score-3.mxl")
+            pitches = root.findall(".//pitch")
+            self.assertEqual(len(pitches), 1)
+            self.assertEqual((pitches[0].findtext("step"), pitches[0].findtext("octave")), ("F", "6"))
+            rests = [note for note in root.findall(".//note") if note.find("rest") is not None]
+            self.assertEqual(len(rests), 1)
+            self.assertEqual((rests[0].findtext("duration"), rests[0].findtext("voice")), ("24", "5"))
+            clef = root.find(".//clef")
+            assert clef is not None
+            self.assertEqual((clef.findtext("sign"), clef.findtext("line")), ("G", "2"))
+            validate_pitches(updated, fixture["job"] / "score-3.mxl")
 
     def test_recompute_uses_engine_baseline_when_raw_score_is_already_patched(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -402,7 +474,7 @@ class PipelineRecomputeTests(unittest.TestCase):
             self.assertEqual((updated_note["step"], updated_note["alter"],
                               updated_note["writtenOctave"], updated_note["octave"]), ("F", 0, 6, 6))
             self.assertEqual(updated_note["clefOverride"], 1)
-            self.assertEqual(updated["musicxmlTimelineVersion"], 1)
+            self.assertEqual(updated["musicxmlTimelineVersion"], MUSICXML_TIMELINE_VERSION)
             root = musicxml_root(fixture["job"] / "score-3.mxl")
             pitch = root.find(".//pitch")
             assert pitch is not None

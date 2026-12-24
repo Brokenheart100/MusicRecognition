@@ -5,12 +5,14 @@
     <AspireIntegrationVersion>13.6.5</AspireIntegrationVersion>
     <EntityFrameworkCoreVersion>10.0.13</EntityFrameworkCoreVersion>
     <OpenTelemetryVersion>1.20.1</OpenTelemetryVersion>
+    <TickerQVersion>10.4.0</TickerQVersion>
   </PropertyGroup>
   <ItemGroup Label="Aspire integrations">
     <!-- Keep aligned with the AppHost SDK in global.json. -->
     <PackageVersion Include="Aspire.Hosting.Docker" Version="$(AspireIntegrationVersion)" />
     <PackageVersion Include="Aspire.Hosting.JavaScript" Version="$(AspireIntegrationVersion)" />
     <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="$(AspireIntegrationVersion)" />
+    <PackageVersion Include="Aspire.Hosting.Redis" Version="$(AspireIntegrationVersion)" />
     <!-- AddEFMigrations is currently shipped as a preview package aligned with Aspire 13.6.5. -->
     <PackageVersion Include="Aspire.Hosting.EntityFrameworkCore" Version="13.6.5-preview.1.26559.7" />
   </ItemGroup>
@@ -22,10 +24,10 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(EntityFrameworkCoreVersion)" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="$(EntityFrameworkCoreVersion)" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
-    <!-- Explicit direct dependency avoids Hangfire resolving vulnerable Newtonsoft.Json 11.x. -->
-    <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageVersion Include="Hangfire.AspNetCore" Version="1.8.25" />
-    <PackageVersion Include="Hangfire.PostgreSql" Version="1.21.1" />
+    <!-- 10.4.0 is the last stable release under MIT OR Apache-2.0; 10.5.0+ is source-available and requires a signed license certificate (execution is blocked without one). -->
+    <PackageVersion Include="TickerQ" Version="$(TickerQVersion)" />
+    <PackageVersion Include="TickerQ.Utilities" Version="$(TickerQVersion)" />
+    <PackageVersion Include="TickerQ.EntityFrameworkCore" Version="$(TickerQVersion)" />
   </ItemGroup>
   <ItemGroup Label="Telemetry">
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="$(OpenTelemetryVersion)" />
@@ -35,6 +37,10 @@
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="$(OpenTelemetryVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.11.0" />
+  </ItemGroup>
+  <ItemGroup Label="Caching and mapping">
+    <PackageVersion Include="Aspire.StackExchange.Redis.DistributedCaching" Version="$(AspireIntegrationVersion)" />
+    <PackageVersion Include="Riok.Mapperly" Version="4.3.1" />
   </ItemGroup>
   <ItemGroup Label="Tests">
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />

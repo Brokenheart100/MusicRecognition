@@ -5,8 +5,8 @@ namespace MusicRecognition.Application;
 // 识别任务（job）在应用层的状态记录，对应数据库里的任务表。
 // 一份多页 PDF 先生成一个父任务（ParentId 为空、PagesPrepared 表示是否已拆页），
 // 再拆出每页一个子任务（ParentId 指向父任务、PageNumber 是页码）；单页文件只有父任务。
-// 前后端都靠 State 判断进度；BackgroundId 是后台队列（Hangfire）的作业号，为空表示还没调度。
-// Application-owned state contracts. EF mapping, xmin and Hangfire are infrastructure concerns.
+// 前后端都靠 State 判断进度；BackgroundId 是后台调度器（TickerQ）的 ticker id，为空表示还没调度。
+// Application-owned state contracts. EF mapping, xmin and the job scheduler are infrastructure concerns.
 public sealed class ScoreJob
 {
     public Guid Id { get; set; }

@@ -25,16 +25,18 @@
 | 编辑状态     | @pinia/nuxt                     | 选中音符、未保存修改、撤销重做                           |
 | 交互工具     | @vueuse/nuxt                    | 尺寸监听、快捷键、设置；按需引入                         |
 | 业务 API     | ASP.NET Core 10                 | 任务、乐谱、校对与权威简谱规则                           |
-| 编排         | Aspire                          | 编排 Nuxt、API、Worker、数据库和存储，统一可观测性       |
+| 编排         | Aspire                          | 编排 Nuxt、API、Worker、PostgreSQL、Redis 和存储，统一可观测性 |
+| 缓存         | Redis + Aspire 集成             | 只读缓存已就绪的不可变修订；未命中或故障时回源 PostgreSQL |
+| 对象映射     | Mapperly                        | 构建期生成任务实体到接口 DTO 的映射，减少手写字段漂移     |
 | OMR          | Audiveris（隔离适配器）         | 复用印刷乐谱识别与批处理，不训练自有模型                 |
 | 交换格式     | MusicXML / MXL                  | 音符语义交换；同时保留原文件和 .omr                      |
 | 原谱预览     | PDF.js + SVG 标注层             | 图片输入也使用明确的页面坐标系                           |
 | PDF 加注     | 前端评估 pdf-lib                | PoC 允许使用 Python PDF 工具独立验证几何链路             |
 | 元数据       | PostgreSQL + EF Core            | 任务、版本、修订、标注，不把大文件塞入业务表             |
 | 文件         | 存储接口；本地目录起步          | 后续替换对象存储                                         |
-| 持久后台任务 | 评估 Hangfire + PostgreSQL 扩展 | PostgreSQL provider 属于社区扩展；落实版本兼容与恢复验证 |
+| 持久后台任务 | TickerQ 10.4.0 + EF Core（ticker schema） | 与业务共用 PostgreSQL；识谱与专用排版槽隔离，避免长识谱饿死短排版；固定开源版本（10.5.0+ 需要许可证证书） |
 
-不因为 AppHost 已引用 Redis 就把它列为必须运行的依赖；按实际缓存需求引入。先做单业务系统与独立 Worker，不提前拆分身份、乐谱、转换等微服务。
+Redis 只作为已就绪、不可变修订的只读缓存，不是事实来源；默认 30 分钟过期（`RevisionCache:TtlMinutes`），键只含任务 ID 和版本号，不存访问令牌、任务状态、权限或写入幂等数据。Redis 不可用时读取回源 PostgreSQL；一次失败后默认 15 秒内跳过缓存尝试（`RevisionCache:FailureBackoffSeconds`），健康检查报告 Degraded；没有配置 `ConnectionStrings:redis` 时退回空缓存，不阻断独立运行。先做单业务系统与独立 Worker，不提前拆分身份、乐谱、转换等微服务。
 
 PoC 是可替换的验证工具，不代表正式产品改用 Python；正式 C# 领域模型不依赖 PoC 工具。
 
@@ -154,4 +156,4 @@ A/B 需要相同样本、独立音高真值、漏检 / 误检、原图锚点偏�
 - MusicXML accidental：https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/accidental/
 - PDF.js：https://mozilla.github.io/pdf.js/
 - pdf-lib：https://pdf-lib.js.org/
-- Hangfire 社区扩展：https://www.hangfire.io/extensions.html
+- TickerQ 文档：https://tickerq.net/docs

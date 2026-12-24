@@ -302,8 +302,10 @@ button:disabled {
 .history-state.is-ready { color: #4d7c5f; }
 .history-state.is-processing,
 .history-state.is-queued,
-.history-state.is-cancelling { color: #5b6fa8; }
-.history-state.is-failed { color: #a75252; }
+.history-state.is-cancelling,
+.history-state.is-layout { color: #5b6fa8; }
+.history-state.is-failed,
+.history-state.is-layoutfailed { color: #a75252; }
 .history-state.is-cancelled,
 .history-state.is-partial,
 .history-state.is-missing { color: #8a8fa3; }

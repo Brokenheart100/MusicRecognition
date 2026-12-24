@@ -110,8 +110,10 @@ html.dark .file-mini {
 html.dark .file-text .history-state.is-ready { color: #8bbd9b; }
 html.dark .file-text .history-state.is-processing,
 html.dark .file-text .history-state.is-queued,
-html.dark .file-text .history-state.is-cancelling { color: #9aadd8; }
-html.dark .file-text .history-state.is-failed { color: #d99a9a; }
+html.dark .file-text .history-state.is-cancelling,
+html.dark .file-text .history-state.is-layout { color: #9aadd8; }
+html.dark .file-text .history-state.is-failed,
+html.dark .file-text .history-state.is-layoutfailed { color: #d99a9a; }
 html.dark .file-text .history-state.is-cancelled,
 html.dark .file-text .history-state.is-partial,
 html.dark .file-text .history-state.is-missing { color: #9aa3b8; }
