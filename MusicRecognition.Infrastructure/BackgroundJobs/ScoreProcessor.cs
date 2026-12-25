@@ -37,18 +37,36 @@ public sealed class ScoreProcessor(ScoreDb db, IRecognitionEngine engine, IScore
         // 开启日志作用域（scope）：这一行之后的所有日志自动带上乐谱名。
         using var logScope = logger.BeginScope(context.Scope());
         var name = context.ScoreName;
-        // 用户已请求取消：不再识谱，只把状态收尾成“已取消”就返回。
-        if (job.CancelRequested)
+        // TickerQ 入库后会立即派发，而调度器随后还要回填 BackgroundId（只改这一列，但会推进 xmin）。
+        // 如果本任务刚好在这两步之间读到了旧行版本，首次 SaveChanges 会误报并发冲突；
+        // 重新读取后按最新状态再判断一次即可，真正的终态/取消仍会被下面的分支拦住。
+        const int maxClaimAttempts = 3;
+        for (var claimAttempt = 1; ; claimAttempt++)
         {
-            // 只有“正在取消”才推进到终态，避免把别的状态误改。
-            if (job.State == "Cancelling") { job.State = "Cancelled"; job.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(shutdown); }
-            logger.LogInformation("🛑 {ScoreName}：已收到取消请求，跳过识谱（任务 {ScoreId}）", name, id);
-            return;
+            // 用户已请求取消：不再识谱，只把状态收尾成“已取消”就返回。
+            if (job.CancelRequested)
+            {
+                // 只有“正在取消”才推进到终态，避免把别的状态误改。
+                if (job.State == "Cancelling") { job.State = "Cancelled"; job.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(shutdown); }
+                logger.LogInformation("🛑 {ScoreName}：已收到取消请求，跳过识谱（任务 {ScoreId}）", name, id);
+                return;
+            }
+            // 已经是终态（完成/失败/已取消）就跳过：迟到的重试不能把好结果改坏。
+            if (job.State is "Ready" or "Failed" or "Cancelled") { logger.LogInformation("✅ {ScoreName}：识谱已处于终态 {State}，跳过过期的重复执行（任务 {ScoreId}）", name, job.State, id); return; }
+            // 标记“处理中”、累计尝试次数，并清空上次的错误码与错误信息。
+            job.State = "Processing"; job.Attempts++; job.ErrorCode = null; job.ErrorMessage = null; job.UpdatedAt = DateTimeOffset.UtcNow;
+            try
+            {
+                await db.SaveChangesAsync(shutdown);
+                break;
+            }
+            // 只丢弃陈旧跟踪状态并重读；不把任务标成失败，TickerQ 也无需因此重试。
+            catch (DbUpdateConcurrencyException) when (claimAttempt < maxClaimAttempts)
+            {
+                db.ChangeTracker.Clear();
+                job = await db.Jobs.SingleAsync(j => j.Id == id, shutdown);
+            }
         }
-        // 已经是终态（完成/失败/已取消）就跳过：迟到的重试不能把好结果改坏。
-        if (job.State is "Ready" or "Failed" or "Cancelled") { logger.LogInformation("✅ {ScoreName}：识谱已处于终态 {State}，跳过过期的重复执行（任务 {ScoreId}）", name, job.State, id); return; }
-        // 标记“处理中”、累计尝试次数，并清空上次的错误码与错误信息。
-        job.State = "Processing"; job.Attempts++; job.ErrorCode = null; job.ErrorMessage = null; job.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(shutdown);
         // 从开始到结束计时，日志统一用毫秒，方便看每一步慢在哪。
         var stopwatch = Stopwatch.StartNew();
         // 开工日志：记录格式、预处理开关（None 显示“关闭”）和第几次尝试。

@@ -24,6 +24,38 @@ class OctaveEvidenceError(RuntimeError):
     code = 'octave-evidence-ambiguous'
 
 
+# 同一符头同时落在方向相反的已确认八度线内；属于证据冲突，不是源文件损坏。
+# 继承 ValueError 以兼容既有调用方对输入/证据冲突的捕获方式。
+class OctaveConflictError(ValueError):
+    code = 'octave-evidence-ambiguous'
+
+
+OCTAVE_CONFLICT_PREFIX = 'conflicting-octave-shift:'
+OCTAVE_RECOVERY_IGNORED_MODE = 'ignored-conflicts'
+
+
+def ignore_octave_conflicts(data, reason='engine-conflict', applied=False):
+    """临时降级：把八度冲突降为警告，保留当前八度值并继续产出整页标注。
+
+    applied=True 表示已应用物理恢复结果，只容忍引擎的旧冲突标记；
+    applied=False 表示保留引擎原生八度，不应用任何尚未确认的恢复结果。
+    """
+    unsupported = list(data.get('unsupported') or [])
+    conflicts = list(dict.fromkeys(str(item) for item in unsupported if str(item).startswith(OCTAVE_CONFLICT_PREFIX)))
+    data['unsupported'] = [item for item in unsupported if not str(item).startswith(OCTAVE_CONFLICT_PREFIX)]
+    warnings = data.setdefault('warnings', [])
+    for item in conflicts:
+        warning = 'octave-conflict-ignored:' + item.rsplit(':', 1)[-1]
+        if warning not in warnings:
+            warnings.append(warning)
+    marker = 'octave-recovery-ignored:' + reason
+    if marker not in warnings:
+        warnings.append(marker)
+    data['octaveRecovery'] = {'mode': OCTAVE_RECOVERY_IGNORED_MODE, 'reason': reason,
+                              'applied': bool(applied), 'conflicts': conflicts}
+    return data
+
+
 # 输入识别结果 JSON、识别用图片和输出路径，
 # 产出八度修复清单：每条接受/拒绝的虚线及其证据。
 # 这个函数不会改动 notes 数据，只写证据文件。
@@ -158,9 +190,9 @@ def apply_to_notes(data, evidence):
         spans = [span for span in evidence["repairs"] if span["staff"] == note["staff"] and span["x1"] <= note["chordX"] <= span["x2"]]
         # 每 7 个数字音级算一个八度，ALTA 加、BASSA 减。
         shifts = {(span["value"]-1)//7 * (1 if span["kind"] == "ALTA" else -1) for span in spans}
-        # 同一个符头被两条方向矛盾的线覆盖，无法判断，报错让人看。
+        # 同一个符头被两条方向矛盾的线覆盖，无法判断；由调用方决定降级还是失败。
         if len(shifts) > 1:
-            raise ValueError(f"Conflicting octave spans for head {note['interId']}")
+            raise OctaveConflictError(f"Conflicting octave spans for head {note['interId']}")
         # 实际发声音高 = 谱面写出的八度 + 恢复出的偏移。
         note["octaveShift"] = next(iter(shifts), 0)
         note["octave"] = note["writtenOctave"] + note["octaveShift"]

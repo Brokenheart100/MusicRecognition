@@ -14,7 +14,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/runtime'))
 from recognition.pitch_validation import validate_pitches
-from recognition.octaves import recover, apply_to_notes, OctaveRecoveryUnavailable, OctaveEvidenceError
+from recognition.octaves import recover, apply_to_notes, ignore_octave_conflicts, OctaveRecoveryUnavailable, OctaveEvidenceError, OctaveConflictError
 
 
 class PitchValidationTests(unittest.TestCase):
@@ -145,6 +145,47 @@ class PitchValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_pitches(data, self.path)
 
+    def test_engine_conflict_falls_back_to_native_octave_with_warning(self):
+        self.xml(octaves=(5,))
+        data = {'headCount': 1, 'octaveShifts': [{'id': 99}], 'unsupported': ['conflicting-octave-shift:1'], 'warnings': [],
+                'notes': [dict(interId=1, part=1, measure=1, xmlMeasure='1', staffInPart=0, xmlX=100, step='A', alter=0,
+                               octave=3, writtenOctave=4, octaveShift=-1, voice=1)]}
+        with self.assertRaises(ValueError):
+            validate_pitches(copy.deepcopy(data), self.path)
+        ignored = ignore_octave_conflicts(data, 'engine-conflict', applied=False)
+        result = validate_pitches(ignored, self.path)
+        self.assertEqual(result['matchedMusicXmlNotes'], 1)
+        self.assertEqual(ignored['unsupported'], [])
+        self.assertEqual(ignored['warnings'], ['octave-conflict-ignored:1', 'octave-recovery-ignored:engine-conflict'])
+        self.assertEqual(ignored['octaveRecovery'], {'mode': 'ignored-conflicts', 'reason': 'engine-conflict',
+                                                      'applied': False, 'conflicts': ['conflicting-octave-shift:1']})
+        self.assertEqual((ignored['notes'][0]['octaveShift'], ignored['notes'][0]['octave']), (-1, 3))
+
+    def test_recovered_engine_conflict_only_tolerates_changed_heads(self):
+        def write_xml(first, second):
+            with zipfile.ZipFile(self.path, 'w') as archive:
+                archive.writestr('META-INF/container.xml', '<container><rootfile full-path="score.xml"/></container>')
+                archive.writestr('score.xml', f'<score-partwise><part id="P1"><measure number="1">'
+                    f'<note default-x="100"><pitch><step>A</step><octave>{first}</octave></pitch><voice>1</voice><staff>1</staff></note>'
+                    f'<note default-x="200"><pitch><step>A</step><octave>{second}</octave></pitch><voice>1</voice><staff>1</staff></note>'
+                    '</measure></part></score-partwise>')
+        write_xml(5, 4)
+        common = dict(part=1, measure=1, xmlMeasure='1', staffInPart=0, staff=1, step='A', alter=0, voice=1)
+        data = {'headCount': 2, 'octaveShifts': [{'id': 99}], 'unsupported': ['conflicting-octave-shift:1'], 'warnings': [],
+                'octaveRepair': {'repairs': [dict(id=1, staff=1, kind='ALTA', x1=80, x2=120, value=8)]},
+                'notes': [dict(common, interId=1, xmlX=100, chordX=100, octave=5, writtenOctave=4, octaveShift=1, nativeOctaveShift=0),
+                          dict(common, interId=2, xmlX=200, chordX=200, octave=4, writtenOctave=4, octaveShift=0, nativeOctaveShift=0)]}
+        with self.assertRaises(ValueError):
+            validate_pitches(copy.deepcopy(data), self.path)
+        ignored = ignore_octave_conflicts(data, 'engine-conflict', applied=True)
+        result = validate_pitches(ignored, self.path)
+        self.assertEqual(result['matchedMusicXmlNotes'], 2)
+        self.assertTrue(ignored['octaveRecovery']['applied'])
+        # 未受恢复影响的符头仍严格校验八度：把第二个音改成 A6 后必须失败。
+        write_xml(5, 6)
+        with self.assertRaises(ValueError):
+            validate_pitches(ignored, self.path)
+
 
 class OctaveRecoveryTests(unittest.TestCase):
     def synthetic_evidence(self, root, staves, line_y=30, hook=False):
@@ -229,6 +270,15 @@ class OctaveRecoveryTests(unittest.TestCase):
         evidence = {'repairs': [dict(staff=1,x1=75,x2=125,value=15,kind='ALTA')], 'rejected': []}
         result = apply_to_notes(copy.deepcopy(data), evidence)
         self.assertEqual([n['octave'] for n in result['notes']], [4,6,4,4])
+
+    def test_opposite_overlapping_spans_raise_octave_conflict(self):
+        data = {'warnings': [], 'notes': [dict(staff=1, chordX=100, octaveShift=0, writtenOctave=4, octave=4, interId=7)]}
+        evidence = {'repairs': [dict(staff=1, x1=75, x2=125, value=8, kind='ALTA'),
+                                dict(staff=1, x1=80, x2=120, value=8, kind='BASSA')], 'rejected': []}
+        with self.assertRaises(OctaveConflictError) as caught:
+            apply_to_notes(data, evidence)
+        self.assertIsInstance(caught.exception, ValueError)
+        self.assertEqual(caught.exception.code, 'octave-evidence-ambiguous')
 
 
 if __name__ == '__main__':

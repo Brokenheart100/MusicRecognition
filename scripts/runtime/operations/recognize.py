@@ -28,7 +28,7 @@ from clef.timeline_evidence import build_clef_timeline
 from clef.timeline_model import CLEF_TIMELINE_SCHEMA_VERSION
 from recognition.music_font import AUDIVERIS_MUSIC_FAMILY_QNAME, resolve_font as resolve_music_font
 from render.musicxml_timeline import MUSICXML_TIMELINE_VERSION, apply_timeline_to_musicxml
-from recognition.octaves import apply_to_notes, recover as recover_octaves
+from recognition.octaves import OctaveConflictError, OctaveEvidenceError, apply_to_notes, ignore_octave_conflicts, recover as recover_octaves
 from recognition.pdf_geometry import prepare_pdf, read_page
 from clef.pitch_resolver import PITCH_RULE_VERSION, resolve_note_pitches
 from operations.common import PipelineError, prepare_request, run, validate
@@ -215,9 +215,21 @@ def recognize(args, started):
         notes_data["clefTimeline"] = clef_timeline
         notes_path.write_text(json.dumps(notes_data, ensure_ascii=False), encoding="utf-8")
         # 从图像里找八度虚线证据，恢复 Audiveris 漏掉的高低八度。
-        evidence = recover_octaves(notes_path, attempt / "recognition.png", attempt / "octave-repairs.json")
-        # 把有证据的八度修复写回音符；没证据的音保持不变。
-        notes = apply_to_notes(json.loads(notes_path.read_text(encoding="utf-8")), evidence)
+        # 临时降级：Audiveris 已报 conflicting-octave-shift，或恢复流程无法判定时，不拦整页。
+        # 恢复成功则保留已应用的物理结果；恢复失败则退回引擎原生八度。冲突改写为警告，后续再修八度算法。
+        engine_conflicts = [item for item in notes_data.get("unsupported", []) if str(item).startswith("conflicting-octave-shift:")]
+        try:
+            evidence = recover_octaves(notes_path, attempt / "recognition.png", attempt / "octave-repairs.json")
+            # 把有证据的八度修复写回音符；没证据的音保持不变。
+            notes = apply_to_notes(json.loads(notes_path.read_text(encoding="utf-8")), evidence)
+        except (OctaveConflictError, OctaveEvidenceError) as error:
+            reason = "recovery-conflict" if isinstance(error, OctaveConflictError) else "evidence-ambiguous"
+            notes = ignore_octave_conflicts(json.loads(notes_path.read_text(encoding="utf-8")), reason, applied=False)
+            print(f"octave recovery ignored ({reason}): {error}", flush=True)
+        else:
+            if engine_conflicts:
+                notes = ignore_octave_conflicts(notes, "engine-conflict", applied=True)
+                print(f"octave conflicts tolerated after recovery: {engine_conflicts}", flush=True)
         # 证据不足的谱号候选：给其后、到下一个已知谱号前的音符打 skipLabel；
         # C# 不把这些音放进校对快照，PDF 和界面都不标注它们，其余音符照常标注。
         skipped = suppress_uncertain_notes(notes, clef_candidates)

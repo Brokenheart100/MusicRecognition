@@ -36,12 +36,39 @@ def musicxml_pitches(path):
         for note in musicxml_root(path).findall(".//note") if (pitch := note.find("pitch")) is not None)
 
 
+# 临时降级模式：八度恢复失败或引擎已报冲突时，整页继续产出，只放宽受影响符头的八度对账。
+def _ignored_octave_mode(data):
+    recovery = data.get("octaveRecovery")
+    return isinstance(recovery, dict) and recovery.get("mode") == "ignored-conflicts"
+
+
+def _tolerated_octave_heads(data):
+    """返回降级模式下放宽八度比对的符头；音名、升降、声部与坐标仍然严格校验。"""
+    recovery = data.get("octaveRecovery")
+    if not isinstance(recovery, dict) or recovery.get("mode") != "ignored-conflicts":
+        return set()
+    tolerated = set()
+    for item in recovery.get("conflicts") or []:
+        parts = str(item).split(":")
+        if len(parts) > 1 and parts[1].isdigit():
+            tolerated.add(int(parts[1]))
+    if recovery.get("applied"):
+        # 已应用物理恢复的符头，其八度由 octaveRepair 证据自洽性校验负责；这里不再拿旧引擎八度卡它。
+        for note in data.get("notes") or []:
+            native = note.get("nativeOctaveShift")
+            if native is not None and note.get("octaveShift") != native:
+                tolerated.add(note["interId"])
+    return tolerated
+
+
 # 校验主入口，返回一份对账报告；bindings 可选，用来把 XML 元素和符头配对；
 # xml_root 允许调用方传入已解析的 XML，避免重复读盘。
 def validate_pitches(data, mxl, bindings=None, xml_root=None, allow_missing_assigned=False):
     notes = data["notes"]
-    # 有八度候选却没做过线证据恢复，说明流程顺序不对，拒绝。
-    if data.get("octaveShifts") and "octaveRepair" not in data:
+    ignored_octave_mode = _ignored_octave_mode(data)
+    tolerated_octave_heads = _tolerated_octave_heads(data)
+    # 有八度候选却没做过线证据恢复，说明流程顺序不对，拒绝；临时降级模式保留原生八度则放行。
+    if data.get("octaveShifts") and "octaveRepair" not in data and not ignored_octave_mode:
         raise ValueError("Octave candidates require source-line recovery in the runtime pipeline")
     # 每个符头都必须能由已确认的虚线解释：
     # 覆盖它的虚线要么没有，要么恰好一条且方向一致，否则报错。
@@ -109,7 +136,8 @@ def validate_pitches(data, mxl, bindings=None, xml_root=None, allow_missing_assi
             row = []
             for index, n in enumerate(heads):
                 base_step, base_alter, base_octave = written_pitch(n)
-                if base_step == step and base_alter == alter and n["voice"] in (0, voice) and octave in {base_octave, base_octave + n.get("nativeOctaveShift", n["octaveShift"])}:
+                allowed_octave = octave in {base_octave, base_octave + n.get("nativeOctaveShift", n["octaveShift"])}
+                if base_step == step and base_alter == alter and n["voice"] in (0, voice) and (allowed_octave or n["interId"] in tolerated_octave_heads):
                     row.append(index)
             edges.append(row)
         # A chord may contain the same pitch class in different octaves. Find a

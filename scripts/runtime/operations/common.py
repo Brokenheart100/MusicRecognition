@@ -7,7 +7,7 @@ import json
 import subprocess
 from PIL import Image
 
-from recognition.octaves import OctaveEvidenceError, OctaveRecoveryUnavailable
+from recognition.octaves import OctaveConflictError, OctaveEvidenceError, OctaveRecoveryUnavailable
 from recognition.pdf_geometry import PdfInputError
 from recognition.pitch_validation import validate_pitches
 from recognition.preprocess import IDENTITY, PreprocessingUnavailable
@@ -97,7 +97,7 @@ def prepare_request(args):
 
 def error_code(error):
     """把异常翻译成与旧流水线一致的稳定错误码。"""
-    if isinstance(error, (PipelineError, PdfInputError, OctaveRecoveryUnavailable, OctaveEvidenceError)):
+    if isinstance(error, (PipelineError, PdfInputError, OctaveRecoveryUnavailable, OctaveEvidenceError, OctaveConflictError)):
         return error.code
     if isinstance(error, PreprocessingUnavailable):
         return "preprocessing-unavailable"
