@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MusicRecognition.Application;
@@ -23,10 +24,52 @@ public sealed class ScoreRepository(ScoreDb db, ILogger<ScoreRepository> logger)
     // 取出多页文档的全部逐页子任务，并按页码排好序。
     public Task<ScoreJob[]> FindPagesAsync(Guid parentId, CancellationToken ct) => db.Jobs.Where(j => j.ParentId == parentId).OrderBy(j => j.PageNumber).ToArrayAsync(ct);
     // 一次性查出逐页任务的展示信息，省得前端逐页再查一次。
-    public Task<PageJobView[]> PageViewsAsync(Guid parentId, CancellationToken ct) => db.Jobs.AsNoTracking().Where(j => j.ParentId == parentId).OrderBy(j => j.PageNumber)
-        .Select(j => new PageJobView(j.PageNumber, j.Id, j.State, j.CurrentRevision, j.ErrorCode,
-            // 每页当前修订的导出状态用子查询现算，取不到就返回空。
-            db.Revisions.Where(r => r.JobId == j.Id && r.Version == j.CurrentRevision).Select(r => r.State).FirstOrDefault())).ToArrayAsync(ct);
+    // 每页的导出状态和标注总数在同一条 SQL 里从当前修订取回；jsonb_array_length 由 PostgreSQL
+    // 直接计算 notes 数组长度，不把上百 KB 的快照正文加载进内存。没有当前修订时两项为 null。
+    public async Task<PageJobView[]> PageViewsAsync(Guid parentId, CancellationToken ct)
+    {
+        // 使用当前 DbContext 的连接；如果连接尚未打开，用完由这里负责关闭，避免影响同一作用域的其它查询。
+        var connection = db.Database.GetDbConnection();
+        var shouldClose = connection.State != ConnectionState.Open;
+        if (shouldClose) await connection.OpenAsync(ct);
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT j."PageNumber", j."Id", j."State", j."CurrentRevision", j."ErrorCode",
+                       r."State",
+                       CASE WHEN r."Snapshot" IS NOT NULL AND jsonb_typeof(r."Snapshot" -> 'notes') = 'array'
+                            THEN jsonb_array_length(r."Snapshot" -> 'notes') END
+                FROM "Jobs" AS j
+                LEFT JOIN "Revisions" AS r ON r."JobId" = j."Id" AND r."Version" = j."CurrentRevision"
+                WHERE j."ParentId" = @parentId
+                ORDER BY j."PageNumber"
+                """;
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "@parentId";
+            parameter.Value = parentId;
+            command.Parameters.Add(parameter);
+            using var reader = await command.ExecuteReaderAsync(ct);
+            var pages = new List<PageJobView>();
+            while (await reader.ReadAsync(ct))
+            {
+                pages.Add(new PageJobView(
+                    reader.GetInt32(0),
+                    reader.GetGuid(1),
+                    reader.GetString(2),
+                    reader.GetInt32(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4),
+                    reader.IsDBNull(5) ? null : reader.GetString(5),
+                    // 标注总数：快照的 notes 是数组时返回长度，没有修订或没有 notes 字段时为 null。
+                    reader.IsDBNull(6) ? null : reader.GetInt32(6)));
+            }
+            return [.. pages];
+        }
+        finally
+        {
+            if (shouldClose) await connection.CloseAsync();
+        }
+    }
     // 把新对象挂到变更跟踪器，真正写库要等 SaveAsync。
     public void Add(ScoreJob job) => db.Add(job);
     public void Add(ScoreRevision revision) => db.Add(revision);

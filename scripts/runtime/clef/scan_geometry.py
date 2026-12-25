@@ -7,6 +7,8 @@ from clef.gate import AUTO_ACCEPT_SCORE
 # 候选几何/模板阈值集中在这里；警告前缀自动接受线在 clef_gate。
 SCORE_MIN = 0.60
 TEMPLATE_GRADE = 0.65
+# 一页一个高把握谱号都没有时（例如引擎把该页字体整体判分偏低），用这个下限兜底选模板。
+TEMPLATE_FALLBACK_GRADE = 0.50
 CONFIRM_CONFIDENCE = 0.85
 MAX_PER_TEMPLATE = 8
 MAX_CANDIDATES = 40
@@ -14,8 +16,12 @@ MIN_CLEF_HEIGHT = 2.2
 MAX_CLEF_HEIGHT = 7.5
 CLEF_CENTER_TOLERANCE = 0.60
 TEMPLATE_GRADE_MARGIN = 0.05
+# 窄体高音谱号（如本页 45x135 的原生谱号）宽高比约 0.33；旧下限 0.35 会把整类模板
+# 连同正确的小号换谱号候选一起拒绝。0.25 仍能挡住符干/小节线一类的细长误匹配。
+MIN_CLEF_WIDTH_RATIO = 0.25
+MAX_CLEF_WIDTH_RATIO = 1.2
 SCALES = (0.65, 0.75, 0.85, 0.95, 1.0, 1.05, 1.15)
-VERSION = 3
+VERSION = 4
 KIND_NAMES = {"treble": "高音谱号", "bass": "低音谱号", "alto": "中音谱号", "tenor": "次中音谱号", "baritone": "上低音谱号"}
 
 def _number(value, default=0.0):
@@ -203,7 +209,7 @@ def _append_candidate(found, data, band, kind, score, x, y, w, h, interline, dia
         return reject("off_staff_center")
     if not (MIN_CLEF_HEIGHT * interline <= h <= MAX_CLEF_HEIGHT * interline):
         return reject("height_out_of_range")
-    if not (0.35 * h <= w <= 1.2 * h):
+    if not (MIN_CLEF_WIDTH_RATIO * h <= w <= MAX_CLEF_WIDTH_RATIO * h):
         return reject("width_out_of_range")
     if not (band["left"] - interline <= x <= band["right"] + interline):
         return reject("outside_staff_horizontal")

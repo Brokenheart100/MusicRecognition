@@ -7,7 +7,7 @@ using MusicRecognition.Application.Models;
 
 namespace MusicRecognition.Api.Endpoints;
 
-// 本机管理设置接口：保存谱号模型复核的开关、接口地址、模型名和密钥。
+// 本机管理设置接口：保存谱号模型复核与漏认扫描的开关、接口地址、模型名和密钥。
 // 这里没有登录体系，所以只允许回环地址访问：远程浏览器不能读，也不能把已有密钥导走。
 // 前端通过 Nuxt 的服务端代理访问；代理自己也要做同样的本机检查。
 internal static class SettingsEndpoints
@@ -51,7 +51,9 @@ internal static class SettingsEndpoints
             if (update.Enabled && (baseUrl.Length == 0 || model.Length == 0 || apiKey.Length == 0))
                 throw new RequestFailure(400, "settings-incomplete", "开启谱号模型复核前，请填写接口地址、模型名和 API 密钥。");
 
-            var saved = new RecognitionSettings(update.Enabled, baseUrl, apiKey, model, session);
+            // 旧前端不提交漏认扫描字段时保留原值；新前端显式提交 true/false。
+            var scanMissedClefs = update.ScanMissedClefs ?? current?.ScanMissedClefs ?? false;
+            var saved = new RecognitionSettings(update.Enabled, baseUrl, apiKey, model, session, scanMissedClefs);
             await store.SaveAsync(saved, ct);
             return Results.Ok(View(saved));
         }).WithName("UpdateRecognitionSettings").Produces<RecognitionSettingsView>(200);
@@ -95,5 +97,5 @@ internal static class SettingsEndpoints
     }
 
     private static RecognitionSettingsView View(RecognitionSettings settings) =>
-        new(settings.Enabled, settings.BaseUrl, settings.Model, settings.HasApiKey, settings.Session, LocalOnly: true);
+        new(settings.Enabled, settings.BaseUrl, settings.Model, settings.HasApiKey, settings.Session, true, settings.ScanMissedClefs);
 }

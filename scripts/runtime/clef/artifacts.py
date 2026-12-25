@@ -20,8 +20,10 @@ NOTEHEAD_OVERLAP = 0.25
 GLYPH_ARTIFACT_HEAD_GRADE_MAX = 0.5
 # 候选框必须几乎完整包住每枚符头。本页边缘符头 20/21 宽被覆盖，约 0.95。
 GLYPH_ARTIFACT_COVERAGE_MIN = 0.85
-# 只有至少两枚符头组成的同一个和弦才按“谱号被拆成和弦”处理；
-# 孤立的低分符头仍按真实音符保护，避免放宽 near-notehead 检查。
+# 默认只有至少两枚符头组成的同一个和弦才按“谱号被拆成和弦”处理；
+# 孤立的低分符头仍按真实音符保护。经模型紧图确认的高瘦候选可额外允许压住
+# 一枚完全在框内、grade 仍低于 0.5 的孤立伪符头（例如小号谱号的顶部被误认成符头）；
+# 真实音符通常 0.7+，双音/和弦仍走原来的整和弦规则。
 GLYPH_ARTIFACT_MIN_HEADS = 2
 GLYPH_ARTIFACT_REASON = "clef-glyph-misread"
 
@@ -102,11 +104,14 @@ def _overlap_area(bounds, x, y, w, h):
     return (right - left) * (bottom - top)
 
 
-def classify_glyph_artifact_overlap(data, staff, x, y, w, h, interline=0.0):
+def classify_glyph_artifact_overlap(data, staff, x, y, w, h, interline=0.0,
+                                    allow_single_head=False):
     """若候选压到的全部符头都属于同一个低置信伪和弦，返回取代证据，否则 None。
 
     条件刻意保守：只要有一枚符头置信度正常、伸到候选框外、缺几何信息，
     或候选还压到别的和弦/真实符头，就返回 None，让上层维持原来的拒绝结论。
+    allow_single_head 只由 model_scan 在模型紧图确认后传入：允许压住一个完整
+    且 grade 仍低于 0.5 的孤立符头；不会放宽 grade，也不会删除高分真实音符。
     """
     staff_id = _integer(staff)
     if staff_id is None or w <= 0 or h <= 0:
@@ -143,7 +148,10 @@ def classify_glyph_artifact_overlap(data, staff, x, y, w, h, interline=0.0):
     chord_id = next(iter(chord_ids))
     chord_notes = [note for note in staff_notes if _integer(note.get("chordId")) == chord_id]
     # 被包住的必须是整个和弦：有成员没被候选盖到就不算“谱号字形整体被拆”。
-    if len(chord_notes) != len(overlapping) or len(chord_notes) < GLYPH_ARTIFACT_MIN_HEADS:
+    if len(chord_notes) != len(overlapping):
+        return None
+    required_heads = 1 if allow_single_head and len(chord_notes) == 1 else GLYPH_ARTIFACT_MIN_HEADS
+    if len(chord_notes) < required_heads:
         return None
 
     entries = []

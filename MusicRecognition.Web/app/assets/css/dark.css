@@ -626,9 +626,129 @@ html.dark .page-navigation-item.active {
   color: #c9c7ff;
 }
 
-/* 识别失败的页用暗红边框提示。 */
-html.dark .page-navigation-item.failed {
+/* 失败的页用暗红边框和提亮的砖红文字提示；当前页同时带 active 时也保留失败色。 */
+html.dark .page-navigation-item.failed,
+html.dark .page-navigation-item.active.failed {
   border-color: #5a3430;
+  color: #d99a9a;
+}
+
+/* 标注总数角标：深色底用低饱和蓝灰胶囊；当前页用更亮的蓝紫底，未知数保持虚线空槽。 */
+html.dark .page-navigation-count {
+  background: #252b48;
+  border-color: #363e63;
+  color: #c7cdf5;
+}
+
+html.dark .page-navigation-count.is-pending {
+  background: transparent;
+  border-color: #363e63;
+  color: #a3abc4;
+}
+
+html.dark .page-navigation-item.active .page-navigation-count {
+  background: #35346e;
+  border-color: #56549a;
+  color: #e4e2ff;
+}
+
+html.dark .page-navigation-item.active .page-navigation-count.is-pending {
+  background: transparent;
+  border-color: #56549a;
+  color: #b9bfe0;
+}
+
+/* 未标识数量：深色下用暗琥珀底 + 浅橙字提醒；0 为蓝灰浅底，未排版维持虚线空槽。 */
+html.dark .page-navigation-unannotated.is-warning {
+  background: #3a2621;
+  border-color: #6b4137;
+  color: #ffc4b1;
+}
+
+html.dark .page-navigation-item.active .page-navigation-unannotated.is-warning {
+  background: #452b25;
+  border-color: #805046;
+  color: #ffd0bf;
+}
+
+html.dark .page-navigation-unannotated.is-zero {
+  background: #1d2333;
+  border-color: #30384e;
+  color: #a3abc4;
+}
+
+html.dark .page-navigation-item.active .page-navigation-unannotated.is-zero {
+  background: #2b2d55;
+  border-color: #444677;
+  color: #c3c7ee;
+}
+
+html.dark .page-navigation-unannotated.is-pending {
+  background: transparent;
+  border-color: #363e63;
+  color: #a3abc4;
+}
+
+html.dark .page-navigation-item.active .page-navigation-unannotated.is-pending {
+  border-color: #56549a;
+  color: #b9bfe0;
+}
+
+/* 每页进度条：深色轨道配提亮的阶段文字、进行中光条和完成/失败填充，保证深底可读。 */
+html.dark .page-phase-label {
+  color: #8792aa;
+}
+
+html.dark .page-phase-label.is-queued {
+  color: #a7abe8;
+}
+
+html.dark .page-phase-label.is-processing {
+  color: #b7bbff;
+}
+
+html.dark .page-phase-label.is-done {
+  color: #8ec8ad;
+}
+
+html.dark .page-phase-label.is-failed {
+  color: #d99a9a;
+}
+
+html.dark .page-phase-label.is-cancelled {
+  color: #a3abc4;
+}
+
+html.dark .page-phase-track {
+  background: #2a3142;
+}
+
+html.dark .page-phase-track.is-queued {
+  background: #2a2e4c;
+}
+
+html.dark .page-phase-track.is-processing {
+  background: #2d3254;
+}
+
+html.dark .page-phase-track.is-done {
+  background: #254036;
+}
+
+html.dark .page-phase-track.is-failed {
+  background: #4a2f2c;
+}
+
+html.dark .page-phase-track.is-done .page-phase-fill {
+  background: linear-gradient(90deg, #6fb598, #4a9376);
+}
+
+html.dark .page-phase-track.is-failed .page-phase-fill {
+  background: #c98585;
+}
+
+html.dark .page-phase-fill.is-indeterminate {
+  background: linear-gradient(90deg, #b6a8ff, #8a72f0);
 }
 
 /* 导出提示和导出错误文字用中灰。 */

@@ -40,6 +40,22 @@ class TemplateQualityTests(unittest.TestCase):
         result = templates(data, self._Gray())
         self.assertEqual([item["kind"] for item in result], ["treble"])
 
+    def test_low_grade_clefs_fallback_when_page_has_no_reliable_template(self):
+        # 某些字体页的引擎谱号 grade 整体低于 0.65（如 Animenz 任务 7d9708 的整页最高 0.623）；
+        # 没有高把握模板时必须回退，否则模板补检整页静默失效，行中换谱号全部漏掉。
+        data = {"clefs": [
+            {"shape": "BASS F_CLEF", "grade": 0.623, "x": 50, "y": 50, "w": 20, "h": 20},
+            {"shape": "TREBLE G_CLEF", "grade": 0.592, "x": 100, "y": 100, "w": 20, "h": 20},
+        ]}
+        result = templates(data, self._Gray())
+        self.assertEqual(sorted(item["kind"] for item in result), ["bass", "treble"])
+
+    def test_fallback_still_excludes_very_low_grade_clefs(self):
+        data = {"clefs": [
+            {"shape": "BASS F_CLEF", "grade": 0.45, "x": 50, "y": 50, "w": 20, "h": 20},
+        ]}
+        self.assertEqual(templates(data, self._Gray()), [])
+
     def test_duplicate_templates_keep_only_highest_grade(self):
         data = {"interline": 17, "clefs": [
             {"shape": "BASS F_CLEF", "grade": 0.79, "x": 50, "y": 50, "w": 20, "h": 20},
@@ -246,6 +262,28 @@ class CandidateHeightTests(unittest.TestCase):
         self.assertEqual(found, [])
         self.assertEqual(reason, "height_out_of_range")
         self.assertEqual(diagnostics[-1]["result"], "height_out_of_range")
+
+    def test_narrow_small_treble_candidate_is_kept(self):
+        # 7d9708 页面同款窄体小号高音谱号：模板 34x101，宽高比 0.337，旧下限 0.35 会误杀。
+        found = []
+        diagnostics = []
+        reason = _append_candidate(found, self._data(), self._band(), "treble", 0.789,
+                                   1000.0, 2619.5, 34.0, 101.0, 18.0,
+                                   diagnostics=diagnostics)
+        self.assertIsNone(reason)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["score"], 0.789)
+        self.assertEqual(diagnostics[-1]["result"], "accepted")
+
+    def test_pathologically_narrow_candidate_is_rejected(self):
+        found = []
+        diagnostics = []
+        reason = _append_candidate(found, self._data(), self._band(), "treble", 0.789,
+                                   1000.0, 2619.5, 20.0, 101.0, 18.0,
+                                   diagnostics=diagnostics)
+        self.assertEqual(found, [])
+        self.assertEqual(reason, "width_out_of_range")
+        self.assertEqual(diagnostics[-1]["result"], "width_out_of_range")
 
 
 class CourtesyClefTests(unittest.TestCase):

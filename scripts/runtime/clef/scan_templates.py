@@ -6,6 +6,7 @@ from clef.scan_geometry import (
     MAX_PER_TEMPLATE,
     SCALES,
     SCORE_MIN,
+    TEMPLATE_FALLBACK_GRADE,
     TEMPLATE_GRADE,
     TEMPLATE_GRADE_MARGIN,
     _append_candidate,
@@ -27,29 +28,39 @@ def available():
     return cv2 is not None and np is not None
 
 def templates(data, gray):
-    """用本页高把握谱号做模板；模板自带行线和背景，匹配时对位置更敏感。"""
+    """用本页高把握谱号做模板；模板自带行线和背景，匹配时对位置更敏感。
+
+    优先只取 grade≥0.65 的高把握谱号；整页一个都没有时（某些字体页的引擎谱号 grade
+    整体偏低），才回退到 grade≥0.50 的引擎谱号，避免模板补检静默失效。只要存在任意
+    高把握模板就不回退，保持原有的保守行为。
+    """
     height, width = gray.shape[:2]
-    result = []
-    for clef in data.get("clefs") or []:
-        kind = engine_kind(clef.get("shape"))
-        # 覆盖表目前只支持高音/低音谱号；C 谱号不要生成无法应用的候选。
-        if kind not in {"treble", "bass"}:
-            continue
-        grade = _number(clef.get("grade"))
-        if grade < TEMPLATE_GRADE:
-            continue
-        x, y = _number(clef.get("x")), _number(clef.get("y"))
-        w, h = _number(clef.get("w")), _number(clef.get("h"))
-        if w < 8 or h < 8:
-            continue
-        left = max(0, int(round(x - w / 2.0)))
-        right = min(width, int(round(x + w / 2.0)))
-        top = max(0, int(round(y - h / 2.0)))
-        bottom = min(height, int(round(y + h / 2.0)))
-        patch = gray[top:bottom, left:right]
-        if patch.shape[0] < 8 or patch.shape[1] < 8:
-            continue
-        result.append({"kind": kind, "grade": grade, "image": patch, "w": patch.shape[1], "h": patch.shape[0]})
+
+    def collect(minimum_grade):
+        items = []
+        for clef in data.get("clefs") or []:
+            kind = engine_kind(clef.get("shape"))
+            # 覆盖表目前只支持高音/低音谱号；C 谱号不要生成无法应用的候选。
+            if kind not in {"treble", "bass"}:
+                continue
+            grade = _number(clef.get("grade"))
+            if grade < minimum_grade:
+                continue
+            x, y = _number(clef.get("x")), _number(clef.get("y"))
+            w, h = _number(clef.get("w")), _number(clef.get("h"))
+            if w < 8 or h < 8:
+                continue
+            left = max(0, int(round(x - w / 2.0)))
+            right = min(width, int(round(x + w / 2.0)))
+            top = max(0, int(round(y - h / 2.0)))
+            bottom = min(height, int(round(y + h / 2.0)))
+            patch = gray[top:bottom, left:right]
+            if patch.shape[0] < 8 or patch.shape[1] < 8:
+                continue
+            items.append({"kind": kind, "grade": grade, "image": patch, "w": patch.shape[1], "h": patch.shape[0]})
+        return items
+
+    result = collect(TEMPLATE_GRADE) or collect(TEMPLATE_FALLBACK_GRADE)
     # 同种谱号若已有明显更可靠的模板，低分模板在原生尺度容易把符头误匹配成谱号。
     best_grade = {}
     for item in result:

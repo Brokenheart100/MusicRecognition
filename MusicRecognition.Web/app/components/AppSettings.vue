@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 识别设置区块：选择新上传乐谱使用的识别引擎，并配置谱号模型复核的接口、模型和密钥。
+// 识别设置区块：选择新上传乐谱使用的识别引擎，并配置谱号模型复核、漏认谱号扫描的接口、模型和密钥。
 // 引擎选择保存在当前浏览器，上传时随请求提交；其余设置保存在服务端数据目录，由 API 和 Worker 共用。
 // 密钥是“只写不读”的：接口只告诉界面“已保存”，不会把原文发回来。
 import { getRecognitionSettings, updateRecognitionSettings } from '~~/shared/api/generated/sdk.gen'
@@ -12,7 +12,7 @@ const toast = useToast()
 const store = useWorkspaceStore()
 
 // 表单只在本地保存用户正在编辑的值；保存成功后再用服务端返回值覆盖一遍。
-const form = reactive({ engine: DEFAULT_RECOGNITION_ENGINE, enabled: false, baseUrl: '', model: '', apiKey: '', clearApiKey: false, session: '' })
+const form = reactive({ engine: DEFAULT_RECOGNITION_ENGINE, enabled: false, baseUrl: '', model: '', apiKey: '', clearApiKey: false, session: '', scanMissedClefs: false })
 const loading = ref(false)
 const saving = ref(false)
 const hasKey = ref(false)
@@ -30,6 +30,7 @@ function apply(view: RecognitionSettingsView) {
   form.baseUrl = view.baseUrl
   form.model = view.model
   form.session = view.session
+  form.scanMissedClefs = view.scanMissedClefs
   form.apiKey = ''
   form.clearApiKey = false
   hasKey.value = view.hasApiKey
@@ -60,6 +61,7 @@ async function save() {
       apiKey: form.apiKey || undefined,
       clearApiKey: form.clearApiKey,
       session: form.session,
+      scanMissedClefs: form.scanMissedClefs,
     }
     const { data } = await updateRecognitionSettings({ body, throwOnError: true })
     store.engine = form.engine
@@ -98,6 +100,14 @@ watch(() => form.apiKey, value => { if (value) form.clearApiKey = false })
           <p class="mt-1 text-xs leading-relaxed text-muted">{{ $t('settings.enabledHint') }}</p>
         </div>
         <USwitch v-model="form.enabled" :aria-label="$t('settings.enabled')" />
+      </div>
+
+      <div class="flex flex-col gap-3 border-t border-default px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0">
+          <h3 class="text-[13px] font-semibold" :class="form.enabled ? 'text-highlighted' : 'text-muted'">{{ $t('settings.scanMissedClefs') }}</h3>
+          <p class="mt-1 text-xs leading-relaxed text-muted">{{ $t('settings.scanMissedClefsHint') }}</p>
+        </div>
+        <USwitch v-model="form.scanMissedClefs" :disabled="!form.enabled" :aria-label="$t('settings.scanMissedClefs')" />
       </div>
 
       <UFormField :label="$t('settings.baseUrl')" :help="$t('settings.baseUrlHint')" size="sm"

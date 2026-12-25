@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging.Abstractions;
+using MusicRecognition.Application.Interfaces;
+using MusicRecognition.Application.Models;
 using MusicRecognition.Infrastructure.Configuration;
 using MusicRecognition.Infrastructure.Recognition;
 using MusicRecognition.Infrastructure.Storage;
@@ -30,6 +32,37 @@ public sealed class ToolProcessTests
         var log = await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(fixture.Job, "prepare-*.log")));
         Assert.Contains("中文标准输出", log);
         Assert.Contains("中文标准错误", log);
+    }
+
+    // 设置文件里的漏认扫描子开关必须按“复核启用、配置完整且子开关打开”换算成 Python 环境变量。
+    [Fact, Trait("Category", "Integration")]
+    public async Task Stored_missed_clef_scan_flag_controls_python_environment()
+    {
+        var cases = new[]
+        {
+            (new RecognitionSettings(true, "https://example.com/v1", "secret-key", "model", "local", true), "1", "1", "True"),
+            (new RecognitionSettings(true, "https://example.com/v1", "secret-key", "model", "local", false), "1", "0", "True"),
+            (new RecognitionSettings(false, "https://example.com/v1", "secret-key", "model", "local", true), "0", "0", "False"),
+            (new RecognitionSettings(true, "https://example.com/v1", "", "model", "local", true), "0", "0", "False"),
+        };
+        foreach (var (settings, review, scan, hasKey) in cases)
+        {
+            using var fixture = new ProcessFixture(new StaticRecognitionSettingsStore(settings));
+            await fixture.Script("document.py", """
+                import json, os, pathlib, sys
+                job = pathlib.Path(sys.argv[sys.argv.index('--job') + 1])
+                (job / 'document').mkdir()
+                (job / 'document' / 'manifest.json').write_text(json.dumps({'pageCount': 1}))
+                print('REVIEW=' + os.environ.get('MUSICRECOGNITION_CLEF_REVIEW', '<missing>'))
+                print('SCAN=' + os.environ.get('MUSICRECOGNITION_CLEF_VLM_SCAN', '<missing>'))
+                print('KEY=' + str(bool(os.environ.get('MUSICRECOGNITION_CLEF_REVIEW_API_KEY'))))
+                """);
+            await fixture.Engine.PrepareDocumentAsync(fixture.Id, ".pdf", CancellationToken.None);
+            var log = await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(fixture.Job, "prepare-*.log")));
+            Assert.Contains("REVIEW=" + review, log);
+            Assert.Contains("SCAN=" + scan, log);
+            Assert.Contains("KEY=" + hasKey, log);
+        }
     }
 
     [Fact, Trait("Category", "Integration")]
@@ -161,7 +194,7 @@ public sealed class ToolProcessTests
         public RecognitionOptions Options { get; }
         public ToolEngine Engine { get; }
         public string Job { get; }
-        public ProcessFixture()
+        public ProcessFixture(IRecognitionSettingsStore? settingsStore = null)
         {
             Directory.CreateDirectory(Path.Combine(Root, "scripts", "runtime"));
             Options = new RecognitionOptions
@@ -172,9 +205,15 @@ public sealed class ToolProcessTests
             };
             var files = new FileStorage(Options, NullLogger<FileStorage>.Instance);
             Job = files.JobDirectory(Id); Directory.CreateDirectory(Job);
-            Engine = new ToolEngine(Options, files, NullLogger<ToolEngine>.Instance, new DiagnosticScoreRepository(), new NullRecognitionSettingsStore());
+            Engine = new ToolEngine(Options, files, NullLogger<ToolEngine>.Instance, new DiagnosticScoreRepository(), settingsStore ?? new NullRecognitionSettingsStore());
         }
         public Task Script(string name, string content) => File.WriteAllTextAsync(Path.Combine(Root, "scripts", "runtime", name), content);
         public void Dispose() => Directory.Delete(Root, recursive: true);
+    }
+
+    private sealed class StaticRecognitionSettingsStore(RecognitionSettings settings) : IRecognitionSettingsStore
+    {
+        public Task<RecognitionSettings?> ReadAsync(CancellationToken ct = default) => Task.FromResult<RecognitionSettings?>(settings);
+        public Task SaveAsync(RecognitionSettings value, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { zAnnotationStyle, zJobView, zPitch, zAnnotationsView, zRevisionRequest, zGetScoreResponse, zRecognitionEngineKind } from '../../shared/api/generated/zod.gen'
+import { zAnnotationStyle, zJobView, zPageJobView, zPitch, zAnnotationsView, zRevisionRequest, zGetScoreResponse, zRecognitionEngineKind, zRecognitionSettingsUpdate, zRecognitionSettingsView } from '../../shared/api/generated/zod.gen'
 import { getScore } from '../../shared/api/generated/sdk.gen'
 import { createClient } from '../../shared/api/generated/client'
 const spec = JSON.parse(await readFile(new URL('../../openapi/score-api.json', import.meta.url), 'utf8'))
@@ -35,9 +35,23 @@ for (const removed of ['/api/scores/{id}/revisions', '/api/scores/{id}/layout', 
 assert.equal(zPitch.safeParse({ step: 'C', alter: 3, octave: 4 }).success, false)
 assert.equal(zPitch.safeParse({ step: 'C', alter: 0, octave: '4' }).success, false)
 assert.equal(zJobView.safeParse({ state: 'invented' }).success, false)
+const pageView = { number: 2, id: '00000000-0000-4000-8000-000000000002', state: 'Ready', currentRevision: 1, errorCode: null, exportState: 'Ready', noteCount: 128, unannotatedCount: 7 }
+assert.equal(zPageJobView.safeParse(pageView).success, true)
+assert.equal(zPageJobView.safeParse({ ...pageView, noteCount: null, unannotatedCount: null }).success, true)
+assert.equal(zPageJobView.safeParse({ ...pageView, noteCount: 0, unannotatedCount: 0 }).success, true)
+assert.equal(zPageJobView.safeParse({ ...pageView, noteCount: '128' }).success, false)
+assert.equal(zPageJobView.safeParse({ ...pageView, unannotatedCount: '7' }).success, false)
+assert.equal(zPageJobView.safeParse({ ...pageView, noteCount: undefined }).success, false)
+assert.equal(zPageJobView.safeParse({ ...pageView, unannotatedCount: undefined }).success, false)
+assert.equal(zPageJobView.safeParse({ ...pageView, unannotatedCount: -1 }).success, true)
 assert.equal(zRecognitionEngineKind.parse(undefined), 'Audiveris')
 assert.equal(zRecognitionEngineKind.parse('Audiveris'), 'Audiveris')
 assert.equal(zRecognitionEngineKind.safeParse('invented').success, false)
+assert.equal(zRecognitionSettingsUpdate.safeParse({ enabled: true, scanMissedClefs: true }).success, true)
+assert.equal(zRecognitionSettingsUpdate.safeParse({ enabled: true, scanMissedClefs: null }).success, true)
+assert.equal(zRecognitionSettingsUpdate.safeParse({ enabled: true, scanMissedClefs: 'yes' }).success, false)
+assert.equal(zRecognitionSettingsView.safeParse({ enabled: true, baseUrl: 'https://example.com/v1', model: 'model', hasApiKey: true, session: '', localOnly: true, scanMissedClefs: true }).success, true)
+assert.equal(zRecognitionSettingsView.safeParse({ enabled: true, baseUrl: 'https://example.com/v1', model: 'model', hasApiKey: true, session: '', localOnly: true }).success, false)
 assert.equal(zAnnotationsView.safeParse({ annotations: [] }).success, false)
 assert.equal(zRevisionRequest.safeParse({ expectedRevision: 0 }).success, false)
 assert.equal(zAnnotationStyle.safeParse({ fontSizePoints: 17, color: '#000000' }).success, false)

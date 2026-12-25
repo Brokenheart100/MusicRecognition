@@ -281,5 +281,65 @@ class OctaveRecoveryTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'octave-evidence-ambiguous')
 
 
+
+
+class StandaloneOctaveDiscoveryTests(unittest.TestCase):
+    """引擎没有导出任何 OCTAVE 候选时的保守兜底：长虚线 + 带双孔的 8 数字。"""
+
+    def synthetic(self, root, *, dashes=True, numeral=True, line_y=170):
+        pixels = np.full((500, 600), 255, np.uint8)
+        if dashes:
+            for x in range(150, 504, 12):
+                pixels[line_y:line_y + 2, x:x + 6] = 0
+        if numeral:
+            y = line_y - 14
+            pixels[y:y + 19, 127:143] = 0
+            pixels[y + 2:y + 8, 129:141] = 255
+            pixels[y + 11:y + 17, 129:141] = 255
+        Image.fromarray(pixels).save(root / 'source.png')
+        notes = [dict(staff=1, chordX=x, octaveShift=0, writtenOctave=5, octave=5, interId=i)
+                 for i, x in enumerate([148, 300, 400, 520], 1)]
+        data = {'interline': 10, 'octaveShifts': [], 'warnings': [], 'notes': notes,
+                'staves': [dict(id=1, left=0, right=599, top=[200, 200], bottom=[240, 240])]}
+        (root / 'notes.json').write_text(json.dumps(data))
+        return root / 'notes.json', root / 'source.png', root / 'evidence.json'
+
+    def test_long_dashed_line_with_numeral_eight_recovers_span_and_shifts_notes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            arguments = self.synthetic(root)
+            evidence = recover(*arguments)
+            self.assertEqual((evidence['algorithm'], evidence['version']), ('opencv-dashed-octaves-v3', 3))
+            self.assertEqual(len(evidence['repairs']), 1)
+            repair = evidence['repairs'][0]
+            self.assertEqual((repair['id'], repair['staff'], repair['kind'], repair['value']), ('auto-octave-1', 1, 'ALTA', 8))
+            self.assertEqual((repair['x1'], repair['x2'], repair['detectedBy'], repair['numeralHoles']), (125, 503, 'dashed-line-numeral', 2))
+            self.assertGreaterEqual(repair['dashCount'], 24)
+            data = json.loads(arguments[0].read_text())
+            updated = apply_to_notes(data, evidence)
+            # 148 在数字 8 下方、仍在范围内；520 在虚线末尾之后，保持记谱八度。
+            self.assertEqual([note['octaveShift'] for note in updated['notes']], [1, 1, 1, 0])
+            self.assertEqual([note['octave'] for note in updated['notes']], [6, 6, 6, 5])
+            self.assertEqual(updated['octaveRepair']['repairs'], evidence['repairs'])
+
+    def test_solid_line_or_missing_numeral_is_not_auto_applied(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.synthetic(root, dashes=False)
+            pixels = np.asarray(Image.open(root / 'source.png').convert('L')).copy()
+            pixels[170:172, 150:504] = 0
+            Image.fromarray(pixels).save(root / 'source.png')
+            self.assertEqual(recover(root / 'notes.json', root / 'source.png', root / 'evidence.json')['repairs'], [])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.synthetic(root, numeral=False)
+            self.assertEqual(recover(root / 'notes.json', root / 'source.png', root / 'evidence.json')['repairs'], [])
+
+    def test_far_dashed_line_above_staff_is_not_auto_applied(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.synthetic(root, line_y=138)
+            self.assertEqual(recover(root / 'notes.json', root / 'source.png', root / 'evidence.json')['repairs'], [])
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { pageProgress } from '../../app/utils/pageProgress'
+
+const page = (state: string, exportState: string | null = null) => ({ state, exportState })
+
+test('recognition and layout are reported as two independent phases', () => {
+  // 识别排队时，排版还没开始；两段都不伪造百分比。
+  const queued = pageProgress(page('Queued'))
+  assert.equal(queued.statusKey, 'queued')
+  assert.deepEqual(queued.recognition, { state: 'queued', value: 0, ariaKey: 'queued' })
+  assert.deepEqual(queued.layout, { state: 'waiting', value: 0, ariaKey: 'waiting' })
+
+  // 识别运行时用不确定进度；排版仍在等待。
+  const recognizing = pageProgress(page('Processing'))
+  assert.equal(recognizing.statusKey, 'processing')
+  assert.deepEqual(recognizing.recognition, { state: 'processing', value: null, ariaKey: 'processing' })
+  assert.equal(recognizing.layout.state, 'waiting')
+
+  // 识别结束后，排版依次经过排队、运行、完成。
+  const layoutQueued = pageProgress(page('Ready', 'Queued'))
+  assert.equal(layoutQueued.statusKey, 'layoutQueued')
+  assert.deepEqual(layoutQueued.recognition, { state: 'done', value: 100, ariaKey: 'ready' })
+  assert.deepEqual(layoutQueued.layout, { state: 'queued', value: 0, ariaKey: 'layoutQueued' })
+
+  const layingOut = pageProgress(page('Ready', 'Processing'))
+  assert.equal(layingOut.statusKey, 'layout')
+  assert.deepEqual(layingOut.layout, { state: 'processing', value: null, ariaKey: 'layout' })
+
+  const ready = pageProgress(page('Ready', 'Ready'))
+  assert.equal(ready.statusKey, 'ready')
+  assert.deepEqual(ready.recognition, { state: 'done', value: 100, ariaKey: 'ready' })
+  assert.deepEqual(ready.layout, { state: 'done', value: 100, ariaKey: 'ready' })
+})
+
+test('failed and cancelled phases are terminal and never look complete', () => {
+  const recognitionFailed = pageProgress(page('Failed'))
+  assert.equal(recognitionFailed.statusKey, 'failed')
+  assert.deepEqual(recognitionFailed.recognition, { state: 'failed', value: 100, ariaKey: 'failed' })
+  assert.equal(recognitionFailed.layout.state, 'waiting')
+
+  const layoutFailed = pageProgress(page('Ready', 'Failed'))
+  assert.equal(layoutFailed.statusKey, 'layoutFailed')
+  assert.equal(layoutFailed.layout.state, 'failed')
+  assert.equal(layoutFailed.layout.ariaKey, 'layoutFailed')
+
+  const cancelled = pageProgress(page('Cancelled'))
+  assert.equal(cancelled.statusKey, 'cancelled')
+  assert.equal(cancelled.recognition.state, 'cancelled')
+  assert.equal(cancelled.recognition.value, 0)
+
+  const cancelling = pageProgress(page('Cancelling'))
+  assert.equal(cancelling.statusKey, 'cancelling')
+  assert.equal(cancelling.recognition.state, 'processing')
+  assert.equal(cancelling.recognition.value, null)
+
+  // 重识别失败时旧修订可能仍可排版：两段如实反映各自状态。
+  const retryFailedWithOldLayout = pageProgress(page('Failed', 'Ready'))
+  assert.equal(retryFailedWithOldLayout.statusKey, 'failed')
+  assert.equal(retryFailedWithOldLayout.layout.state, 'done')
+})
+
+test('missing or unknown states fall back to waiting instead of claiming progress', () => {
+  const unknown = pageProgress({ state: 'Partial', exportState: null })
+  assert.equal(unknown.statusKey, 'waiting')
+  assert.equal(unknown.recognition.state, 'waiting')
+  assert.equal(unknown.layout.state, 'waiting')
+
+  const readyWithoutLayout = pageProgress(page('Ready'))
+  assert.equal(readyWithoutLayout.statusKey, 'waiting')
+  assert.equal(readyWithoutLayout.recognition.state, 'done')
+  assert.equal(readyWithoutLayout.layout.state, 'waiting')
+})
+
+test('every phase status and bar label has copy in both locales', () => {
+  const statuses = new Set<string>()
+  for (const state of ['Queued', 'Processing', 'Cancelling', 'Cancelled', 'Ready', 'Failed', 'Partial']) {
+    for (const exportState of [null, 'Queued', 'Processing', 'Ready', 'Failed']) {
+      const progress = pageProgress({ state, exportState })
+      for (const key of [progress.statusKey, progress.recognition.ariaKey, progress.layout.ariaKey]) statuses.add(key)
+    }
+  }
+  for (const file of ['zh-CN.json', 'en.json']) {
+    const locale = JSON.parse(readFileSync(new URL(`../../i18n/locales/${file}`, import.meta.url), 'utf8'))
+    for (const key of statuses) assert.ok(locale.pageStatus[key], `${file} is missing pageStatus.${key}`)
+    assert.ok(locale.pageProgress.recognition, `${file} is missing pageProgress.recognition`)
+    assert.ok(locale.pageProgress.layout, `${file} is missing pageProgress.layout`)
+    assert.ok(locale.score.pageNavDone.includes('{recognized}') && locale.score.pageNavDone.includes('{laidOut}'), `${file} pageNavDone must describe both phases`)
+    for (const key of ['pageUnannotated', 'pageUnannotatedPending', 'pageUnannotatedTitle', 'pageUnannotatedZeroTitle', 'pageUnannotatedPendingTitle'])
+      assert.ok(locale.score[key], `${file} is missing score.${key}`)
+    assert.ok(locale.score.pageUnannotated.includes('{count}'), `${file} pageUnannotated must include the count`)
+    assert.ok(locale.score.pageAria.includes('{unannotated}') && locale.score.pageAriaUnannotatedPending.includes('{count}'), `${file} aria copy must describe unannotated counts`)
+  }
+})

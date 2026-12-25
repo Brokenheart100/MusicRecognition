@@ -25,7 +25,8 @@ MID_PAGE_RATIO = 0.18
 MIN_CONFIDENCE = 0.75
 MAX_CALLS = 6
 TIMEOUT_SECONDS = 20
-MAX_TOKENS = 800
+# 推理模型会先把 token 用在 reasoning_content 上；800 会被长度截断导致 content 为空。
+MAX_TOKENS = 4096
 # The official SDK retries transient gateway failures; 2 retries means at most 3 requests per crop.
 RETRIES = 2
 # Optional review must never dominate the page timeout when the gateway is down.
@@ -158,16 +159,16 @@ def _settings():
     return base, key, model, session
 
 
-def _client(settings):
-    """Build one official SDK client for this page."""
+def _client(settings, timeout=TIMEOUT_SECONDS, max_retries=RETRIES):
+    """Build one official SDK client for this page; 漏认扫描可传更长的推理超时."""
     if OpenAI is None:
         raise RuntimeError("clef-review requires the openai package")
     base, key, _, session = settings
     return OpenAI(
         base_url=base,
         api_key=key,
-        timeout=TIMEOUT_SECONDS,
-        max_retries=RETRIES,
+        timeout=timeout,
+        max_retries=max_retries,
         default_headers={
             "Accept": "application/json",
             "User-Agent": "MusicRecognition/1.0",

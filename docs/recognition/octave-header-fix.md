@@ -19,7 +19,7 @@
 
 ## 修复规则
 
-`scripts/runtime/recognition/octaves.py` 使用 `opencv-dashed-octaves-v2`：仅当候选完整位于首谱表上方超过 12 个谱间距、探测线也在该区域且没有末端钩时，将其判为页眉误识别。原来的距离阈值不放宽。
+`scripts/runtime/recognition/octaves.py` 使用 `opencv-dashed-octaves-v3`（v2 的页眉判别规则不变，另增无引擎候选时的长虚线 + 数字 8 兜底发现，见 [谱号补检验收](clef-review.md#2026-12-25-无引擎候选时的-8va-自动发现kaibutsu-第-1-页)）：仅当候选完整位于首谱表上方超过 12 个谱间距、探测线也在该区域且没有末端钩时，将其判为页眉误识别。原来的距离阈值不放宽。
 
 被拒绝候选保留在 `octave-repairs.json`，包含边界、距离、线位置、钩检测和墨迹证据。原生偏移保留用于审计，最终音高只应用已验证八度范围。其他无法可靠归属谱表的候选仍中止，并先保存 unresolved 诊断。
 

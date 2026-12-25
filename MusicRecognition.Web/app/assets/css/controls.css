@@ -73,11 +73,20 @@
 /* 卡片标题行：左边"页码"，右边当前页/总页数。 */
 .page-navigation-heading {
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
+    align-items: baseline;
     justify-content: space-between;
+    gap: 4px 12px;
     margin-bottom: 11px;
     color: var(--ink-soft);
     font-size: var(--fs-md)
+}
+
+/* 标题右侧汇总：分别报识别和排版的完成页数，数字等宽避免轮询时抖动。 */
+.page-navigation-summary {
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap
 }
 
 /* 标题里的数字用深色加粗，比说明文字更显眼。 */
@@ -89,25 +98,37 @@
 /* 页码按钮横向排列，超出宽度时可横向滚动；底部留 5px 给滚动条。 */
 .page-navigation-list {
     display: flex;
+    align-items: stretch;
     gap: 8px;
     overflow-x: auto;
-    padding: 1px 1px 5px
+    padding: 1px 1px 6px
 }
 
-/* 单个页码按钮：左页码、右状态，最窄 88px。 */
+/* 单个页码卡片：顶排页码和标注总数角标，下面依次是整体阶段、未标识数量和识别、排版两条进度条。
+   卡片可随宽度伸展，放不下时横向滚动；最小宽度保证角标和进度条仍可读。 */
 .page-navigation-item {
     display: flex;
-    min-width: 88px;
-    align-items: center;
-    gap: 9px;
-    padding: 8px 10px;
+    flex: 1 0 auto;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 5px;
+    min-width: 100px;
+    max-width: 168px;
+    padding: 8px 10px 9px;
     border: 1px solid #e5e8f0;
     border-radius: 10px;
     background: #ffffffa6;
     color: var(--ink-soft);
+    font: inherit;
     text-align: left;
     cursor: pointer;
     transition: .18s ease
+}
+
+/* 焦点框收进卡片内侧，避免在横向滚动容器里被裁掉。 */
+.page-navigation-item:focus-visible {
+    outline-offset: -2px
 }
 
 .page-navigation-item:hover {
@@ -125,21 +146,251 @@
 
 /* 识别失败的页：边框和文字用警告色（砖红）。 */
 .page-navigation-item.failed {
-    border-color: #e9c5bd;
-    color: var(--warning)
+    border-color: #cfa39a;
+    color: #995045
 }
 
 /* 页码数字：13px 加粗，等宽数字防止位数变化时宽度跳动。 */
 .page-navigation-number {
     font-size: 13px;
     font-weight: 600;
-    font-variant-numeric: tabular-nums
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2
 }
 
-/* 页码后的状态文字（如"识别中"），不换行。 */
-.page-navigation-state {
+/* 顶排：页码在左、标注总数角标在右。 */
+.page-navigation-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px
+}
+
+/* 标注总数角标：卡片右上角的紧凑数字胶囊；未知时用虚线空槽占位，不能显示成 0。 */
+.page-navigation-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 18px;
+    padding: 0 6px;
+    border: 1px solid #dce1f4;
+    border-radius: 999px;
+    background: #eef1fb;
+    color: #485394;
     font-size: var(--fs-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    letter-spacing: .2px;
     white-space: nowrap
+}
+
+.page-navigation-count.is-pending {
+    padding: 0 5px;
+    border-style: dashed;
+    border-color: #d7dceb;
+    background: transparent;
+    color: var(--ink-soft);
+    font-weight: 500
+}
+
+.page-navigation-item.active .page-navigation-count {
+    border-color: #cfcbf7;
+    background: #e4e1ff;
+    color: #4541a5
+}
+
+.page-navigation-item.active .page-navigation-count.is-pending {
+    border-color: #cfcbf7;
+    background: transparent;
+    color: #5f5bb5
+}
+
+/* 整体阶段文字（如"识别中"）：放在页码行下面，给右上角角标留出固定位置。 */
+.page-navigation-state {
+    align-self: flex-start;
+    font-size: var(--fs-sm);
+    line-height: 1.2;
+    white-space: nowrap
+}
+
+/* 未标识数量：单独一行的小胶囊。>0 用琥珀底提醒，0 用中性浅底，尚未排版时用虚线占位。 */
+.page-navigation-unannotated {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    height: 17px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    letter-spacing: .1px;
+    white-space: nowrap
+}
+
+.page-navigation-unannotated.is-warning {
+    border-color: #efd5c8;
+    background: #fdf0e9;
+    color: #8f4a3e
+}
+
+.page-navigation-item.active .page-navigation-unannotated.is-warning {
+    border-color: #e9cdbf;
+    background: #fbeadf;
+    color: #824236
+}
+
+.page-navigation-unannotated.is-zero {
+    border-color: #e4e8f1;
+    background: #f3f5f9;
+    color: #5f6b85;
+    font-weight: 500
+}
+
+.page-navigation-item.active .page-navigation-unannotated.is-zero {
+    border-color: #dcd9f6;
+    background: #eae8fb;
+    color: #555b8e
+}
+
+.page-navigation-unannotated.is-pending {
+    border-style: dashed;
+    border-color: #d7dceb;
+    background: transparent;
+    color: var(--ink-soft);
+    font-weight: 500
+}
+
+.page-navigation-item.active .page-navigation-unannotated.is-pending {
+    border-color: #cfcbf7;
+    color: #5f5bb5
+}
+
+/* 每页两段进度：标签在左、轨道在右；用网格让两种语言的标签各自对齐。 */
+.page-phase-bars {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: 5px 6px;
+    min-width: 0
+}
+
+/* 阶段名（识别 / 排版）：默认是未开始的次要文字色，下面按阶段状态着色。
+   所有文字色都按浅色卡片和当前页淡紫底两种背景校验过小字对比度（≥ 4.5:1）。 */
+.page-phase-label {
+    color: var(--ink-soft);
+    font-size: var(--fs-sm);
+    line-height: 1.2;
+    letter-spacing: .2px;
+    white-space: nowrap
+}
+
+.page-phase-label.is-queued {
+    color: #555aad
+}
+
+.page-phase-label.is-processing {
+    color: #4b52bd
+}
+
+.page-phase-label.is-done {
+    color: #2f745b
+}
+
+.page-phase-label.is-failed {
+    color: #995045
+}
+
+.page-phase-label.is-cancelled {
+    color: var(--ink-soft)
+}
+
+/* 进度轨道：4px 高、全圆角；默认空心，排队时轻微染紫，完成和失败由填充色区分。 */
+.page-phase-track {
+    display: block;
+    min-width: 0;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #e4e8f1
+}
+
+.page-phase-track.is-queued {
+    background: #e4e6fa
+}
+
+.page-phase-track.is-processing {
+    background: #e7e9fa
+}
+
+.page-phase-track.is-done {
+    background: #e1f0e9
+}
+
+.page-phase-track.is-failed {
+    background: #f8e5e0
+}
+
+/* 确定进度用实心填充；完成绿色、失败砖红。 */
+.page-phase-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    transition: width .25s ease, background-color .25s ease
+}
+
+.page-phase-track.is-done .page-phase-fill {
+    background: linear-gradient(90deg, #7fc4a4, #4e9b7a)
+}
+
+.page-phase-track.is-failed .page-phase-fill {
+    background: #c47a6d
+}
+
+/* 进行中：紫色光条在轨道内往复滑动，只表示"仍在运行"，不冒充具体百分比。 */
+.page-phase-fill.is-indeterminate {
+    width: 42%;
+    background: linear-gradient(90deg, #a99af5, #7760e8);
+    animation: page-phase-sweep 1.3s ease-in-out infinite
+}
+
+/* 光条从左侧露出一半，滑到右侧仍留一半；全程不会整条消失在轨道外。 */
+@keyframes page-phase-sweep {
+    from {
+        transform: translateX(-50%)
+    }
+
+    to {
+        transform: translateX(190%)
+    }
+}
+
+/* 用户要求减少动态效果时，光条改为静态半透明的整条亮带，仍能看出处于运行阶段。 */
+@media (prefers-reduced-motion: reduce) {
+    .page-phase-fill.is-indeterminate {
+        width: 100%;
+        animation: none;
+        opacity: .55
+    }
+}
+
+/* 识别状态卡里的两段进度：比页码卡片略大，单页任务也靠它显示进度。 */
+.processing-phases {
+    width: min(280px, 100%);
+    max-width: 100%;
+    margin-top: 11px
+}
+
+.processing-phases .page-phase-label {
+    font-size: var(--fs-sm)
+}
+
+.processing-phases .page-phase-track {
+    height: 5px
 }
 
 /* 导出提示和导出错误共用小字样式；错误时文字改成警告色。 */
@@ -166,8 +417,8 @@
     }
 
     .page-navigation-item {
-        min-width: 78px;
-        padding: 7px 8px
+        min-width: 108px;
+        padding: 8px 9px 9px
     }
 
     .page-navigation-heading {

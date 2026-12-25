@@ -33,6 +33,8 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         "MUSICRECOGNITION_CLEF_REVIEW_API_KEY",
         "MUSICRECOGNITION_CLEF_REVIEW_MODEL",
         "MUSICRECOGNITION_CLEF_REVIEW_SESSION",
+        // 大模型漏认扫描的独立子开关；复用上面的接口地址、密钥和模型。
+        "MUSICRECOGNITION_CLEF_VLM_SCAN",
     ];
 
     // 只允许调用仓库内固定的运行脚本；脚本名来自内部动作，不接受外部输入。
@@ -111,11 +113,14 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
                 {
                     // 设置文件存在时以它为准：显式写入 0，避免父进程残留的旧变量把功能重新打开。
                     var complete = stored.IsComplete;
+                    // 漏认扫描是设置页里的子开关：设置文件存在时以文件为准，复核关闭或配置不完整时强制关闭。
+                    var vlmScan = stored.ScanMissedClefsActive ? "1" : "0";
                     env.Set("MUSICRECOGNITION_CLEF_REVIEW", complete ? "1" : "0")
                         .Set("MUSICRECOGNITION_CLEF_REVIEW_BASE_URL", complete ? stored.BaseUrl : "")
                         .Set("MUSICRECOGNITION_CLEF_REVIEW_API_KEY", complete ? stored.ApiKey : "")
                         .Set("MUSICRECOGNITION_CLEF_REVIEW_MODEL", complete ? stored.Model : "")
-                        .Set("MUSICRECOGNITION_CLEF_REVIEW_SESSION", complete ? stored.Session : "");
+                        .Set("MUSICRECOGNITION_CLEF_REVIEW_SESSION", complete ? stored.Session : "")
+                        .Set("MUSICRECOGNITION_CLEF_VLM_SCAN", vlmScan);
                 }
             })
             .WithStandardOutputPipe(PipeTarget.ToDelegate(line => WriteLine(line), Encoding.UTF8))

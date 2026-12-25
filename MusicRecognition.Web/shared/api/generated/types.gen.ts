@@ -245,6 +245,8 @@ export type PageJobView = {
     currentRevision: number;
     errorCode: null | string;
     exportState: 'Queued' | 'Processing' | 'Ready' | 'Failed' | null;
+    noteCount: null | number;
+    unannotatedCount: null | number;
 };
 
 export type PdfGeometryView = {
@@ -295,6 +297,7 @@ export type RecognitionSettingsUpdate = {
     apiKey?: null | string;
     clearApiKey?: boolean;
     session?: null | string;
+    scanMissedClefs?: null | boolean;
 };
 
 export type RecognitionSettingsView = {
@@ -304,6 +307,7 @@ export type RecognitionSettingsView = {
     hasApiKey: boolean;
     session: string;
     localOnly: boolean;
+    scanMissedClefs: boolean;
 };
 
 export type Rect = {

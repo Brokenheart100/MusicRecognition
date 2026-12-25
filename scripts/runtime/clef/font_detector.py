@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover
 cv2: Any = _cv2
 np: Any = _np
 
-CLEF_FONT_DETECTOR_VERSION = 2
+CLEF_FONT_DETECTOR_VERSION = 3
 SCORE_THRESHOLD = 0.60
 CLEF_CODES = {
     "Bravura": {"treble": 0xE050, "bass": 0xE062},
@@ -283,6 +283,15 @@ def merge_candidates(existing, extra, interline):
             if conflicting_kind:
                 force = True
             elif _number(item.get("score")) > _number(current.get("score")):
+                # 字体候选分数更高而接管同一位置时，模板候选已经拿到的模型确认证据必须保留；
+                # 否则 0.654 的模板候选被模型确认 0.99 后，会被 0.684 的字体候选覆盖成
+                # “confirmed=false”，白白进入待确认并跳过后续音符（Kaibutsu 第 1 页 x≈1399）。
+                # 只有种类相同时才继承确认；不同种类仍交由分数/强制复核策略处理。
+                if current.get("confirmed") and current.get("kind") == item.get("kind"):
+                    item["confirmed"] = True
+                    item["confidence"] = current.get("confidence", 0.0)
+                    if current.get("model"):
+                        item["model"] = current["model"]
                 # 字体候选接管同一位置时，不能丢掉模板补检已确认的“伪和弦取代证据”；
                 # 否则候选仍会接受，但被它取代的低分伪音不会被清理。
                 if current.get("supersedes") and not item.get("supersedes"):

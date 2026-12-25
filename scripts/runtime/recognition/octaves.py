@@ -5,6 +5,7 @@ Evidence is retained for every accepted/rejected candidate; coordinates stay unc
 """
 import json
 import hashlib
+import math
 from pathlib import Path
 # 这个文件只做一件事：根据谱面上的虚线（八度线）判断某个音比谱面写的高/低一个八度。
 # Audiveris 负责音高和谱表关系；这里不自己推音高，只把虚线翻译成八度偏移并保留证据。
@@ -59,27 +60,176 @@ def ignore_octave_conflicts(data, reason='engine-conflict', applied=False):
 # 输入识别结果 JSON、识别用图片和输出路径，
 # 产出八度修复清单：每条接受/拒绝的虚线及其证据。
 # 这个函数不会改动 notes 数据，只写证据文件。
+OCTAVE_RECOVERY_VERSION = 3
+ALGORITHM = f"opencv-dashed-octaves-v{OCTAVE_RECOVERY_VERSION}"
+# 自动发现只处理“引擎一个八度候选都没导出”的页面中的高置信长虚线（8va/8vb）：
+# 数字 8 的连通域必须有两个空心孔；虚线至少 24 段、跨 30 个行距、距谱表 2–5 个行距。
+AUTO_MIN_DASHES = 24
+AUTO_MIN_SPAN_INTERLINES = 30.0
+AUTO_MIN_STAFF_DISTANCE = 2.0
+AUTO_MAX_STAFF_DISTANCE = 5.0
+
+
+def _dash_runs(np, row):
+    """返回一行二值像素里的连续墨迹段 (start, end)，包含端点。"""
+    values = row.astype(np.int8)
+    changes = np.diff(np.concatenate(([0], values, [0])))
+    starts = np.where(changes == 1)[0]
+    ends = np.where(changes == -1)[0] - 1
+    return list(zip(starts.tolist(), ends.tolist()))
+
+
+def _find_octave_numeral(cv2, mask, start, line_y, il):
+    """在虚线左端附近找带两个空心孔的“8”数字字形；找不到就不自动接受。"""
+    height, width = mask.shape
+    x0 = max(0, int(round(start - 3.0 * il)))
+    x1 = min(width, int(round(start + 0.5 * il)))
+    y0 = max(0, int(round(line_y - 2.0 * il)))
+    y1 = min(height, int(round(line_y + 2.0 * il)))
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return None
+    roi = mask[y0:y1, x0:x1].astype("uint8")
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(roi, 8)
+    best = None
+    for index in range(1, count):
+        x, y, w, h, area = (int(value) for value in stats[index])
+        if not (0.8 * il <= h <= 2.4 * il and 0.3 * il <= w <= 1.8 * il):
+            continue
+        if not (0.25 <= w / max(1, h) <= 1.8 and area >= 0.12 * il * il):
+            continue
+        component = (labels == index).astype("uint8")
+        contours, hierarchy = cv2.findContours(component, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        holes = sum(1 for item in hierarchy[0] if item[3] != -1) if hierarchy is not None else 0
+        if holes < 2:
+            continue
+        if best is None or area > best["area"]:
+            best = {"x": x0 + x, "y": y0 + y, "w": w, "h": h, "area": area, "holes": holes}
+    return best
+
+
+def _discover_octave_spans(cv2, np, mask, data, il):
+    """当引擎没有导出任何八度候选时，从谱表上/下方的长虚线 + 数字 8 发现八度范围。
+
+    只做保守兜底：虚线在谱表上方 2–5 个行距（ALTA）或下方 2–5 个行距（BASSA），
+    至少 24 段短划、跨度至少 30 个行距，且左端有带两个空心孔的数字 8；无法唯一归属到
+    一条谱表则跳过。命中结果仍交给 apply_to_notes 与 pitch_validation 做统一校验。
+    """
+    height, width = mask.shape
+    dash_width = (max(3, int(round(il * 0.28))), int(math.ceil(il * 0.85)))
+    dash_gap = (max(2, int(math.floor(il * 0.15))), int(math.ceil(il * 0.85)))
+    raw = []
+    for staff in data.get("staves") or []:
+        top_values = staff.get("top") or []
+        bottom_values = staff.get("bottom") or []
+        if not top_values or not bottom_values or staff.get("left") is None or staff.get("right") is None:
+            continue
+        top = sum(float(value) for value in top_values) / len(top_values)
+        bottom = sum(float(value) for value in bottom_values) / len(bottom_values)
+        left = int(max(0, float(staff["left"]) + il))
+        right = int(min(width, float(staff["right"]) - il))
+        if right - left < AUTO_MIN_SPAN_INTERLINES * il:
+            continue
+        for kind in ("ALTA", "BASSA"):
+            if kind == "ALTA":
+                ya = max(0, int(round(top - AUTO_MAX_STAFF_DISTANCE * il)))
+                yb = min(height - 1, int(round(top - AUTO_MIN_STAFF_DISTANCE * il)))
+            else:
+                ya = max(0, int(round(bottom + AUTO_MIN_STAFF_DISTANCE * il)))
+                yb = min(height - 1, int(round(bottom + AUTO_MAX_STAFF_DISTANCE * il)))
+            for y in range(ya, yb + 1):
+                chain = []
+                for start, end in _dash_runs(np, mask[y, left:right]):
+                    start += left
+                    end += left
+                    width_run = end - start + 1
+                    if not (dash_width[0] <= width_run <= dash_width[1]):
+                        chain = []
+                        continue
+                    if chain and dash_gap[0] <= start - chain[-1][1] - 1 <= dash_gap[1]:
+                        chain.append((start, end))
+                    else:
+                        chain = [(start, end)]
+                    if len(chain) >= AUTO_MIN_DASHES:
+                        span = chain[-1][1] - chain[0][0] + 1
+                        if span >= AUTO_MIN_SPAN_INTERLINES * il:
+                            raw.append({"srcStaff": staff.get("id"), "zone": kind, "y": y,
+                                        "start": chain[0][0], "end": chain[-1][1],
+                                        "dashes": len(chain), "span": span,
+                                        "ink": sum(end - start + 1 for start, end in chain)})
+    raw.sort(key=lambda item: (-item["dashes"], -item["span"], item["y"]))
+    kept = []
+    for item in raw:
+        if any(abs(item["y"] - other["y"]) <= 0.4 * il
+               and not (item["end"] < other["start"] - il or item["start"] > other["end"] + il)
+               for other in kept):
+            continue
+        kept.append(item)
+    spans = []
+    for item in kept:
+        center_x = (item["start"] + item["end"]) / 2.0
+        matches = []
+        for staff in data.get("staves") or []:
+            top_values = staff.get("top") or []
+            bottom_values = staff.get("bottom") or []
+            if not top_values or not bottom_values:
+                continue
+            if not float(staff["left"]) - il <= item["start"] <= float(staff["right"]) + il:
+                continue
+            fraction = (center_x - staff["left"]) / max(1, staff["right"] - staff["left"])
+            top = staff["top"][0] + fraction * (staff["top"][1] - staff["top"][0])
+            bottom = staff["bottom"][0] + fraction * (staff["bottom"][1] - staff["bottom"][0])
+            if AUTO_MIN_STAFF_DISTANCE * il <= top - item["y"] <= AUTO_MAX_STAFF_DISTANCE * il:
+                matches.append((top - item["y"], staff, "ALTA"))
+            if AUTO_MIN_STAFF_DISTANCE * il <= item["y"] - bottom <= AUTO_MAX_STAFF_DISTANCE * il:
+                matches.append((item["y"] - bottom, staff, "BASSA"))
+        if len(matches) != 1:
+            continue
+        distance, staff, kind = matches[0]
+        numeral = _find_octave_numeral(cv2, mask, item["start"], item["y"], il)
+        if numeral is None:
+            continue
+        x1 = max(0, min(numeral["x"], item["start"]) - int(round(0.2 * il)))
+        x2 = int(min(item["end"], float(staff["right"])))
+        covered = [note for note in data.get("notes") or []
+                   if note.get("staff") == staff.get("id") and x1 <= float(note.get("chordX", -1)) <= x2]
+        if not covered:
+            continue
+        spans.append({"staff": staff.get("id"), "kind": kind, "x1": int(x1), "x2": x2,
+                      "y": int(item["y"]), "hasHook": False, "value": 8,
+                      "dashCount": int(item["dashes"]),
+                      "inkDensity": round(item["ink"] / max(1, item["span"]), 4),
+                      "staffDistance": round(distance, 2), "detectedBy": "dashed-line-numeral",
+                      "numeralBounds": [numeral["x"], numeral["y"], numeral["w"], numeral["h"]],
+                      "numeralHoles": numeral["holes"]})
+    return spans
+
 def recover(notes_path: Path, image_path: Path, output_path: Path):
     data = json.loads(notes_path.read_text(encoding="utf-8"))
     # 结果里记录算法版本、源图哈希、接受的修复和被拒的候选。
-    result = {"algorithm": "opencv-dashed-octaves-v2", "interline": data["interline"],
+    result = {"algorithm": ALGORITHM, "version": OCTAVE_RECOVERY_VERSION, "interline": data["interline"],
         "sourceRasterSha256": hashlib.sha256(image_path.read_bytes()).hexdigest(), "repairs": [], "rejected": []}
-    # 候选项来自 Audiveris 导出的“数字旁虚线位置”；没有就返回空清单。
+    # 候选项来自 Audiveris 导出的“数字旁虚线位置”。
     candidates = data.get("octaveShifts", [])
-    if candidates:
-        try:
-            # OpenCV 只在真有候选时才加载，缺依赖不影响普通识谱。
-            import cv2
-        except ImportError as error:
+    try:
+        import cv2
+    except ImportError as error:
+        # 没有候选且没有 OpenCV：保持原来的无操作行为；有候选却缺 OpenCV 才报不可用。
+        if candidates:
             raise OctaveRecoveryUnavailable('Install scripts/setup/requirements-opencv.txt to recover octave lines') from error
-        import numpy as np
-        image = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
-        if image is None:
+        output_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        return result
+    import numpy as np
+    image = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
+    if image is None:
+        if candidates:
             raise ValueError("Cannot read octave evidence raster")
-        # 灰度低于 160 视为有墨水，得到黑白前景掩码。
-        mask = (image < 160).astype("uint8")
-        height, width = mask.shape
-        il = data["interline"]
+        output_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        return result
+    # 灰度低于 160 视为有墨水，得到黑白前景掩码。
+    mask = (image < 160).astype("uint8")
+    height, width = mask.shape
+    il = data["interline"]
+    if candidates:
         # 逐个候选：只检查它右侧、上下约 ±0.7 倍行距的细长区域。
         for candidate in candidates:
             x, y, w, h = candidate["bounds"]
@@ -175,6 +325,13 @@ def recover(notes_path: Path, image_path: Path, output_path: Path):
                 "x1": x, "x2": int(min(end, staff["right"])), "y": int(line_y),
                 "hasHook": hook_direction != 0, "value": candidate["value"],
                 "dashCount": int(count), "inkDensity": round(density, 4), "staffDistance": round(distance, 2)})
+    else:
+        # 引擎一个八度候选都没导出（例如 Audiveris 认出 OTTAVA ALTA 但 No chord linked 后丢弃）时，
+        # 才从清晰的长虚线和数字 8 兜底发现；已有引擎候选的页面继续走原来的保守路径。
+        for index, span in enumerate(_discover_octave_spans(cv2, np, mask, data, il), start=1):
+            item = dict(span)
+            item["id"] = f"auto-octave-{index}"
+            result["repairs"].append(item)
     output_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
 

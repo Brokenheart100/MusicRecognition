@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using MusicRecognition.Application.Authorization;
 using MusicRecognition.Application.Commands;
 using MusicRecognition.Application.DTOs;
@@ -29,13 +31,60 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files, IReco
         // 下面先算出"还有页在跑"，再按取消、就绪、部分就绪的优先级归并出一个整体状态。
         var view = View(job);
         if (job.PageCount <= 1) return view;
-        var pages = await db.PageViewsAsync(job.Id, ct);
+        var pages = await WithUnannotatedCountsAsync(await db.PageViewsAsync(job.Id, ct), ct);
         // running 表示还有页没结束；状态优先级：取消中 > 取消 > 处理中 > 全就绪 > 部分就绪 > 失败。
         var running = pages.Any(p => p.State is "Queued" or "Processing" or "Cancelling");
         var state = job.CancelRequested ? running ? "Cancelling" : "Cancelled" : running ? "Processing" :
             pages.All(p => p.State == "Ready") ? "Ready" : pages.Any(p => p.State == "Ready") ? "Partial" : "Failed";
         // 只有部分页就绪时标记 Partial 并给统一错误码，前端可先让用户校对已完成的页。
         return view with { Pages = pages, State = state, ErrorCode = state is "Partial" or "Failed" ? "page-recognition-failed" : null };
+    }
+    // 给已排版的页补上“未标识”数量：未识别/跳过的符头 + 自动排版没找到位置、待人工放置的标注。
+    // 口径与画布的“处理未标注”和校对提醒一致；隐藏标注是用户主动隐藏的，不计入。
+    // 数据来自该修订的 metrics.json（只读几 KB），不解析体积很大的 annotations.json。
+    private async Task<PageJobView[]> WithUnannotatedCountsAsync(PageJobView[] pages, CancellationToken ct)
+    {
+        if (pages.Length == 0) return pages;
+        return await Task.WhenAll(pages.Select(async page =>
+        {
+            var count = page.ExportState == "Ready" ? await ReadUnannotatedCountAsync(page, ct) : null;
+            return page with { UnannotatedCount = count };
+        }));
+    }
+    // 计算单页未标识数量；排版尚未完成、页还没有修订或体检报告不可读时返回 null，界面显示占位符而不是 0。
+    private async Task<int?> ReadUnannotatedCountAsync(PageJobView page, CancellationToken ct)
+    {
+        if (page.NoteCount is not { } notes) return null;
+        var path = Path.Combine(files.JobDirectory(page.Id), "revisions", page.CurrentRevision.ToString(CultureInfo.InvariantCulture), "metrics.json");
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            using var report = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var root = report.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            // 这两个字段是所有版本都有的体检计数；缺失说明不是可用的标注指标，按未知处理。
+            if (!root.TryGetProperty("manualPlacementRequired", out var pendingElement) || !pendingElement.TryGetInt32(out var pendingValue)) return null;
+            if (!root.TryGetProperty("headCount", out var headElement) || !headElement.TryGetInt32(out var headValue)) return null;
+            var pending = Math.Max(0, pendingValue);
+            // headCount 是整页识别出的符头数（部分旧修订等于已标注数），与当前快照 notes 数的差额是跳过/未识别的符头。
+            var missing = Math.Max(0, headValue - notes);
+            // 旧版 layout 只记录 unrecognized-head:N；它可能与按符头差额算出的缺失重复，取较大值而不是相加。
+            var unrecognized = 0;
+            if (root.TryGetProperty("engineWarnings", out var warnings) && warnings.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var warning in warnings.EnumerateArray())
+                {
+                    if (warning.ValueKind != JsonValueKind.String || warning.GetString() is not { } text || !text.StartsWith("unrecognized-head:", StringComparison.Ordinal)) continue;
+                    if (int.TryParse(text.AsSpan("unrecognized-head:".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var value)) unrecognized = Math.Max(unrecognized, value);
+                }
+            }
+            return Math.Max(missing, unrecognized) + pending;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // 旧修订或损坏的体检报告不能拖垮任务轮询：未标识数量按未知返回，卡片显示占位符。
+            return null;
+        }
     }
     // 上传入口：校验参数 → 保存原稿 → 幂等查重 → 建任务入库，返回排队中的任务视图。
     // 幂等键（idempotencyKey）让网络抖动后的重试不会生成两个任务：同键同文件返回原任务。

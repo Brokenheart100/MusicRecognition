@@ -22,13 +22,19 @@ from clef.gate import (
     suppress_uncertain_notes,
     warnings as clef_warnings,
 )
+from clef.model_scan import (
+    PROMPT_VERSION as CLEF_MODEL_SCAN_PROMPT_VERSION,
+    VERSION as CLEF_MODEL_SCAN_VERSION,
+    manifest_version as clef_model_scan_manifest_version,
+    scan_file as scan_model_clefs,
+)
 from clef.review import review_file as review_clefs
 from clef.scan import VERSION as CLEF_SCAN_VERSION, scan_file as scan_clefs
 from clef.timeline_evidence import build_clef_timeline
 from clef.timeline_model import CLEF_TIMELINE_SCHEMA_VERSION
 from recognition.music_font import AUDIVERIS_MUSIC_FAMILY_QNAME, resolve_font as resolve_music_font
 from render.musicxml_timeline import MUSICXML_TIMELINE_VERSION, apply_timeline_to_musicxml
-from recognition.octaves import OctaveConflictError, OctaveEvidenceError, apply_to_notes, ignore_octave_conflicts, recover as recover_octaves
+from recognition.octaves import OCTAVE_RECOVERY_VERSION, OctaveConflictError, OctaveEvidenceError, apply_to_notes, ignore_octave_conflicts, recover as recover_octaves
 from recognition.pdf_geometry import prepare_pdf, read_page
 from clef.pitch_resolver import PITCH_RULE_VERSION, resolve_note_pitches
 from operations.common import PipelineError, prepare_request, run, validate
@@ -49,9 +55,17 @@ def _audiveris_cache_action(manifest, args, source_sha256):
         "pitchRuleVersion": PITCH_RULE_VERSION,
         "clefScanVersion": CLEF_SCAN_VERSION,
         "fontDetectorVersion": CLEF_FONT_DETECTOR_VERSION,
+        "octaveRecoveryVersion": OCTAVE_RECOVERY_VERSION,
         "musicxmlTimelineVersion": MUSICXML_TIMELINE_VERSION,
     }
     changed = [name for name, expected in versions.items() if manifest.get(name) != expected]
+    # 模型漏认扫描只在显式开启时写入版本指纹；关闭时旧 raw 缺这个字段仍按 0 复用。
+    scan_actual = manifest.get("clefModelScanVersion")
+    if scan_actual is None:
+        scan_actual = 0
+    scan_expected = clef_model_scan_manifest_version()
+    if scan_actual != scan_expected:
+        changed.append("clefModelScanVersion")
     return ("refresh" if changed else "reuse"), changed
 
 
@@ -197,6 +211,39 @@ def recognize(args, started):
             )
         except Exception as error:
             print(f"font clef detector skipped: {error}", flush=True)
+        # 可选的大模型漏认扫描：先按系统条带找所有谱号，再对候选裁紧图确认；
+        # 它只产候选/证据，模型单独发现的位置默认 force_review 进入待确认。
+        model_scan_diagnostics = []
+        model_scan_stats = {}
+        model_scan_candidates = []
+        model_scan_manifest = clef_model_scan_manifest_version()
+        if model_scan_manifest:
+            try:
+                model_scan_candidates = scan_model_clefs(
+                    notes_data,
+                    attempt / "recognition.png",
+                    existing=clef_candidates,
+                    diagnostics=model_scan_diagnostics,
+                    stats=model_scan_stats,
+                    local_peaks=clef_diagnostics,
+                )
+            except Exception as error:
+                print(f"clef-model-scan skipped: {error}", flush=True)
+            if model_scan_candidates:
+                clef_candidates = merge_clef_candidates(
+                    clef_candidates, model_scan_candidates, float(notes_data.get("interline") or 20.0)
+                )
+            # 扫描失败或预算耗尽时不要把半成品当作可复用缓存；下一次识别会重新尝试。
+            if model_scan_stats.get("failed") or model_scan_stats.get("budgetExhausted"):
+                model_scan_manifest = 0
+            print(
+                "CLEF_MODEL_SCAN model=" + str(model_scan_stats.get("model", ""))
+                + " calls=" + str(model_scan_stats.get("scanCalls", 0))
+                + " confirmCalls=" + str(model_scan_stats.get("confirmCalls", 0))
+                + " candidates=" + str(len(model_scan_candidates))
+                + " confirmedExisting=" + str(model_scan_stats.get("confirmedExisting", 0)),
+                flush=True,
+            )
         # 候选接受/待确认由门禁统一决定，时间轴只读取显式 active 标志。
         apply_candidate_policy(clef_candidates)
         # 被已接受强谱号候选取代的伪和弦必须先从派生 notes 原子移除，再建时间轴、
@@ -222,6 +269,15 @@ def recognize(args, started):
             evidence = recover_octaves(notes_path, attempt / "recognition.png", attempt / "octave-repairs.json")
             # 把有证据的八度修复写回音符；没证据的音保持不变。
             notes = apply_to_notes(json.loads(notes_path.read_text(encoding="utf-8")), evidence)
+            auto_spans = [item for item in evidence.get("repairs") or [] if item.get("detectedBy")]
+            if auto_spans:
+                print(
+                    "octave auto-recovered: " + ", ".join(
+                        f"staff={item.get('staff')} {item.get('kind')} x={item.get('x1')}-{item.get('x2')}"
+                        for item in auto_spans
+                    ),
+                    flush=True,
+                )
         except (OctaveConflictError, OctaveEvidenceError) as error:
             reason = "recovery-conflict" if isinstance(error, OctaveConflictError) else "evidence-ambiguous"
             notes = ignore_octave_conflicts(json.loads(notes_path.read_text(encoding="utf-8")), reason, applied=False)
@@ -241,7 +297,7 @@ def recognize(args, started):
         clef_notices = clef_warnings(clef_candidates) + review_warnings(review)
         # 可选的大模型谱号抽查：只往 warnings 里加提示，不改音高；默认关闭。
         notes["warnings"] = list(notes.get("warnings", [])) + clef_notices + review_clefs(notes, attempt / "recognition.png")
-        (attempt / "clef-diagnostics.json").write_text(json.dumps({"schemaVersion": 1, "timeline": clef_timeline, "review": review, "resolution": resolution, "diagnostics": clef_diagnostics, "fontDetections": font_detections, "fontConflicts": font_conflicts, "glyphArtifacts": notes.get("glyphArtifacts", [])}, ensure_ascii=False), encoding="utf-8")
+        (attempt / "clef-diagnostics.json").write_text(json.dumps({"schemaVersion": 1, "timeline": clef_timeline, "review": review, "resolution": resolution, "diagnostics": clef_diagnostics, "fontDetections": font_detections, "fontConflicts": font_conflicts, "modelScan": {"enabled": bool(model_scan_manifest), "version": CLEF_MODEL_SCAN_VERSION, "promptVersion": CLEF_MODEL_SCAN_PROMPT_VERSION, "model": model_scan_stats.get("model", ""), "stats": model_scan_stats, "diagnostics": model_scan_diagnostics, "candidates": model_scan_candidates}, "glyphArtifacts": notes.get("glyphArtifacts", [])}, ensure_ascii=False), encoding="utf-8")
         # 用统一 ClefTimeline 同步 MusicXML 预览：重写 clefOverride 音高并插入行中谱号。
         musicxml_report = apply_timeline_to_musicxml(
             attempt / "score.mxl",
@@ -258,5 +314,5 @@ def recognize(args, started):
         # 修复后再整体校验一次，确认数据仍然自洽。
         validate(attempt)
         # 记录 Audiveris 版本、预处理方式和耗时，写进 manifest。
-        (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"musicxmlTimelineVersion":MUSICXML_TIMELINE_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
+        (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"octaveRecoveryVersion":OCTAVE_RECOVERY_VERSION,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"clefModelScanVersion":model_scan_manifest,"musicxmlTimelineVersion":MUSICXML_TIMELINE_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
         _publish_attempt(attempt, raw, replace_existing)

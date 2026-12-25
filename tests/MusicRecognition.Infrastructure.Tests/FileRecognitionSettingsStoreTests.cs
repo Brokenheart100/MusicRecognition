@@ -36,6 +36,61 @@ public sealed class FileRecognitionSettingsStoreTests
         }
     }
 
+    // 漏认扫描开关随设置文件往返保存，并且只有复核启用、接口配置完整时才生效。
+    [Fact]
+    public async Task Saves_and_reads_missed_clef_scan_flag()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mr-settings-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new FileRecognitionSettingsStore(
+                new RecognitionOptions { DataRoot = root },
+                NullLogger<FileRecognitionSettingsStore>.Instance);
+            var saved = new RecognitionSettings(true, "https://example.com/v1", "secret-key", "glm-test", "local", true);
+            await store.SaveAsync(saved);
+
+            var loaded = await store.ReadAsync();
+            Assert.Equal(saved, loaded);
+            Assert.True(loaded!.ScanMissedClefs);
+            Assert.True(loaded.ScanMissedClefsActive);
+            var json = await File.ReadAllTextAsync(store.SettingsPath);
+            Assert.Contains("\"scanMissedClefs\":true", json);
+
+            Assert.False(new RecognitionSettings(false, "https://example.com/v1", "secret-key", "glm-test", "local", true).ScanMissedClefsActive);
+            Assert.False(new RecognitionSettings(true, "https://example.com/v1", "", "glm-test", "local", true).ScanMissedClefsActive);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    // 旧版本保存的文件没有 scanMissedClefs 字段，读取时必须默认关闭而不是报错或误开。
+    [Fact]
+    public async Task Legacy_settings_without_scan_flag_default_to_disabled()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mr-settings-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new FileRecognitionSettingsStore(
+                new RecognitionOptions { DataRoot = root },
+                NullLogger<FileRecognitionSettingsStore>.Instance);
+            Directory.CreateDirectory(Path.GetDirectoryName(store.SettingsPath)!);
+            await File.WriteAllTextAsync(store.SettingsPath,
+                "{\"enabled\":true,\"baseUrl\":\"https://example.com/v1\",\"apiKey\":\"secret-key\",\"model\":\"glm-test\",\"session\":\"local\"}");
+
+            var loaded = await store.ReadAsync();
+            Assert.NotNull(loaded);
+            Assert.False(loaded!.ScanMissedClefs);
+            Assert.True(loaded.IsComplete);
+            Assert.False(loaded.ScanMissedClefsActive);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
     // 文件损坏时当作“未配置”，让 Worker 退回环境变量，而不是整个识别流程失败。
     [Fact]
     public async Task Corrupt_file_is_treated_as_unconfigured()

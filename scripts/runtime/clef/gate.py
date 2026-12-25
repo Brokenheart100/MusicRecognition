@@ -76,6 +76,13 @@ def _compact_candidate(item):
         "confidence": item.get("confidence", 0.0),
         "skipped": int(item.get("skipped", 0) or 0),
     }
+    # 模型漏认扫描的来源与模型置信度只作审计/展示；旧候选不会凭空多出这些字段。
+    if item.get("source"):
+        compact["source"] = item["source"]
+    if item.get("model"):
+        compact["model"] = item["model"]
+    if "modelConfidence" in item:
+        compact["modelConfidence"] = item["modelConfidence"]
     # 待确认候选可能因模板/字体证据冲突被强制复核；保留它已确认的伪和弦取代证据，
     # 人工核对并接受后才能在重算时清除这些伪音。
     if item.get("supersedes"):
@@ -105,7 +112,7 @@ def evaluate_clef_review(data, timeline, candidates, resolution=None, diagnostic
             "measure": candidate.get("measure"),
             "x": candidate.get("x"),
             "kind": candidate.get("kind"),
-            "source": "visual",
+            "source": candidate.get("source") or "visual",
             "skipped": int(candidate.get("skipped", 0) or 0),
         })
     for item in suspicious or []:

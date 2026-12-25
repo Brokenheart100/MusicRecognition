@@ -119,6 +119,12 @@ const failureDescription = computed(() => {
   if (store.job?.errorCode === 'invalid-note-count') return t('failure.invalidNoteCount')
   return t('failure.generic')
 })
+// 当前页的进度条数据：多页取文档列表里的当前页快照；单页由当前任务和当前修订拼出。
+// 识别与排版分别读取各自的状态，卡片里也能看到两段进度（单页没有页码导航）。
+const activePageProgress = computed(() => {
+  if (store.multiPage) return store.pages.find(page => page.number === store.pageNumber) ?? null
+  return store.job ? { state: store.job.state, exportState: store.revision?.state ?? null } : null
+})
 </script>
 
 <template>
@@ -191,6 +197,8 @@ const failureDescription = computed(() => {
         <p>{{ failed ? failureDescription : store.job?.state === 'Cancelled' ? $t('score.cancelledNote') :
           $t('score.processingNote')
           }}</p>
+        <!-- 当前页的识别、排版两段进度；多页时与页码卡片同步，单页时补上逐页视图 -->
+        <PagePhaseBars v-if="activePageProgress" class="processing-phases" :page="activePageProgress" />
       </div>
       <!-- 只有任务还在排队或处理中才给取消按钮 -->
       <UButton v-if="['Queued', 'Processing'].includes(store.job?.state ?? '')" :label="$t('score.cancelRecognition')"

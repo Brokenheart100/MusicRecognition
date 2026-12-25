@@ -8,4 +8,5 @@ public sealed record RecognitionSettingsView(
     string Model,
     bool HasApiKey,
     string Session,
-    bool LocalOnly);
+    bool LocalOnly,
+    bool ScanMissedClefs);

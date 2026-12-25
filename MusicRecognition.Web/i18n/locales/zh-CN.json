@@ -22,11 +22,11 @@
   "settings": {
     "open": "设置",
     "title": "设置",
-    "description": "管理识别引擎、谱号模型复核和本机识谱引擎。",
+    "description": "管理识别引擎、谱号模型复核与漏认扫描和本机识谱引擎。",
     "back": "返回工作台",
     "brand": "谱间",
     "recognitionSection": "识别与谱号复核",
-    "recognitionDescription": "选择上传时使用的识别引擎，并配置可选的谱号模型复核。",
+    "recognitionDescription": "选择上传时使用的识别引擎，并配置可选的谱号模型复核与漏认扫描。",
     "groupRecognition": "识谱",
     "groupInterface": "界面",
     "appearance": "语言与主题",
@@ -39,7 +39,9 @@
     "engineAudiveris": "Audiveris 5.11.0（默认）",
     "engineCopisteria": "Copisteria 1.3.4（实验）",
     "enabled": "启用模型复核",
-    "enabledHint": "开启后，识别时会抽查已有谱号，并给视觉漏认的谱号再投一票。需要填写下面的接口和密钥。",
+    "enabledHint": "开启后，识别时会抽查已有谱号并结合本地候选做复核。需要填写下面的接口和密钥。",
+    "scanMissedClefs": "同时扫描漏认谱号",
+    "scanMissedClefsHint": "开启模型复核后可再打开：让模型逐行查找引擎漏掉的谱号。发现只会标为待确认，不会自动改音高；会增加模型调用次数和识别耗时。",
     "baseUrl": "接口地址",
     "baseUrlPlaceholder": "https://.../v1",
     "baseUrlHint": "OpenAI 兼容接口的根地址，例如 https://opencode.ai/inference/go/v1。",
@@ -59,7 +61,7 @@
     "saved": "设置已保存。",
     "loadError": "读取设置失败：{message}",
     "saveError": "保存设置失败：{message}",
-    "localOnly": "模型复核设置只能在运行 API 的本机修改；识别引擎选择只保存在当前浏览器。"
+    "localOnly": "模型复核与漏认扫描设置只能在运行 API 的本机修改；识别引擎选择只保存在当前浏览器。"
   },
   "localEngine": {
     "title": "本机识谱引擎",
@@ -250,11 +252,19 @@
   },
   "pageStatus": {
     "failed": "识别失败",
+    "queued": "排队中",
     "processing": "识别中",
+    "cancelling": "正在停止",
     "cancelled": "已取消",
+    "layoutQueued": "等待排版",
     "layout": "排版中",
+    "layoutFailed": "排版失败",
     "ready": "已就绪",
     "waiting": "等待处理"
+  },
+  "pageProgress": {
+    "recognition": "识别",
+    "layout": "排版"
   },
   "score": {
     "noteCount": "{count} 个音符",
@@ -285,7 +295,17 @@
     "toggleInspector": "切换校对面板",
     "pageNavAria": "PDF 页码导航",
     "pageNavTitle": "逐页识别与校对",
-    "pageNavDone": "{done} / {total} 页识别完成",
+    "pageNavDone": "识别 {recognized}/{total} · 排版 {laidOut}/{total}",
+    "pageNoteCount": "{count} 个标注",
+    "pageNoteCountPending": "标注数待识别",
+    "pageUnannotated": "未标识 {count}",
+    "pageUnannotatedPending": "未标识 —",
+    "pageUnannotatedTitle": "本页有 {count} 处未标识（缺少简谱数字），请核对或补录",
+    "pageUnannotatedZeroTitle": "本页所有音符均已有简谱标识",
+    "pageUnannotatedPendingTitle": "排版完成后显示未标识数量",
+    "pageAria": "第 {page} 页，{count} 个标注，未标识 {unannotated} 处，{status}",
+    "pageAriaPending": "第 {page} 页，标注数待识别，{status}",
+    "pageAriaUnannotatedPending": "第 {page} 页，{count} 个标注，未标识数量待统计，{status}",
     "exportFailed": "整份 PDF 合并失败（{code}）。逐页修订仍保留，可再次发起导出。",
     "exportHint": "整份导出按原页序合并；全部页面识别并排版完成后即可生成。",
     "cancelledNote": "原文件和记录仍然保留，可以随时重新识别。",

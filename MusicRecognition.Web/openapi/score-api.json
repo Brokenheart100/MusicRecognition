@@ -3095,7 +3095,9 @@
           "state",
           "currentRevision",
           "errorCode",
-          "exportState"
+          "exportState",
+          "noteCount",
+          "unannotatedCount"
         ],
         "type": "object",
         "properties": {
@@ -3143,6 +3145,20 @@
               "null",
               "string"
             ]
+          },
+          "noteCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "unannotatedCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -3327,6 +3343,12 @@
               "null",
               "string"
             ]
+          },
+          "scanMissedClefs": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -3337,7 +3359,8 @@
           "model",
           "hasApiKey",
           "session",
-          "localOnly"
+          "localOnly",
+          "scanMissedClefs"
         ],
         "type": "object",
         "properties": {
@@ -3357,6 +3380,9 @@
             "type": "string"
           },
           "localOnly": {
+            "type": "boolean"
+          },
+          "scanMissedClefs": {
             "type": "boolean"
           }
         }

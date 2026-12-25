@@ -189,7 +189,9 @@ export const zPageJobView = z.object({
         'Processing',
         'Ready',
         'Failed'
-    ]).nullable()
+    ]).nullable(),
+    noteCount: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    unannotatedCount: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable()
 });
 
 export const zPdfGeometryView = z.object({
@@ -268,7 +270,8 @@ export const zRecognitionSettingsUpdate = z.object({
     model: z.string().nullish(),
     apiKey: z.string().nullish(),
     clearApiKey: z.boolean().optional().default(false),
-    session: z.string().nullish()
+    session: z.string().nullish(),
+    scanMissedClefs: z.boolean().nullish()
 });
 
 export const zRecognitionSettingsView = z.object({
@@ -277,7 +280,8 @@ export const zRecognitionSettingsView = z.object({
     model: z.string(),
     hasApiKey: z.boolean(),
     session: z.string(),
-    localOnly: z.boolean()
+    localOnly: z.boolean(),
+    scanMissedClefs: z.boolean()
 });
 
 export const zRect = z.object({

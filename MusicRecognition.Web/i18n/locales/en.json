@@ -22,11 +22,11 @@
   "settings": {
     "open": "Settings",
     "title": "Settings",
-    "description": "Manage the recognition engine, clef model review and the local recognition engine.",
+    "description": "Manage the recognition engine, clef model review and missed-clef scanning, and the local recognition engine.",
     "back": "Back to workspace",
     "brand": "Pujian",
     "recognitionSection": "Recognition and clef review",
-    "recognitionDescription": "Choose the recognition engine for uploads and configure optional clef model review.",
+    "recognitionDescription": "Choose the recognition engine for uploads and configure optional clef model review and missed-clef scanning.",
     "groupRecognition": "Recognition",
     "groupInterface": "Interface",
     "appearance": "Language and theme",
@@ -39,7 +39,9 @@
     "engineAudiveris": "Audiveris 5.11.0 (default)",
     "engineCopisteria": "Copisteria 1.3.4 (experimental)",
     "enabled": "Enable model review",
-    "enabledHint": "When enabled, recognition samples known clefs and gives visually missed clefs a second vote. The endpoint and key below are required.",
+    "enabledHint": "When enabled, recognition samples known clefs and checks suspicious ones against local candidates. The endpoint and key below are required.",
+    "scanMissedClefs": "Also scan for missed clefs",
+    "scanMissedClefsHint": "Available when model review is on. Lets the model scan each system for clefs the engine missed. Findings stay pending for confirmation and never change pitches automatically. Adds extra requests and recognition time.",
     "baseUrl": "Endpoint URL",
     "baseUrlPlaceholder": "https://.../v1",
     "baseUrlHint": "OpenAI-compatible API root, for example https://opencode.ai/inference/go/v1.",
@@ -59,7 +61,7 @@
     "saved": "Settings saved.",
     "loadError": "Could not load settings: {message}",
     "saveError": "Could not save settings: {message}",
-    "localOnly": "Model review settings can only be changed on the computer running the API; the engine choice is saved in this browser only."
+    "localOnly": "Model review and missed-clef scan settings can only be changed on the computer running the API; the engine choice is saved in this browser only."
   },
   "localEngine": {
     "title": "Local recognition engine",
@@ -250,11 +252,19 @@
   },
   "pageStatus": {
     "failed": "Recognition failed",
+    "queued": "Queued",
     "processing": "Recognizing",
+    "cancelling": "Stopping",
     "cancelled": "Cancelled",
+    "layoutQueued": "Queued for layout",
     "layout": "Laying out",
+    "layoutFailed": "Layout failed",
     "ready": "Ready",
     "waiting": "Waiting"
+  },
+  "pageProgress": {
+    "recognition": "Read",
+    "layout": "Layout"
   },
   "score": {
     "noteCount": "{count} notes",
@@ -285,7 +295,17 @@
     "toggleInspector": "Toggle inspector",
     "pageNavAria": "PDF page navigation",
     "pageNavTitle": "Recognize and proofread page by page",
-    "pageNavDone": "{done} / {total} pages recognized",
+    "pageNavDone": "Recognition {recognized}/{total} · Layout {laidOut}/{total}",
+    "pageNoteCount": "{count} annotations",
+    "pageNoteCountPending": "Annotation count pending",
+    "pageUnannotated": "Unannotated {count}",
+    "pageUnannotatedPending": "Unannotated —",
+    "pageUnannotatedTitle": "{count} unannotated notes on this page need checking or manual placement",
+    "pageUnannotatedZeroTitle": "Every note on this page has a numbered annotation",
+    "pageUnannotatedPendingTitle": "Unannotated count appears after layout completes",
+    "pageAria": "Page {page}, {count} annotations, {unannotated} unannotated, {status}",
+    "pageAriaPending": "Page {page}, annotation count pending, {status}",
+    "pageAriaUnannotatedPending": "Page {page}, {count} annotations, unannotated count pending, {status}",
     "exportFailed": "Merging the full PDF failed ({code}). Per-page revisions are kept; you can export again.",
     "exportHint": "The full export merges pages in their original order and becomes available when every page is recognized and laid out.",
     "cancelledNote": "The original file and record are kept; you can recognize it again anytime.",

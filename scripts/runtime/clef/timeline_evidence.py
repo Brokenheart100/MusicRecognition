@@ -152,7 +152,8 @@ def build_clef_timeline(data, candidates=None, manual_events=None):
             "size": "small",
             "courtesy": bool(courtesy),
             "active": active,
-            "source": "visual",
+            # 模板/字体候选保持 visual；模型单独发现的事件标为 vlm 便于审计。
+            "source": "vlm" if candidate.get("source") == "vlm" else "visual",
             "confidence": round(_number(candidate.get("score")), 3),
             "bbox": [round(x - w / 2.0, 1), round(y - h / 2.0, 1), round(w, 1), round(h, 1)],
         }

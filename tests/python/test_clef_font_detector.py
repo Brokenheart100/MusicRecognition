@@ -68,6 +68,18 @@ class FontDetectorTests(unittest.TestCase):
         self.assertEqual(merged[0]["source"], "font")
         self.assertEqual(merged[0]["supersedes"], supersedes)
 
+    def test_merge_keeps_confirmation_when_font_detection_wins(self):
+        # Kaibutsu 第 1 页回归：模板候选 0.654 已被模型 0.99 确认，字体候选 0.684 接管时不能丢 confirmed。
+        existing = [{"staff": 1, "x": 1400.0, "kind": "treble", "score": 0.654, "measure": 10,
+                     "confirmed": True, "confidence": 0.99, "model": "vision-model"}]
+        extra = [detection(1399.0, "treble", 0.684)]
+        merged = merge_candidates(existing, extra, 18.0)
+        self.assertEqual(len(merged), 1)
+        self.assertEqual((merged[0]["source"], merged[0]["score"]), ("font", 0.684))
+        self.assertTrue(merged[0]["confirmed"])
+        self.assertEqual((merged[0]["confidence"], merged[0]["model"]), (0.99, "vision-model"))
+        self.assertTrue(is_accepted(merged[0]))
+
     def test_force_review_candidate_is_not_auto_accepted(self):
         self.assertFalse(is_accepted({"score": 0.9, "confirmed": False, "force_review": True}))
 
