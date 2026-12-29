@@ -22,7 +22,7 @@ const sections = computed<SettingsSection[]>(() => [
     label: t('settings.recognitionSection'),
     icon: 'i-lucide-sliders-horizontal',
     description: t('settings.recognitionDescription'),
-    keywords: ['识别', '引擎', '模型', '谱号', '漏认', '扫描', 'recognition', 'engine', 'model', 'clef', 'scan', 'missed'],
+    keywords: ['识别', '引擎', '模型', '谱号', '漏认', '扫描', '漏音', '辅助', '音符', 'copisteria', 'recognition', 'engine', 'model', 'clef', 'scan', 'missed', 'auxiliary', 'note'],
   },
   {
     id: 'engine',

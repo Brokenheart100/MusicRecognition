@@ -63,7 +63,7 @@ pwsh -File scripts/setup/prepare.ps1
 pwsh -File scripts/setup/prepare.ps1 -AdapterArchive D:/packages/audiveris-adapter-1.0.0.zip
 ```
 
-- 产物：`setup/artifacts/audiveris-adapter-1.0.0.zip`，SHA256 `ef141cb4...`；当前包含 3 个 class。
+- 产物：`setup/artifacts/audiveris-adapter-1.0.0.zip`，SHA256 `653c8301...`；当前包含 3 个 class。
 - `prepare.ps1` 同时校验 ZIP SHA256 和源码 SHA256，解压到 `.tools/poc-classes` 后刷新预检时间戳。
 - 需要 JDK 时仅构建机需要；运行机只要求 Audiveris 自带 `runtime/bin/java.exe`。
 

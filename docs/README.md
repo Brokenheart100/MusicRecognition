@@ -55,6 +55,7 @@
 | --- | --- | --- |
 | [后端中文日志](recognition/backend-diagnostics.md) | 任务消息、结构化属性和进度日志 | 当前，2026-10-23 |
 | [谱号补检](recognition/clef-review.md) | 模板/字体候选、可选模型复核、谱号门禁、工作台校对与验收记录 | 当前，C5/C6 已实现 |
+| [辅助漏音扫描](recognition/auxiliary-note-scan.md) | Copisteria 漏音对账、高置信自动补录排版、低置信人工确认、缓存指纹与真实验收 | 已实现，2026-12-25（2026-12-26 自动补录） |
 | [谱号识别新架构](recognition/clef-architecture.md) | 独立谱号时间轴、统一音高计算、fail-closed 与按谱号校对 | 已实现（C2 基准待补），2026-12-19 |
 | [谱号识别架构待办](recognition/clef-architecture-todolist.md) | 止血、基准、时间轴、门禁、校对和验收清单 | C1/C3–C6 完成，C2 部分完成，2026-12-19 |
 | [谱号识别基准与选型](recognition/clef-benchmark.md) | 注解格式、22 页初版样本池、评估脚本和当前选型 | 框架，标注待补，2026-12-16 |

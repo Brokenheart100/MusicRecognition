@@ -4,9 +4,9 @@
   "version": "1.0.0",
   "engineVersion": "5.11.0",
   "source": "scripts/runtime/recognition/ExportNotes.java",
-  "sourceSha256": "141f75f89d6adfcf8ef494b77e6e4e7d0a2090d5bb9c2d64cce62437c1cc8fdb",
+  "sourceSha256": "df0db4baf9924e83ea5e6776713ad3f8d3b55e79154a6abac13b6b311b330d6f",
   "artifact": "scripts/setup/artifacts/audiveris-adapter-1.0.0.zip",
-  "sha256": "ef141cb4fd59da8d46ed9abaae64efc09e4d50e95e9b77058decd8b20e81a79f",
+  "sha256": "653c830121cc98b549cf390f2c7a5db157a1b04a48c4bdd5b67d4deabf26542d",
   "classes": [
     "musicrecognition/poc/ExportNotes.class",
     "musicrecognition/poc/ExportNotes$ClefEvent.class",

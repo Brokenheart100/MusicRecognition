@@ -51,9 +51,10 @@ internal static class SettingsEndpoints
             if (update.Enabled && (baseUrl.Length == 0 || model.Length == 0 || apiKey.Length == 0))
                 throw new RequestFailure(400, "settings-incomplete", "开启谱号模型复核前，请填写接口地址、模型名和 API 密钥。");
 
-            // 旧前端不提交漏认扫描字段时保留原值；新前端显式提交 true/false。
+            // 旧前端不提交漏认扫描/辅助漏音扫描字段时保留原值；新前端显式提交 true/false。
             var scanMissedClefs = update.ScanMissedClefs ?? current?.ScanMissedClefs ?? false;
-            var saved = new RecognitionSettings(update.Enabled, baseUrl, apiKey, model, session, scanMissedClefs);
+            var auxiliaryNoteScan = update.AuxiliaryNoteScan ?? current?.AuxiliaryNoteScan ?? false;
+            var saved = new RecognitionSettings(update.Enabled, baseUrl, apiKey, model, session, scanMissedClefs, auxiliaryNoteScan);
             await store.SaveAsync(saved, ct);
             return Results.Ok(View(saved));
         }).WithName("UpdateRecognitionSettings").Produces<RecognitionSettingsView>(200);
@@ -97,5 +98,5 @@ internal static class SettingsEndpoints
     }
 
     private static RecognitionSettingsView View(RecognitionSettings settings) =>
-        new(settings.Enabled, settings.BaseUrl, settings.Model, settings.HasApiKey, settings.Session, true, settings.ScanMissedClefs);
+        new(settings.Enabled, settings.BaseUrl, settings.Model, settings.HasApiKey, settings.Session, true, settings.ScanMissedClefs, settings.AuxiliaryNoteScan);
 }

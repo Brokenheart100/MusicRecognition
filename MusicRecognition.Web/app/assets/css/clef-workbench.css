@@ -363,6 +363,50 @@ html.dark .review-summary>.clef-review li {
   color: #8d96ab;
 }
 
+/* 疑似漏音校对卡片：暗色下换一整套局部变量（暖色提示、内凹滚动槽、深色卡片和按钮），浅色基础样式在 ReviewSummary.vue。 */
+html.dark .review-summary>details.auxiliary-notes.clef-review {
+  --aux-panel-bg: linear-gradient(180deg, #252219 0%, #1c1f28 40%, #181b24 100%);
+  --aux-panel-border: #34312b;
+  --aux-panel-shadow: inset 0 1px 0 #ffffff0a, 0 12px 28px -22px #000000b3;
+  --aux-title: #f1f3fa;
+  --aux-text: #b6bfd2;
+  --aux-muted: #8c97ad;
+  --aux-amber: #f2c66d;
+  --aux-amber-soft: #f2c66d21;
+  --aux-amber-border: #f2c66d4d;
+  --aux-amber-solid: #efc06a;
+  --aux-amber-on-solid: #261c08;
+  --aux-chip-bg: #ffffff0b;
+  --aux-chip-border: #ffffff14;
+  --aux-chip-text: #b3bdd0;
+  --aux-chip-count-bg: #ffffff13;
+  --aux-chip-count-text: #98a3ba;
+  --aux-chip-hover-border: #ffffff2e;
+  --aux-scroll-bg: #07090eb8;
+  --aux-scroll-border: #ffffff12;
+  --aux-card-bg: #ffffff0d;
+  --aux-card-border: #ffffff12;
+  --aux-card-shadow: 0 1px 2px #0000001f;
+  --aux-card-hover-border: #ffffff26;
+  --aux-pitch-bg: #ffffff14;
+  --aux-pitch-text: #f2f4fb;
+  --aux-pitch-border: #ffffff17;
+  --aux-btn-bg: #ffffff0c;
+  --aux-btn-border: #ffffff17;
+  --aux-btn-text: #c3cbdc;
+  --aux-btn-hover-bg: #ffffff16;
+  --aux-primary-bg: #9aa2ff2b;
+  --aux-primary-border: #9aa2ff52;
+  --aux-primary-text: #ced3ff;
+  --aux-primary-hover-bg: #9aa2ff40;
+  --aux-quiet-text: #9aa4ba;
+  --aux-quiet-hover-bg: #ffffff10;
+  --aux-quiet-hover-text: #e0e5ef;
+  --aux-scrollbar: #4f5a73;
+  --aux-focus: #aab2ff;
+  border-color: var(--aux-panel-border);
+}
+
 /* 谱号事件校对区：暗色下的复核卡片、事件列表和校验提示。 */
 html.dark .clef-editor .clef-review-status,
 html.dark .clef-editor .clef-change-info {

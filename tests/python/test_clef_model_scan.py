@@ -336,7 +336,8 @@ class RailgunModelScanTests(unittest.TestCase):
         self.assertEqual(pitches[4037], ("D", 1, 4, 0))
         self.assertEqual(pitches[3711], ("G", 1, 5, 1))
         self.assertEqual(pitches[3837], ("D", 1, 5, 1))
-        self.assertEqual(pitches[3935], ("G", 0, 4, 1))
+        # 3935 是 B 大调里的 B♭（临时降号 -1）；换读高音谱号后 G 仍带降号，应为 G♭4 而不是 G4。
+        self.assertEqual(pitches[3935], ("G", -1, 4, 1))
         self.assertFalse(any(str(warning).startswith("clef-") for warning in updated["warnings"]))
 
     def test_existing_candidate_is_confirmed_without_duplicate_candidate(self):

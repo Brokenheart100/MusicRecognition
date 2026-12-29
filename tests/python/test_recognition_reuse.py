@@ -15,6 +15,7 @@ from clef.scan import VERSION as CLEF_SCAN_VERSION
 from clef.timeline_model import CLEF_TIMELINE_SCHEMA_VERSION
 from operations.common import PipelineError
 from operations.recognize import _audiveris_cache_action, _publish_attempt
+from recognition import auxiliary_notes
 from recognition.octaves import OCTAVE_RECOVERY_VERSION
 from render.musicxml_timeline import MUSICXML_TIMELINE_VERSION
 
@@ -111,6 +112,17 @@ class RecognitionCacheReuseTests(unittest.TestCase):
     def test_disabled_vlm_scan_refreshes_manifest_with_fingerprint(self):
         action, names = _audiveris_cache_action(self.manifest(clefModelScanVersion='1.1.vision-model'), self.args(), self.source_sha)
         self.assertEqual((action, names), ('refresh', ['clefModelScanVersion']))
+
+    def test_enabled_auxiliary_note_scan_requires_matching_fingerprint(self):
+        with patch.dict(os.environ, {auxiliary_notes.ENABLE_ENV: '1'}, clear=True):
+            expected = auxiliary_notes.manifest_version()
+            self.assertRegex(expected, r'^3\.copisteria-')
+            self.assertEqual(_audiveris_cache_action(self.manifest(), self.args(), self.source_sha),
+                             ('refresh', ['auxiliaryNoteScanVersion']))
+            self.assertEqual(_audiveris_cache_action(self.manifest(auxiliaryNoteScanVersion=expected), self.args(), self.source_sha),
+                             ('reuse', []))
+            action, names = _audiveris_cache_action(self.manifest(auxiliaryNoteScanVersion='0.copisteria-old'), self.args(), self.source_sha)
+            self.assertEqual((action, names), ('refresh', ['auxiliaryNoteScanVersion']))
 
     def test_publish_replaces_stale_raw_only_with_the_validated_attempt(self):
         with tempfile.TemporaryDirectory() as directory:

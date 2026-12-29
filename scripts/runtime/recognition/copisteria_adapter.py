@@ -357,6 +357,10 @@ def _musicxml_note_metadata(musicxml):
             for child in list(measure):
                 if _local_tag(child.tag) != "note":
                     continue
+                # Copisteria 会在某声部提前结束小节时补一个 print-object="no" 的隐藏休止符占位；
+                # 它由 writer 直接写 XML，不经过 _note 钩子，因此不属于 captured 调用，也不是谱面上的音符。
+                if str(child.attrib.get("print-object", "")).strip().lower() == "no" and _child_by_local(child, "rest") is not None:
+                    continue
                 pitch_element = _child_by_local(child, "pitch")
                 staff_element = _child_by_local(child, "staff")
                 voice_element = _child_by_local(child, "voice")
@@ -744,6 +748,17 @@ def build_notes(rd, captured, width, height, engine=ENGINE_NAME):
             "octave": pitch[2],
             "bounds": bounds,
         }
+        # 保留 Copisteria 的检测置信度与音位属性置信度，供辅助漏音对账区分高/低置信候选。
+        # 主引擎产物只是多带诊断字段，既有校验与 C# 解析会忽略未知字段。
+        confidence = getattr(symbol, "p", None)
+        if isinstance(confidence, (int, float)) and not isinstance(confidence, bool) and math.isfinite(confidence):
+            note["confidence"] = round(float(confidence), 4)
+        attr_p = getattr(symbol, "attr_p", None)
+        staff_position_confidence = attr_p.get("staff_position") if isinstance(attr_p, dict) else None
+        if isinstance(staff_position_confidence, (int, float)) and not isinstance(staff_position_confidence, bool) and math.isfinite(staff_position_confidence):
+            note["staffPositionConfidence"] = round(float(staff_position_confidence), 4)
+        if getattr(symbol, "cand", False):
+            note["detectorCandidate"] = True
         for name in ("system", "chordId", "staffInPart"):
             value = fields.get(name)
             if value is not None:

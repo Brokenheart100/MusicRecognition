@@ -42,3 +42,7 @@ Copisteria 是项目新增的第二个 OMR 引擎，默认仍为 Audiveris 5.11.
 - `tests/python/test_copisteria_validation.py`：Copisteria 专用校验。
 - `tests/MusicRecognition.Infrastructure.Tests/RecognitionEngineTests.cs`、`AgentManifestCompatibilityTests.cs`：枚举、幂等冲突、Agent manifest 兼容。
 - 已执行（2026-12-21）：`.tools/poc-python/Scripts/python.exe -m pytest tests/python -q` → 271 passed（含 Copisteria 端到端伪包测试，验证 `validate_pitches` 兼容路径）；筛选的 .NET 引擎/Agent 测试 16 passed；Api/Worker/Agent 与测试项目的 `dotnet build --no-restore` 通过；Web `npm run api:check`（18 files match）与 `npm run typecheck` 通过；真实 Copisteria 28m/CPU 在公开样本 `minuet.pdf` 上经 runtime 直接识别成功（约 20 秒，200 个音符），切换为 CUDA 版 torch/torchvision 后 GPU 推理成功（约 12.4 秒，200 个音符，`torch.cuda.is_available()` 为真）；`aspire start` 启动后 api/worker/web/PostgreSQL 均 Running/Healthy。尚未验收：人工真值准确率、真实页面渲染后标注质量、以及浏览器端到端上传 Copisteria 任务。
+
+## 2026-12-25 映射修复：隐藏占位休止符
+
+Copisteria writer 在声部提前结束小节时会直接写 `<note print-object="no"><rest/>…</note>` 占位，这个 `<note>` 不经过 `_note` 钩子，不属于 captured 调用。`reconcile_pitches_from_musicxml` 原先把它计入 MusicXML 音符数，导致 `copisteria-mapping-failed`（如 485 vs 484、503 vs 500），使辅助漏音扫描在 Guren 第 2/3/7/9/10 页与 Kaibutsu 第 7 页失败。现 `_musicxml_note_metadata` 跳过 `print-object="no"` 且含 `<rest>` 的隐藏占位休止符；可见休止符仍参与对账。真实重扫 Guren p2/p3/p7/p9/p10 与 Kaibutsu p7 均通过（候选数分别 67/59/49/7/28/1）。回归见 `tests/python/test_copisteria_adapter.py`。

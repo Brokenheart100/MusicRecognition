@@ -271,7 +271,8 @@ export const zRecognitionSettingsUpdate = z.object({
     apiKey: z.string().nullish(),
     clearApiKey: z.boolean().optional().default(false),
     session: z.string().nullish(),
-    scanMissedClefs: z.boolean().nullish()
+    scanMissedClefs: z.boolean().nullish(),
+    auxiliaryNoteScan: z.boolean().nullish()
 });
 
 export const zRecognitionSettingsView = z.object({
@@ -281,7 +282,8 @@ export const zRecognitionSettingsView = z.object({
     hasApiKey: z.boolean(),
     session: z.string(),
     localOnly: z.boolean(),
-    scanMissedClefs: z.boolean()
+    scanMissedClefs: z.boolean(),
+    auxiliaryNoteScan: z.boolean()
 });
 
 export const zRect = z.object({

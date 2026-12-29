@@ -5,6 +5,7 @@ import type { ClefTimeline } from '~~/shared/types/clef'
 import type { MusicFontFamily } from '~~/shared/api/generated/types.gen'
 import { DEFAULT_RECOGNITION_ENGINE, parseRecognitionEngine, type RecognitionEngineKind } from '~~/shared/types/recognition'
 import { previewNumberedLabel } from '~/utils/annotationPreview'
+import { filterAuxiliaryCandidates } from '~/utils/auxiliaryCandidates'
 import { recentScoreState } from '~/utils/recentStatus'
 import { renderAnnotatedPageToPng } from '~/utils/imageExport'
 import { applyDraftEdit, clefTimelineChanged, draftFingerprint, emptyDraft, normalizeDraft, parseStoredDraft, revisionBaseline, revisionPayload, snapshotPlacements, snapshotStyles, useDraftHistory } from '~/utils/draft'
@@ -193,6 +194,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // 待手动放置的简谱数字数量，用于页头和检查器的黄色徽标。
   const pending = computed(() => annotations.value?.annotations.filter(a => a.status === 'needs-manual-placement' &&
     !draft.value.removedNoteIds.includes(a.noteId) && !placement(a.noteId)?.hidden).length ?? 0)
+  // Copisteria 辅助漏音候选：仍待确认的（未被手工音符覆盖、未被本会话忽略）。
+  // 页头上方的黄色入口和检查器候选清单共用这份状态，避免两处数量不一致。
+  const ignoredAuxiliary = ref<string[]>([])
+  const auxiliaryCandidates = computed(() => {
+    const score = revision.value?.score
+    if (!score) return []
+    const tolerance = Math.max(6, score.interline * 0.5)
+    // 已补录进草稿或已保存的手工音符会覆盖同一位置；确认后候选自动从清单消失，避免重复补录。
+    const manualCenters = notes.value.filter(note => note.manual).map(note => ({ x: note.bounds.x + note.bounds.width / 2, y: note.bounds.y + note.bounds.height / 2 }))
+    const prefix = `${currentJobId.value ?? ''}:`
+    const ignored = ignoredAuxiliary.value.filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length))
+    return filterAuxiliaryCandidates(score.warnings ?? [], manualCenters, tolerance, ignored)
+  })
+  function ignoreAuxiliary(id: string) {
+    const key = `${currentJobId.value ?? ''}:${id}`
+    if (!ignoredAuxiliary.value.includes(key)) ignoredAuxiliary.value = [...ignoredAuxiliary.value, key]
+  }
   // 被用户隐藏的简谱数字数量。
   const hiddenCount = computed(() => notes.value.filter(n => placement(n.id)?.hidden).length)
 
@@ -662,9 +680,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     // 对组件公开的全部状态和动作；未列出的内部变量只在 store 内部使用。
     recent, active, job, documentJob, pageNumber, documentExport, multiPage, pages, revision, annotations, source, selectedId, selectedClefId, draft, canUndo, canRedo, uploading, enhanceScan, musicFamily, engine, saving, imageExporting, groupExporting, groupExportProgress, error, ready,
     currentJobId, layoutPreview, musicXml: server.musicXml,
-    notes, selected, selectedNotes, selection, selectionRegion, historical, dirty, processing, exporting, editable, pending, hiddenCount,
+    notes, selected, selectedNotes, selection, selectionRegion, historical, dirty, processing, exporting, editable, pending, hiddenCount, auxiliaryCandidates,
     clefTimeline, clefValidation, clefDirty, clefSaveBlocked, clefReview, clefChange, selectedClef, recomputing,
-    init, open, upload, select, toggle, selectRegion, selectStaffMeasure, clearSelection, styleOf, styleOverridden, styleTargets, setStyle, resetStyle, example, selectPage, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, undo, redo, save, addManualNote, removeManualNote, showVersion, download, exportImage, exportPageGroups, exportDocument, downloadDocument, command, retry, rerecognizePage, rerecognizeSelection, home, forget, dispose, selectClef, updateClefEvent, confirmClef, addClefEvent, removeClef, poll
+    init, open, upload, select, toggle, selectRegion, selectStaffMeasure, clearSelection, styleOf, styleOverridden, styleTargets, setStyle, resetStyle, example, selectPage, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, undo, redo, save, addManualNote, removeManualNote, ignoreAuxiliary, showVersion, download, exportImage, exportPageGroups, exportDocument, downloadDocument, command, retry, rerecognizePage, rerecognizeSelection, home, forget, dispose, selectClef, updateClefEvent, confirmClef, addClefEvent, removeClef, poll
   }
 })
 

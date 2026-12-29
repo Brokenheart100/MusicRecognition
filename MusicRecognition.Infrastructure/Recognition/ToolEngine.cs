@@ -35,6 +35,8 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         "MUSICRECOGNITION_CLEF_REVIEW_SESSION",
         // 大模型漏认扫描的独立子开关；复用上面的接口地址、密钥和模型。
         "MUSICRECOGNITION_CLEF_VLM_SCAN",
+        // 辅助漏音扫描（Copisteria）独立开关；开启时 Python 侧仅产出候选，不自动改谱。
+        "MUSICRECOGNITION_AUXILIARY_NOTE_SCAN",
     ];
 
     // 只允许调用仓库内固定的运行脚本；脚本名来自内部动作，不接受外部输入。
@@ -115,12 +117,14 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
                     var complete = stored.IsComplete;
                     // 漏认扫描是设置页里的子开关：设置文件存在时以文件为准，复核关闭或配置不完整时强制关闭。
                     var vlmScan = stored.ScanMissedClefsActive ? "1" : "0";
+                    var auxiliaryNoteScan = stored.AuxiliaryNoteScan ? "1" : "0";
                     env.Set("MUSICRECOGNITION_CLEF_REVIEW", complete ? "1" : "0")
                         .Set("MUSICRECOGNITION_CLEF_REVIEW_BASE_URL", complete ? stored.BaseUrl : "")
                         .Set("MUSICRECOGNITION_CLEF_REVIEW_API_KEY", complete ? stored.ApiKey : "")
                         .Set("MUSICRECOGNITION_CLEF_REVIEW_MODEL", complete ? stored.Model : "")
                         .Set("MUSICRECOGNITION_CLEF_REVIEW_SESSION", complete ? stored.Session : "")
-                        .Set("MUSICRECOGNITION_CLEF_VLM_SCAN", vlmScan);
+                        .Set("MUSICRECOGNITION_CLEF_VLM_SCAN", vlmScan)
+                        .Set("MUSICRECOGNITION_AUXILIARY_NOTE_SCAN", auxiliaryNoteScan);
                 }
             })
             .WithStandardOutputPipe(PipeTarget.ToDelegate(line => WriteLine(line), Encoding.UTF8))
@@ -312,6 +316,22 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         var snapshot = RecognitionSnapshotJson.ParseSnapshot(root);
         // 一个音都没识别出来，或数量超过谱面符头总数，仍然失败；少于总数表示部分识别。
         if (snapshot.Notes.Length == 0 || snapshot.Notes.Length > root.GetProperty("headCount").GetInt32()) throw new ToolFailure("invalid-note-count", "No notes were produced, or the note count exceeds the detected head count.");
+        // 普通识别：把辅助漏音扫描里高置信的候选自动并入快照（Manual=true、负数 InterId），让排版引擎直接给它们找位置；
+        // 低置信候选仍留在 warnings/artifact 中待人工确认。区域识别走独立合并路径，不在这里自动补录，避免与旧修订手工编号冲突。
+        if (rawDirectory is null)
+        {
+            var auxiliaryPath = Path.Combine(raw, "auxiliary-note-candidates.json");
+            if (File.Exists(auxiliaryPath))
+            {
+                try
+                {
+                    using var auxiliary = JsonDocument.Parse(await File.ReadAllTextAsync(auxiliaryPath, ct));
+                    snapshot = AuxiliaryNoteAdoption.Apply(snapshot, auxiliary.RootElement);
+                }
+                // 辅助产物只做增量补录；文件损坏或暂时读不到时不能反过来阻断主识别。
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
+            }
+        }
         return snapshot;
     }
     // 人工修改谱号时间轴后的重算：把标准时间轴写到任务目录并调用 pipeline.py recompute，

@@ -208,6 +208,69 @@ class PitchResolverTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertTrue(error is not None and error.startswith("unsupported_clef"))
 
+    def _pitch_note(self, **overrides):
+        note = {"interId": 1, "staff": 1, "staffInPart": 0, "measure": 3, "chordX": 500.0,
+                "sourceStep": "A", "sourceOctave": 2, "step": "A", "alter": 2,
+                "writtenOctave": 2, "octave": 2, "octaveShift": 0, "engineAlter": 2,
+                "fifths": 4, "clefOverride": 0, "engineAccidental": 2}
+        note.update(overrides)
+        return note
+
+    def test_double_sharp_keeps_absolute_alter_after_clef_change(self):
+        # 任务 516bc820 第 10 页：低音谱号误读的 A 双升在换高音谱号后是 F 双升，不能叠上 E 大调的升 F 变成三升。
+        result, error = resolve_pitch(self._pitch_note(), {"kind": "bass"}, {"kind": "treble"})
+        self.assertIsNone(error)
+        self.assertEqual(result, {"step": "F", "alter": 2, "writtenOctave": 4})
+
+    def test_explicit_sharp_equal_to_key_stays_sharp_on_target_letter(self):
+        # C 在四升调号里本来已是 C#，谱面仍印了临时升号；换读 A 后也是 A#，而不是 A 还原。
+        note = self._pitch_note(sourceStep="C", sourceOctave=3, step="C", alter=1, writtenOctave=3,
+                                octave=3, engineAlter=1, engineAccidental=1)
+        result, error = resolve_pitch(note, {"kind": "bass"}, {"kind": "treble"})
+        self.assertIsNone(error)
+        self.assertEqual(result, {"step": "A", "alter": 1, "writtenOctave": 4})
+
+    def test_key_sharp_without_printed_accidental_uses_target_key(self):
+        note = self._pitch_note(sourceStep="C", sourceOctave=3, step="C", alter=1, writtenOctave=3,
+                                octave=3, engineAlter=1, engineAccidental=None)
+        result, error = resolve_pitch(note, {"kind": "bass"}, {"kind": "treble"})
+        self.assertIsNone(error)
+        self.assertEqual(result, {"step": "A", "alter": 0, "writtenOctave": 4})
+
+    def test_explicit_natural_overrides_key_instead_of_subtracting_it(self):
+        # F 在四升调号里是 F#；还原号是绝对 0，换读 D 后是 D 还原而不是 D♭。
+        natural = self._pitch_note(sourceStep="F", sourceOctave=2, step="F", alter=0, writtenOctave=2,
+                                   octave=2, engineAlter=0, engineAccidental=0)
+        result, error = resolve_pitch(natural, {"kind": "bass"}, {"kind": "treble"})
+        self.assertIsNone(error)
+        self.assertEqual(result, {"step": "D", "alter": 0, "writtenOctave": 4})
+        key_only = self._pitch_note(sourceStep="F", sourceOctave=2, step="F", alter=1, writtenOctave=2,
+                                    octave=2, engineAlter=1, engineAccidental=None)
+        result, error = resolve_pitch(key_only, {"kind": "bass"}, {"kind": "treble"})
+        self.assertIsNone(error)
+        self.assertEqual(result, {"step": "D", "alter": 1, "writtenOctave": 4})
+
+    def test_legacy_raw_without_accidental_field_keeps_double_sharp_in_range(self):
+        note = self._pitch_note()
+        note.pop("engineAccidental")
+        result, error = resolve_pitch(note, {"kind": "bass"}, {"kind": "treble"})
+        self.assertIsNone(error)
+        self.assertEqual(result, {"step": "F", "alter": 2, "writtenOctave": 4})
+
+    def test_real_page_invalid_pitch_notes_resolve_within_domain_range(self):
+        data = base_data()
+        data["clefs"][0]["shape"] = "BASS F_CLEF"
+        note = self._pitch_note()
+        data["notes"] = [note]
+        candidate = visual_candidate(0.8)
+        apply_candidate_policy([candidate])
+        timeline = build_clef_timeline(data, [candidate])
+        report = resolve_note_pitches(data, timeline)
+        self.assertEqual(report["unresolved"], 0)
+        self.assertEqual((note["step"], note["alter"], note["writtenOctave"]), ("F", 2, 4))
+        self.assertEqual(note["clefOverride"], 1)
+        self.assertTrue(-2 <= note["alter"] <= 2 and 0 <= note["writtenOctave"] <= 9)
+
 
 class GateTests(unittest.TestCase):
     def test_uncertain_candidate_enters_needs_review(self):

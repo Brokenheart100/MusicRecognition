@@ -110,6 +110,24 @@ class BuildNotesTests(unittest.TestCase):
         self.assertNotIn("clefReview", data)
         self.assertEqual(data["warnings"], [])
 
+    def test_build_notes_carries_detection_and_staff_position_confidence(self):
+        reading = FakeReading([[10, 20, 30, 40], [50, 60, 70, 80]])
+        reading.layout.syms[0].p = 0.994
+        reading.layout.syms[0].attr_p = {"staff_position": 0.9991, "voice_slot": 0.7}
+        reading.layout.syms[0].cand = True
+        reading.layout.syms[1].p = "not-a-number"
+        captured = [
+            {"pitch": ("G", 0, 4), "si": 0, "fields": {"measure": 2, "part": 1, "staff": 1, "voice": 1}, "defaults": []},
+            {"pitch": ("C", 1, 4), "si": 1, "fields": {"measure": 2, "part": 1, "staff": 1, "voice": 1}, "defaults": []},
+        ]
+        data = adapter.build_notes(reading, captured, 200, 300)
+        self.assertEqual(data["notes"][0]["confidence"], 0.994)
+        self.assertEqual(data["notes"][0]["staffPositionConfidence"], 0.9991)
+        self.assertTrue(data["notes"][0]["detectorCandidate"])
+        self.assertNotIn("confidence", data["notes"][1])
+        self.assertNotIn("staffPositionConfidence", data["notes"][1])
+        self.assertNotIn("detectorCandidate", data["notes"][1])
+
     def test_unpitched_events_are_skipped_but_pitched_events_require_si(self):
         reading = FakeReading([[0, 0, 10, 10]])
         data = adapter.build_notes(reading, [{"pitch": None, "si": None, "fields": {}, "defaults": []}], 100, 100)
@@ -173,6 +191,30 @@ class WriterCaptureTests(unittest.TestCase):
             adapter.reconcile_pitches_from_musicxml("<score-partwise/>", captured)
         self.assertEqual(caught.exception.code, "copisteria-mapping-failed")
 
+    def test_reconcile_skips_hidden_padding_rests_written_directly_by_copisteria(self):
+        # writer 给提前结束的声部补 print-object="no" 的隐藏休止符；它不经过 _note 钩子，不能计入音符数量。
+        captured = [
+            {"pitch": ("C", 0, 4), "si": 1, "fields": {"staff": 1, "voice": 1}, "defaults": ["staff", "voice"]},
+            {"pitch": ("D", 0, 4), "si": 2, "fields": {"staff": 1, "voice": 1}, "defaults": ["staff", "voice"]},
+        ]
+        hidden = '<note print-object="no"><rest/><duration>8</duration><voice>1</voice><staff>1</staff></note>'
+        musicxml = (
+            '<score-partwise><part><measure number="2">'
+            '<note><pitch><step>E</step><octave>4</octave></pitch><voice>1</voice><staff>1</staff></note>'
+            + hidden + hidden + hidden +
+            '<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><voice>1</voice><staff>1</staff></note>'
+            '</measure></part></score-partwise>'
+        )
+        result = adapter.reconcile_pitches_from_musicxml(musicxml, captured)
+        self.assertEqual([entry["pitch"] for entry in result], [("E", 0, 4), ("F", 1, 4)])
+        self.assertEqual([entry["fields"]["measure"] for entry in result], [2, 2])
+        self.assertEqual(len(result), len(captured))
+
+    def test_reconcile_keeps_visible_rests_emitted_through_note_hook(self):
+        captured = [{"pitch": None, "si": 1, "fields": {}, "defaults": []}]
+        musicxml = '<score-partwise><part><measure><note><rest/><duration>4</duration><voice>1</voice></note></measure></part></score-partwise>'
+        result = adapter.reconcile_pitches_from_musicxml(musicxml, captured)
+        self.assertIsNone(result[0]["pitch"])
     def test_reconcile_reads_part_measure_staff_voice_and_build_uses_layout_staff_system_sp(self):
         captured = [{"pitch": None, "si": 0, "fields": {"staff": 9}, "defaults": ["staff"]}]
         musicxml = (

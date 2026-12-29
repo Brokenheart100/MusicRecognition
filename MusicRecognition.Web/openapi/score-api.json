@@ -3349,6 +3349,12 @@
               "null",
               "boolean"
             ]
+          },
+          "auxiliaryNoteScan": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -3360,7 +3366,8 @@
           "hasApiKey",
           "session",
           "localOnly",
-          "scanMissedClefs"
+          "scanMissedClefs",
+          "auxiliaryNoteScan"
         ],
         "type": "object",
         "properties": {
@@ -3383,6 +3390,9 @@
             "type": "boolean"
           },
           "scanMissedClefs": {
+            "type": "boolean"
+          },
+          "auxiliaryNoteScan": {
             "type": "boolean"
           }
         }

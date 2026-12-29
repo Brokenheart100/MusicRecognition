@@ -1,0 +1,32 @@
+X:1
+T:
+C:
+%%score { 1 | 2 }
+:
+:
+L:1/8
+M:4/4
+I:linebreak $
+K:Bb
+V:1 treble nm="Piano" snm="Pno."
+V:2 bass 
+V:1
+ z4 z2 ga | b3 g a3 b | g6 ga |$
+ b3 g a2 bc' | d'6 df |{df} g4- gf dc |$
+ f2 cf d2 GB | d c2 B A3 B | G6 ba |$
+{ga} b3 g a3 b | g6{/g} ba | b3 g a2 bc' |$
+ d'6 df |{df} g4- gfdc | f2 cf d2 GA |$
+{GA} B3 d A3 B | G6 ba | b3 d' c'2 c'd' |$
+ f d2 c' b2 df |{df} g4 gfdf | d6 df |$
+{df} g4 gfdc | f2 cf d2 dc | B3 d A3 B |$
+ G6 A3 B | G6 G2 |{!fermata!B} !fermata!d8 |]
+V:2
+ z8 | E,B, F2 F,C G2 | G,DAB d4 |$
+ E,B,FG F,C G2 | B,,F,CD AF, B,2 | E,B,FG F,C F2 |$
+ D,A, D2 G,D G2 | C,G, D2 D,A, D2 | G,,D,A,B, D4 |$
+ E,B,FG F,C G2 | G,DAB dDGF, | E,B,FG F,C G2 |$
+ B,,F,CD FF, B,2 | E,B,FG F,C F2 | D,A, D2 G,D G2 |$
+ C,G, C2 D,A, D2 | G,,D,A,B, DD, G,2 | E,B,FG F,C F2 |$
+ D,A,DA, G,DGF, | E,B,FG F,CFC | G,DAB dDGF, |$
+ E,CFA F,CFF, | D,A,DA, G,G G2 | C,G, C2 D,A, D2 |$
+ E,B,FG F,C F2 | G,,D,A,B, DD, G,2 | !fermata!G,,8 |]

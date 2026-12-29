@@ -1,0 +1,68 @@
+{
+  "format": "jianpu-recognition",
+  "format_version": 1,
+  "recognition_id": "21ca38875fa044e6a3eebbe9ce322e15",
+  "created_at": "2026-12-27T12:56:34.453486+00:00",
+  "app_version": "0.3.0",
+  "source": {
+    "path": "D:\\Code\\CSharp\\MusicRecognition\\docs\\sheets\\夜的钢琴曲一.pdf",
+    "sha256": "e1543c0df0fa5b2d3a0015a20e00fb2ba158ab117126453fa42f80136f986baf",
+    "file_size_bytes": 49661,
+    "title": "88436",
+    "page_count": 2
+  },
+  "engine": {
+    "backend": "legato2",
+    "worker_version": "0.1.0",
+    "python": "3.12.16",
+    "repo_commit": "052c3b9701188d7bc1f3f3295294372796b8a418",
+    "repo_commit_expected": "052c3b9701188d7bc1f3f3295294372796b8a418",
+    "model_id": "guang-yang/legato-2",
+    "model_revision": "b45b36b9ed254c62b771da5d0bfd463f8fa87113",
+    "model_revision_requested": "b45b36b9ed254c62b771da5d0bfd463f8fa87113",
+    "model_source": "hf_cache",
+    "device": "cuda:0",
+    "device_requested": "auto",
+    "fp16_requested": false,
+    "fp16": false,
+    "pdf_dpi": 200,
+    "yolo_conf": 0.7,
+    "yolo_imgsz": 640,
+    "beam_size": 1,
+    "max_length": 2048,
+    "repetition_penalty": 1.1,
+    "versions": {
+      "torch": "2.7.1+cu128",
+      "transformers": "4.54.0",
+      "accelerate": "1.8.0",
+      "ultralytics": "8.4.14",
+      "huggingface_hub": "0.34.4",
+      "pymupdf": "1.28.2",
+      "torchvision": "0.22.1+cu128"
+    }
+  },
+  "output": {
+    "primary_format": "abc",
+    "abc_file": "result.abc",
+    "abc_sha256": "fd621e12a923449cdd383fe5682f4e543c9a7680f5e3a30451dfc450f948543c",
+    "abc_bytes": 931,
+    "abc_lines": 32,
+    "system_count": 9,
+    "systems": [
+      "X:1\nT:\nC:\n:\n:\nL:1/8\nM:4/4\nI:linebreak $\nK:Bb\nV:1 treble nm=\"Piano\" snm=\"Pno.\"\n z4 z2 ga | b3 g a3 b | g6 ga |$\nV:2 bass \n z8 | E,B, F2 F,C G2 | G,DAB d4 |$\n%%score { 1 | 2 }\n",
+      "V:1\n b3 g a2 bc' | d'6 df |{df} g4- gf dc |$\nV:2\n E,B,FG F,C G2 | B,,F,CD AF, B,2 | E,B,FG F,C F2 |$\n%%score { 1 | 2 }\n",
+      "V:1\n f2 cf d2 GB | d c2 B A3 B | G6 ba |$\nV:2\n D,A, D2 G,D G2 | C,G, D2 D,A, D2 | G,,D,A,B, D4 |$\n%%score { 1 | 2 }\n",
+      "V:1\n{ga} b3 g a3 b | g6{/g} ba | b3 g a2 bc' |$\nV:2\n E,B,FG F,C G2 | G,DAB dDGF, | E,B,FG F,C G2 |$\n%%score { 1 | 2 }\n",
+      "V:1\n d'6 df |{df} g4- gfdc | f2 cf d2 GA |$\nV:2\n B,,F,CD FF, B,2 | E,B,FG F,C F2 | D,A, D2 G,D G2 |$\n%%score { 1 | 2 }\n",
+      "V:1\n{GA} B3 d A3 B | G6 ba | b3 d' c'2 c'd' |$\nV:2\n C,G, C2 D,A, D2 | G,,D,A,B, DD, G,2 | E,B,FG F,C F2 |$\n%%score { 1 | 2 }\n",
+      "V:1\n f d2 c' b2 df |{df} g4 gfdf | d6 df |$\nV:2\n D,A,DA, G,DGF, | E,B,FG F,CFC | G,DAB dDGF, |$\n%%score { 1 | 2 }\n",
+      "V:1\n{df} g4 gfdc | f2 cf d2 dc | B3 d A3 B |$\nV:2\n E,CFA F,CFF, | D,A,DA, G,G G2 | C,G, C2 D,A, D2 |$\n%%score { 1 | 2 }\n",
+      "V:1\n G6 A3 B | G6 G2 |{!fermata!B} !fermata!d8 |]\nV:2\n E,B,FG F,C F2 | G,,D,A,B, DD, G,2 | !fermata!G,,8 |]\n%%score { 1 | 2 }\n"
+    ]
+  },
+  "warnings": [],
+  "recognition": {
+    "request_id": "f4f07ad4939a4116874f90d947b17ebc",
+    "elapsed_ms": 40297.0
+  }
+}

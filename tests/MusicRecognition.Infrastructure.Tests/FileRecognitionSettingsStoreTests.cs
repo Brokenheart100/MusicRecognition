@@ -82,8 +82,36 @@ public sealed class FileRecognitionSettingsStoreTests
             var loaded = await store.ReadAsync();
             Assert.NotNull(loaded);
             Assert.False(loaded!.ScanMissedClefs);
+            Assert.False(loaded.AuxiliaryNoteScan);
             Assert.True(loaded.IsComplete);
             Assert.False(loaded.ScanMissedClefsActive);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    // 辅助漏音扫描独立于模型复核，随设置文件往返；旧设置文件缺少该字段时默认关闭。
+    [Fact]
+    public async Task Saves_and_reads_auxiliary_note_scan_flag()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mr-settings-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new FileRecognitionSettingsStore(
+                new RecognitionOptions { DataRoot = root },
+                NullLogger<FileRecognitionSettingsStore>.Instance);
+            var saved = new RecognitionSettings(false, "", "", "", "", false, true);
+            await store.SaveAsync(saved);
+
+            var loaded = await store.ReadAsync();
+            Assert.Equal(saved, loaded);
+            Assert.True(loaded!.AuxiliaryNoteScan);
+            Assert.False(loaded.ScanMissedClefs);
+            Assert.False(loaded.IsComplete);
+            var json = await File.ReadAllTextAsync(store.SettingsPath);
+            Assert.Contains("\"auxiliaryNoteScan\":true", json);
         }
         finally
         {

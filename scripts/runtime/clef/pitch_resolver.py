@@ -2,16 +2,19 @@
 
 引擎音高是在引擎当时假定的谱号下写出的；先用引擎谱号时间轴反推符头的谱表相对位置，
 再用权威 ClefTimeline 在该位置的谱号重新计算音名和八度。换谱号不是对已有音高做移调。
+临时升降号是相对自然音名的绝对变化值（如 F 双升的 alter 恒为 2，而不是调号升 F 再加 2）；
+改读成另一个音名后它仍是同一个变化值，只有没有临时/小节升降号时才套用目标音名的调号。
 """
 from clef.timeline_evidence import build_engine_clef_timeline
 from clef.timeline_model import effective_clef
 
-PITCH_RULE_VERSION = 1
+PITCH_RULE_VERSION = 2
 _STEPS = "CDEFGAB"
 _STEP_INDEX = {name: index for index, name in enumerate(_STEPS)}
 _KEY_SHARPS = "FCGDAEB"
 _KEY_FLATS = "BEADGCF"
 _BOTTOM_LINE_DIATONIC = {"treble": 30, "bass": 18, "alto": 24, "tenor": 22}
+_MISSING = object()
 
 
 def key_alteration(fifths, step):
@@ -26,6 +29,22 @@ def key_alteration(fifths, step):
     if count < 0:
         return -1 if name in _KEY_FLATS[:min(-count, 7)] else 0
     return 0
+
+
+def explicit_alteration(note, engine_alter, source_step, fifths):
+    """返回符头上临时/小节升降号的绝对变化值；完全沿用调号时返回 None。
+
+    ExportNotes 从 Audiveris 的 getMeasureAccidental 导出 engineAccidental（还原号是 0，不能当缺失）。
+    旧 raw 没有该字段：有效音高偏离调号时，只能把它当作绝对变化值；
+    与调号同值的重复升号在旧 raw 无法识别，需要由 PITCH_RULE_VERSION 触发重新识别来补齐。
+    """
+    printed = note.get("engineAccidental", _MISSING)
+    if printed is not _MISSING and printed is not None:
+        return int(printed)
+    if engine_alter != key_alteration(fifths, source_step):
+        # 临时升降号经连音继承、或旧 raw 缺少 engineAccidental 时，有效音高就是绝对变化值。
+        return engine_alter
+    return None
 
 
 def resolve_pitch(note, engine_event, timeline_event):
@@ -47,8 +66,8 @@ def resolve_pitch(note, engine_event, timeline_event):
     target_octave = target_diatonic // 7
     engine_alter = int(note.get("engineAlter", note.get("sourceAlter", note.get("alter", 0))) or 0)
     fifths = note.get("fifths")
-    accidental = engine_alter - key_alteration(fifths, source_step)
-    target_alter = key_alteration(fifths, target_step) + accidental
+    printed_alter = explicit_alteration(note, engine_alter, source_step, fifths)
+    target_alter = printed_alter if printed_alter is not None else key_alteration(fifths, target_step)
     return {"step": target_step, "alter": target_alter, "writtenOctave": target_octave}, None
 
 

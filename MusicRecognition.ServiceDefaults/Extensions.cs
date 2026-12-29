@@ -1,30 +1,29 @@
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ServiceDiscovery;
-using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
+using Wolverine;
 
 namespace MusicRecognition.ServiceDefaults;
 
-// Adds common Aspire services: service discovery, resilience, health checks, and OpenTelemetry.
-// This project should be referenced by each service project in your solution.
-// To learn more about using this project, see https://aka.ms/aspire/service-defaults
+// 本项目各 .NET 服务的公共默认配置：Critter Stack 的 OpenTelemetry / 健康检查、
+// 项目自己的工具调用遥测，以及 Aspire 服务发现和默认 HTTP 韧性。
+// API 与 Worker 在启动时调用 AddServiceDefaults，在构建应用后调用 MapDefaultEndpoints。
 public static class Extensions
 {
-    private const string HealthEndpointPath = "/health";
-    private const string AlivenessEndpointPath = "/alive";
+    // 与 Infrastructure 的 ProcessingTelemetry.Name 保持一致；ServiceDefaults 不反向引用 Infrastructure。
+    private const string ProjectTelemetryName = "MusicRecognition.Processing";
 
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
-        builder.ConfigureOpenTelemetry();
+        // WolverineFx.ServiceDefaults：Critter Stack 的 OTel 日志 / 指标 / 追踪，以及 /health、/alive 所需的健康检查。
+        // 当前 API / Worker 尚未启动 Wolverine 运行时；包里的 wolverine* 就绪检查在未配置 Wolverine 时仍会返回 Healthy。
+        builder.AddCritterStackServiceDefaults();
 
-        builder.AddDefaultHealthChecks();
+        // 只补项目自己的工具调用遥测与进程运行时指标；ASP.NET Core、HttpClient、Critter Stack 的 instrumentation 由上面的包统一注册。
+        builder.AddProjectTelemetry();
 
         builder.Services.AddServiceDiscovery();
 
@@ -46,83 +45,36 @@ public static class Extensions
         return builder;
     }
 
+    // 只需要 OTel 时单独调用：Critter Stack 日志 / 指标 / 追踪 + 项目自定义遥测（已含 OTLP 导出器开关）。
     public static TBuilder ConfigureOpenTelemetry<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
-        builder.Logging.AddOpenTelemetry(logging =>
-        {
-            logging.IncludeFormattedMessage = true;
-            logging.IncludeScopes = true;
-        });
-
-        builder.Services.AddOpenTelemetry()
-            .WithMetrics(metrics =>
-            {
-                metrics.AddAspNetCoreInstrumentation()
-                    .AddHttpClientInstrumentation()
-                    .AddRuntimeInstrumentation()
-                    .AddMeter("MusicRecognition.Processing");
-            })
-            .WithTracing(tracing =>
-            {
-                tracing.AddSource(builder.Environment.ApplicationName)
-                    .AddSource("MusicRecognition.Processing")
-                    .AddAspNetCoreInstrumentation(tracing =>
-                        // Exclude health check requests from tracing
-                        tracing.Filter = context =>
-                            !context.Request.Path.StartsWithSegments(HealthEndpointPath)
-                            && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath)
-                    )
-                    // Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
-                    //.AddGrpcClientInstrumentation()
-                    .AddHttpClientInstrumentation();
-            });
-
-        builder.AddOpenTelemetryExporters();
-
+        builder.ConfigureCritterStackOpenTelemetry();
+        builder.AddProjectTelemetry();
         return builder;
     }
 
-    private static TBuilder AddOpenTelemetryExporters<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
-    {
-        // 默认没有 OTLP 端点，遥测只留在进程内；宿主显式配置端点时才外发。
-        var telemetryEndpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
-
-        if (!string.IsNullOrWhiteSpace(telemetryEndpoint))
-        {
-            builder.Services.AddOpenTelemetry().UseOtlpExporter();
-        }
-
-        // Uncomment the following lines to enable the Azure Monitor exporter (requires the Azure.Monitor.OpenTelemetry.AspNetCore package)
-        //if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
-        //{
-        //    builder.Services.AddOpenTelemetry()
-        //       .UseAzureMonitor();
-        //}
-
-        return builder;
-    }
-
+    // 只需要健康检查时单独调用：self（live）+ wolverine / wolverine-listeners / wolverine-transports（ready）。
     public static TBuilder AddDefaultHealthChecks<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
-        builder.Services.AddHealthChecks()
-            // Add a default liveness check to ensure app is responsive
-            .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"]);
-
+        builder.AddCritterStackHealthChecks();
         return builder;
     }
 
+    // 映射 /health（全部检查）和 /alive（只跑 live 标签）；与 Aspire AppHost 的 WithHttpHealthCheck("/health") 对齐。
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
-        // 生产容器和部署脚本也通过 /health 判断就绪，因此两个探针在所有环境映射。
-        // 端点只返回状态码，不输出检查详情。
-        app.MapHealthChecks(HealthEndpointPath);
-
-        // 只要求带 live 标签的检查通过；进程能响应即视为存活。
-        app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
-        {
-            Predicate = r => r.Tags.Contains("live")
-        });
-
+        app.MapCritterStackDefaultEndpoints();
         return app;
+    }
+
+    private static TBuilder AddProjectTelemetry<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+    {
+        // ConfigureCritterStackOpenTelemetry 已建立 OTel 管线；这里向同一个 MeterProvider / TracerProvider 追加项目自己的 Meter 与 ActivitySource。
+        builder.Services.ConfigureOpenTelemetryMeterProvider(metrics => metrics
+            .AddRuntimeInstrumentation()
+            .AddMeter(ProjectTelemetryName));
+        builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddSource(ProjectTelemetryName));
+
+        return builder;
     }
 }

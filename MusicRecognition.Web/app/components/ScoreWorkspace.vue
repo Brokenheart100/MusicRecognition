@@ -6,6 +6,7 @@
 
 import type { Pitch } from '~~/shared/types/score'
 import type { ScoreView } from '~/composables/useScoreViewOptions'
+import { scrollToAuxiliaryCandidates } from '~/utils/auxiliaryCandidates'
 
 // 画布点击漏音位置后回传的上下文；父组件用它打开音高选择框。
 type AddNoteContext = { x: number; y: number; measure: number; part: number; staff: number; voice: number; system: number; pitch: Pitch }
@@ -49,6 +50,12 @@ const addPosition = computed(() => addContext.value
   : '')
 function beginAddNote() { addContext.value = null; canvas.value?.beginAddNote() }
 function beginAddClef() { canvas.value?.beginAddClef() }
+// 页头上方的“疑似漏音”入口：打开检查器并直接滚到候选清单，避免用户以为没有识别结果。
+function showAuxiliaryCandidates() {
+  inspector.value = true
+  if (scoreView.value !== 'original') scoreView.value = 'original'
+  scrollToAuxiliaryCandidates()
+}
 function onAddNote(context: AddNoteContext) { addContext.value = context; addOpen.value = true }
 function confirmAdd(pitch: Pitch) {
   const context = addContext.value
@@ -261,11 +268,18 @@ const activePageProgress = computed(() => {
         <div v-if="store.revision && scoreView === 'original'" class="score-filters">
           <USelect v-model="staff" :items="staffOptions" size="sm" :aria-label="$t('score.selectStaff')" />
           <USelect v-model="voice" :items="voiceOptions" size="sm" :aria-label="$t('score.selectVoice')" />
-          <!-- 有自动排版失败、需要手动放置的数字时出现 -->
-          <UButton v-if="store.pending" color="warning" variant="soft" size="xs"
-            class="ms-auto shrink-0 whitespace-nowrap" :ui="{ base: 'text-[10px]' }" @click="canvas?.nextPending()">
-            <span class="status-dot amber" /> {{ $t('score.pendingChip', { count: store.pending }) }}
-          </UButton>
+          <!-- 辅助漏音候选与待手动放置的数字：放在画布上方，候选入口不能藏在检查器底部 -->
+          <div v-if="store.pending || store.auxiliaryCandidates.length" class="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <UButton v-if="store.auxiliaryCandidates.length" color="warning" variant="soft" size="xs"
+              class="shrink-0 whitespace-nowrap" :ui="{ base: 'text-[11px]' }" icon="i-lucide-search"
+              :title="$t('score.auxiliaryChipHint')" @click="showAuxiliaryCandidates">
+              {{ $t('score.auxiliaryChip', { count: store.auxiliaryCandidates.length }) }}
+            </UButton>
+            <UButton v-if="store.pending" color="warning" variant="soft" size="xs"
+              class="shrink-0 whitespace-nowrap" :ui="{ base: 'text-[10px]' }" @click="canvas?.nextPending()">
+              <span class="status-dot amber" /> {{ $t('score.pendingChip', { count: store.pending }) }}
+            </UButton>
+          </div>
         </div>
         <!-- 画布依赖浏览器 API（PDF.js、DOM 测量），所以只在客户端渲染 -->
         <ClientOnly>

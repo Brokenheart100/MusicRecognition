@@ -298,6 +298,7 @@ export type RecognitionSettingsUpdate = {
     clearApiKey?: boolean;
     session?: null | string;
     scanMissedClefs?: null | boolean;
+    auxiliaryNoteScan?: null | boolean;
 };
 
 export type RecognitionSettingsView = {
@@ -308,6 +309,7 @@ export type RecognitionSettingsView = {
     session: string;
     localOnly: boolean;
     scanMissedClefs: boolean;
+    auxiliaryNoteScan: boolean;
 };
 
 export type Rect = {

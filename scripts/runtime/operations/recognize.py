@@ -34,6 +34,7 @@ from clef.timeline_evidence import build_clef_timeline
 from clef.timeline_model import CLEF_TIMELINE_SCHEMA_VERSION
 from recognition.music_font import AUDIVERIS_MUSIC_FAMILY_QNAME, resolve_font as resolve_music_font
 from render.musicxml_timeline import MUSICXML_TIMELINE_VERSION, apply_timeline_to_musicxml
+from recognition import auxiliary_notes
 from recognition.octaves import OCTAVE_RECOVERY_VERSION, OctaveConflictError, OctaveEvidenceError, apply_to_notes, ignore_octave_conflicts, recover as recover_octaves
 from recognition.pdf_geometry import prepare_pdf, read_page
 from clef.pitch_resolver import PITCH_RULE_VERSION, resolve_note_pitches
@@ -66,6 +67,11 @@ def _audiveris_cache_action(manifest, args, source_sha256):
     scan_expected = clef_model_scan_manifest_version()
     if scan_actual != scan_expected:
         changed.append("clefModelScanVersion")
+    # 辅助漏音扫描只在显式开启时写入版本指纹；关闭时旧 raw 缺这个字段仍按 0 复用。
+    auxiliary_actual = manifest.get("auxiliaryNoteScanVersion") or 0
+    auxiliary_expected = auxiliary_notes.manifest_version()
+    if auxiliary_actual != auxiliary_expected:
+        changed.append("auxiliaryNoteScanVersion")
     return ("refresh" if changed else "reuse"), changed
 
 
@@ -310,9 +316,34 @@ def recognize(args, started):
                 json.dumps({"schemaVersion": MUSICXML_TIMELINE_VERSION, **musicxml_report}, ensure_ascii=False),
                 encoding="utf-8",
             )
+        # 可选辅助漏音扫描：Copisteria 产出候选（warnings + 审计 JSON），Python 侧不改 notes；
+        # 高置信候选由 C# 识别解析阶段并入快照并自动排版，低置信候选留待人工确认。
+        # 任何失败都只记日志并降级，不影响已经校验过的 Audiveris 主结果。
+        auxiliary_manifest = auxiliary_notes.manifest_version()
+        if auxiliary_manifest:
+            try:
+                auxiliary_payload = auxiliary_notes.scan(notes, attempt, source, args.root)
+            except Exception as error:
+                print(f"auxiliary note scan skipped: {type(error).__name__}: {str(error)[:240]}", flush=True)
+                auxiliary_payload = auxiliary_notes.failure_payload(error)
+                auxiliary_manifest = 0
+            else:
+                notes["warnings"] = list(notes.get("warnings") or []) + [
+                    auxiliary_notes.warning_line(candidate) for candidate in auxiliary_payload.get("candidates") or []
+                ]
+                print(
+                    "auxiliary note scan: engine=" + str(auxiliary_payload.get("engine", ""))
+                    + " candidates=" + str(len(auxiliary_payload.get("candidates") or []))
+                    + " auto=" + str(auxiliary_payload.get("autoAdoptedCount", 0))
+                    + " review=" + str(auxiliary_payload.get("reviewCount", 0))
+                    + " matched=" + str(auxiliary_payload.get("matchedCount", 0))
+                    + " elapsed=" + str(auxiliary_payload.get("elapsedSeconds", 0)) + "s",
+                    flush=True,
+                )
+            (attempt / "auxiliary-note-candidates.json").write_text(json.dumps(auxiliary_payload, ensure_ascii=False), encoding="utf-8")
         notes_path.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
         # 修复后再整体校验一次，确认数据仍然自洽。
         validate(attempt)
         # 记录 Audiveris 版本、预处理方式和耗时，写进 manifest。
-        (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"octaveRecoveryVersion":OCTAVE_RECOVERY_VERSION,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"clefModelScanVersion":model_scan_manifest,"musicxmlTimelineVersion":MUSICXML_TIMELINE_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
+        (attempt / "manifest.json").write_text(json.dumps({"sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest(),"engine":"Audiveris 5.11.0","preprocessing":args.preprocess,"musicFamily":music["family"],"musicFamilyRequested":args.music_family,"musicFamilySource":music["source"],"adapterRevision":6,"octaveRecoveryVersion":OCTAVE_RECOVERY_VERSION,"clefTimelineVersion":CLEF_TIMELINE_SCHEMA_VERSION,"pitchRuleVersion":PITCH_RULE_VERSION,"clefScanVersion":CLEF_SCAN_VERSION,"fontDetectorVersion":CLEF_FONT_DETECTOR_VERSION,"clefModelScanVersion":model_scan_manifest,"auxiliaryNoteScanVersion":auxiliary_manifest,"musicxmlTimelineVersion":MUSICXML_TIMELINE_VERSION,"elapsedSeconds":time.monotonic()-started}),encoding="utf-8")
         _publish_attempt(attempt, raw, replace_existing)

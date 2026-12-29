@@ -57,7 +57,7 @@ Adapter (project code, not part of Audiveris)
 ----------------------------------------------
 The adapter that reads the .omr output is scripts/runtime/ExportNotes.java (compiled
 to runtime/adapter/classes; source sha256
-141f75f89d6adfcf8ef494b77e6e4e7d0a2090d5bb9c2d64cce62437c1cc8fdb). It is project
+df0db4baf9924e83ea5e6776713ad3f8d3b55e79154a6abac13b6b311b330d6f). It is project
 code, is not covered by the upstream Audiveris license, and links against the
 Audiveris JARs at run time. The repository declares no license for its own code; see
 THIRD-PARTY-NOTICES.md for the unresolved combined-work question.

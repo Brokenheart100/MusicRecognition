@@ -118,4 +118,25 @@ public sealed class RecognitionSnapshotJsonTests
         Assert.Empty(fallbackSnapshot.Warnings);
         Assert.Null(fallbackSnapshot.ClefReview);
     }
+
+    [Fact]
+    public void Parses_double_sharp_target_pitch_within_domain_range()
+    {
+        // 第 10 页换谱号后 F 双升（alter=2）是合法音高；旧算法叠加调号得到 alter=3 才在领域构造处抛异常。
+        const string json = """
+        {
+          "width": 2480, "height": 3509, "interline": 21, "engine": "Audiveris",
+          "notes": [
+            { "interId": 3131, "measure": 4, "part": 1, "staff": 3, "voice": 1, "step": "F", "alter": 2, "octave": 5,
+              "bounds": [2062, 866, 27, 24], "system": 2, "chordId": 7511, "staffInPart": 0 }
+          ]
+        }
+        """;
+        using var document = JsonDocument.Parse(json);
+        var snapshot = RecognitionSnapshotJson.ParseSnapshot(document.RootElement);
+
+        var note = Assert.Single(snapshot.Notes);
+        Assert.Equal(new Pitch(Step.F, 2, 5), note.Pitch);
+        Assert.Equal(new NumberedLabel(4, 2, 1), note.Label);
+    }
 }

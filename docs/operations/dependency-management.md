@@ -16,6 +16,8 @@
 
 2026-10-25：在此集中固定 `CliWrap 3.10.5`，只由 Infrastructure 引用，用于 Python 运行和启动依赖检查；Domain / Application 不依赖进程库。接入范围、Windows 进程树兼容处理及验证见 [CliWrap 接入报告](../recognition/cliwrap-validation.md)。工具的安装、路径及版本仍由原有准备脚本和 Recognition 配置管理。
 
+2026-12-29：新增 `WolverineFx.ServiceDefaults 7.4.3`（仅由 `MusicRecognition.ServiceDefaults` 引用），它要求 `OpenTelemetry.Instrumentation.AspNetCore` 与 `OpenTelemetry.Instrumentation.Http` ≥ 1.20.2，因此新增 `OpenTelemetryInstrumentationVersion=1.20.2`；`OpenTelemetryVersion=1.20.1` 继续用于 Extensions.Hosting、Instrumentation.Runtime 和 Exporter.OpenTelemetryProtocol。ServiceDefaults 已改接 Critter Stack 的 OpenTelemetry 与 `/health`、`/alive` 健康检查，并保留项目自定义 `MusicRecognition.Processing` 遥测；API / Worker 目前只注册默认值，尚未启动 Wolverine 运行时。
+
 ## SDK 与工具
 
 - [global.json](../../global.json) 的 `msbuild-sdks` 集中固定 Aspire.AppHost.Sdk；AppHost 的 Project Sdk 只保留名称。SDK 在项目求值早期解析，不放进 PackageVersion。

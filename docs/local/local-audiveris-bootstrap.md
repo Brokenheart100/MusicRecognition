@@ -114,7 +114,7 @@
 ### P0 适配器与本地运行时记录（2026-12-06）
 
 - 适配器打包：[build-audiveris-adapter.ps1](../../scripts/setup/build-audiveris-adapter.ps1) 用 `.tools/jdk25` 编译 `runtime/recognition/ExportNotes.java`，固定 ZIP 时间戳，写 [audiveris-adapter.json](../../scripts/setup/audiveris-adapter.json)。
-- 产物：[audiveris-adapter-1.0.0.zip](../../scripts/setup/artifacts/audiveris-adapter-1.0.0.zip)，SHA256 `ef141cb4fd59da8d46ed9abaae64efc09e4d50e95e9b77058decd8b20e81a79f`，源码 SHA256 `141f75f89d6adfcf8ef494b77e6e4e7d0a2090d5bb9c2d64cce62437c1cc8fdb`；当前包含 `ExportNotes.class`、`ExportNotes$ClefEvent.class`、`ExportNotes$ClefOverride.class`。
+- 产物：[audiveris-adapter-1.0.0.zip](../../scripts/setup/artifacts/audiveris-adapter-1.0.0.zip)，SHA256 `653c830121cc98b549cf390f2c7a5db157a1b04a48c4bdd5b67d4deabf26542d`，源码 SHA256 `df0db4baf9924e83ea5e6776713ad3f8d3b55e79154a6abac13b6b311b330d6f`；当前包含 `ExportNotes.class`、`ExportNotes$ClefEvent.class`、`ExportNotes$ClefOverride.class`。
 - [prepare.ps1](../../scripts/setup/prepare.ps1) 不再要求 `javac`，只要求 Audiveris 自带 `runtime/bin/java.exe`；新增 `-AdapterArchive`、`-RebuildAdapter`，校验 ZIP 与源码摘要，解压到 `.tools/poc-classes` 后刷新 class 时间戳。
 - 本机 `prepare.ps1` 通过：Python、Poppler 26.07.0、Java 25.0.3、`seguisym.ttf`、适配器路径和 PDF smoke raster 均正常；OpenCV 4.13.0 可用。
 - 本地 runtime staging：[bootstrap-local-runtime.ps1](../../scripts/setup/bootstrap-local-runtime.ps1) 安装引擎、Python venv、Poppler、字体和适配器，写 `runtime.json`。
@@ -122,7 +122,7 @@
 - 首次全量运行暴露 `LOCAL_RUNTIME_ADAPTER_MISSING`：`Copy-Item` 目标目录不存在时，`musicrecognition/poc` 层级被压平；已在复制前创建 `adapter/classes` 并复测通过。
 - 本机目录布局：`engines/audiveris/5.11.0/`、`python/`、`poppler/`、`fonts/seguisym.ttf`、`adapter/classes/`、`runtime.json`。
 - 已补测：Poppler `-Destination/-CacheDirectory` 自定义目录可用；`bootstrap-local-runtime.ps1 -ValidateOnly` 返回 `status=ready`；错误 MSI 返回 `AUDIVERIS_SIZE_MISMATCH`，错误 adapter ZIP 返回 SHA256 失败并退出 1。
-- 适配器构建可复现：重跑 `build-audiveris-adapter.ps1` 后 ZIP SHA256 仍为 `ef141cb4fd59da8d46ed9abaae64efc09e4d50e95e9b77058decd8b20e81a79f`；清单改为 UTF-8/LF 写入。
+- 适配器构建可复现：重跑 `build-audiveris-adapter.ps1` 后 ZIP SHA256 仍为 `653c830121cc98b549cf390f2c7a5db157a1b04a48c4bdd5b67d4deabf26542d`；清单改为 UTF-8/LF 写入。
 - 未验证：干净 Windows 10/11 VM、失败回滚、长路径/只读目录/磁盘不足、完整 runtime 离线 zip；与 Web/Worker 的接线已在 P1 验证。
 
 ### 4. P1 本地识谱 Runner
@@ -261,7 +261,7 @@ P4 本机记录：
 ### P5 本机记录（2026-12-06）
 
 - 固定执行：`ToolEngine` 只接受 `pipeline.py` 和 `document.py`，解析后的脚本路径必须位于 `RepositoryRoot/scripts/runtime`；`LocalEngineProvisioner` 只运行配置的 `bootstrap-local-runtime.ps1`，参数由服务端拼装，普通用户不能提交任意脚本或参数。
-- 下载校验：`resolve-engine-manifest.ps1` 只接受 HTTPS 清单和固定的 64 位 SHA256，限制 1 MiB、三次重试、按摘要缓存；Audiveris MSI 固定 `5f1b4e96...5f71`，适配器 ZIP 固定 `ef141cb4...a79f`，Poppler 固定 `a711b056...b7e2`，JDK 固定 `00c847d8...9283`。HTTP、错误摘要和版本不符分别返回 `ENGINE_MANIFEST_URL_INVALID`、`ENGINE_MANIFEST_HASH_MISMATCH`、`ENGINE_MANIFEST_VERSION_MISMATCH`。
+- 下载校验：`resolve-engine-manifest.ps1` 只接受 HTTPS 清单和固定的 64 位 SHA256，限制 1 MiB、三次重试、按摘要缓存；Audiveris MSI 固定 `5f1b4e96...5f71`，适配器 ZIP 固定 `653c8301...542d`，Poppler 固定 `a711b056...b7e2`，JDK 固定 `00c847d8...9283`。HTTP、错误摘要和版本不符分别返回 `ENGINE_MANIFEST_URL_INVALID`、`ENGINE_MANIFEST_HASH_MISMATCH`、`ENGINE_MANIFEST_VERSION_MISMATCH`。
 - 文件系统：`LocalEngineService` 要求受管引擎、Java、适配器、Python、Poppler 和字体都在 runtime 根内；`engine.source=existing` 才允许外部引擎；适配器 `classSha256` 必须等于 `ExportNotes.class` 实际摘要；缓存/日志的 reparse point 会被跳过，清理不会越出目录。任务目录只用 `source.<ext>`，不把用户文件名拼进路径。
 - 本机接口：`/api/local/engine`、`/api/agent/*` 之外的管理接口只接受回环地址；Nuxt 代理校验 peer/Host 回环和 POST 同源。`start-local.ps1` 改用 `npm run dev:local`，Nuxt 只监听 `127.0.0.1:3000`；实测 `netstat` 只有 `127.0.0.1:3000`，从 LAN 地址连接被拒绝。
 - 安全响应头：API `/api` 返回 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: same-origin`、`Permissions-Policy`、`Cache-Control: private, no-store` 和 `Content-Security-Policy: default-src none; frame-ancestors none; base-uri none; form-action none`；Nuxt 页面返回 nosniff、DENY、same-origin 和 Permissions-Policy。

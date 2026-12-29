@@ -136,7 +136,7 @@ TickerQ 10.4.0（固定为 MIT OR Apache-2.0 的开源稳定版；10.5.0 起改�
 | **MusicRecognition.Agent** | 在用户机器领取单页任务并调用本地 runtime，不直接访问服务器数据库 |
 | **MusicRecognition.Web** | Nuxt 4 工作台：上传、PDF.js 预览、SVG 标注、校对、修订与下载 |
 | **MusicRecognition.AppHost** | Aspire 编排 API、Worker、Nuxt、PostgreSQL、Redis 与部署资源 |
-| **MusicRecognition.ServiceDefaults** | 健康检查、OpenTelemetry 与服务发现默认配置 |
+| **MusicRecognition.ServiceDefaults** | WolverineFx.ServiceDefaults 提供的 Critter Stack OpenTelemetry 与健康检查默认配置，加上项目工具遥测、Aspire 服务发现与 HTTP 韧性 |
 
 ### 主要技术栈
 
@@ -248,7 +248,7 @@ aspire deploy --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.csproj
 2. **结构校验。** Audiveris 的符头必须能关联到小节、谱表和和弦；MusicXML 的音高集合会与原谱锚点做一致性检查。
 3. **谱面字体匹配。** 运行时默认根据 PDF 内嵌字体提示或整音符/高音谱号模板自动判断 Bravura/Leland/Primus（整音符证据不足时用高音谱号复核），仍不确定时回落 Bravura，也可在上传时手动指定。MuseScore 4 等 Leland 谱面若按默认 Bravura 识别，整类无符干全音符和行中换谱号可能被漏掉；详见 [谱面字体选择](docs/recognition/music-font.md)。
 4. **谱号与八度检查。** 行中换谱号、courtesy clef、8va/8vb 虚线都会单独扫描；谱号证据写入统一 `ClefTimeline`，由 `clef_gate` 决定 Pass/NeedsReview。证据不足、冲突或缺失行首时受影响音符跳过标注并在工作台突出显示，不会默认按上一个谱号继续；人工确认后按同一时间轴重算。
-5. **部分识别也保留证据。** 无法挂接的符头不会被静默删除；能确认的音符继续导出，未识别部分在工作台显示黄色提示，并记录 **unrecognized-head** 等警告。
+5. **部分识别也保留证据。** 无法挂接的符头不会被静默删除；能确认的音符继续导出，未识别部分在工作台显示黄色提示，并记录 **unrecognized-head** 等警告。另提供默认关闭的 [辅助漏音扫描](docs/recognition/auxiliary-note-scan.md)：用可选第二引擎 Copisteria 对账，找出 Audiveris 漏检的符头：高置信候选自动补录并走统一排版，低置信候选留给用户对照原谱确认后补录。
 6. **不可变修订。** 每次保存生成新版本；样式、位置或人工谱号变化只重算/重新布局，不重跑 OMR；谱号修改在快照中保留前后时间轴与操作者。旧修订保持只读。
 
 > 当前六页真实样本的验证结果约为 2,927 个已识别音符、2,592 个已放置标注、335 个待人工放置、9 个节奏待定。这些数字用于验证链路完整性，不是音高准确率；项目尚未建立整曲人工真值，不能据此宣称“全曲识别正确”。
@@ -269,7 +269,7 @@ aspire deploy --apphost MusicRecognition.AppHost/MusicRecognition.AppHost.csproj
 完整索引、状态说明和按主题的阅读顺序见 [docs/README.md](docs/README.md)。
 
 - 产品与架构：[设计方案](docs/architecture/design.md)、[分阶段实施](docs/architecture/implementation-plan.md)、[脚本与测试目录](docs/architecture/repository-layout.md)
-- 标注与工作台：[自适应字号](docs/annotation/adaptive-font-sizing.md)、[下方优先布局](docs/annotation/below-first-layout.md)、[谱号补检](docs/recognition/clef-review.md)、[谱号识别新架构](docs/recognition/clef-architecture.md)、[快捷键](docs/annotation/keyboard-shortcuts.md)
+- 标注与工作台：[自适应字号](docs/annotation/adaptive-font-sizing.md)、[下方优先布局](docs/annotation/below-first-layout.md)、[谱号补检](docs/recognition/clef-review.md)、[谱号识别新架构](docs/recognition/clef-architecture.md)、[辅助漏音扫描](docs/recognition/auxiliary-note-scan.md)、[快捷键](docs/annotation/keyboard-shortcuts.md)
 - 本地运行与发布：[本地 Audiveris](docs/local/local-audiveris-bootstrap.md)、[安装与更新](docs/local/local-distribution.md)、[路径布局](docs/architecture/layout-modularization.md)、[隐私](docs/operations/privacy.md)、[签名](docs/operations/release-signing.md)
 - 运维与验收：[P5 部署](docs/operations/p5-operations.md)、[P5 使用验收](docs/reports/p5-user-acceptance.md)、[CI](docs/operations/ci.md)
 - 其他入口：[样谱出处](samples/README.md)、[环境准备](scripts/README.md)、[测试与验收](tests/README.md)、[部署](deploy/README.md)、[备份恢复](scripts/ops/README.md)

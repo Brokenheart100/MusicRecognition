@@ -289,13 +289,17 @@ public final class ExportNotes extends RunClass {
         return 0;
     }
 
-    // 换谱号后音名会变，必须按新音名重新套调号和临时升降号。
+    // 返回符头上实际生效的临时/小节升降号（相对自然音名的绝对变化值）；只在沿用调号时返回 null。
+    // Audiveris 的 getAlteration 也把临时升降号当作绝对变化值：如 F 双升始终是 alter 2，而不是调号升 F 再加 2。
+    private static Integer printedAlteration(HeadInter head) {
+        AlterInter accidental = head.getMeasureAccidental();
+        return accidental == null ? null : AlterInter.alterationOf(accidental);
+    }
+
+    // 换谱号后音名会变：有临时升降号时保留它的绝对变化值，否则套新音名的调号。
     private static int alterationFor(HeadInter head, Integer fifths, String step) {
-        int alter = keyAlteration(fifths, step);
-        AlterInter accidental = head.getAccidental();
-        if (accidental == null) accidental = head.getMeasureAccidental();
-        if (accidental != null) alter += AlterInter.alterationOf(accidental);
-        return alter;
+        Integer accidental = printedAlteration(head);
+        return accidental != null ? accidental : keyAlteration(fifths, step);
     }
 
     // 连音的另一端可能是没有挂到小节的符头；Audiveris 的 getAlteration 会沿连音递归，
@@ -476,6 +480,8 @@ public final class ExportNotes extends RunClass {
                         String sourceStep = step;
                         int sourceOctave = writtenOctave;
                         int engineAlter = alter;
+                        // 谱号重算时要区分“临时升降号”和“调号”：临时升降号换音名后仍是同一个绝对变化值。
+                        Integer engineAccidental = printedAlteration(head);
                         // 如果视觉扫描确认这里漏了一个谱号，就用谱表位置 + 正确的谱号重算音高。
                         // 换谱号只改变音名和八度，不改符头位置；调号/临时升降号按新音名重新套。
                         String overrideKind = activeOverride(clefEventMap.getOrDefault(staff.getId(), List.of()), head.getChord().getCenter().x);
@@ -519,7 +525,7 @@ public final class ExportNotes extends RunClass {
                             "{\"interId\":%d,\"system\":%d,\"staff\":%d,\"staffInPart\":%d,"
                             + "\"measure\":%d,\"part\":%d,\"voice\":%d,\"chordId\":%d,\"step\":\"%s\",\"alter\":%d,\"octave\":%d,"
                             + "\"writtenOctave\":%d,\"octaveShift\":%d,\"chordX\":%d,\"xmlMeasure\":\"%s\",\"xmlX\":%d,\"xmlExportOccurrences\":%d,\"fifths\":%s,\"sourceFifths\":%s,\"sourceAlter\":%d,"
-                            + "\"clefOverride\":%d,\"sourceStep\":\"%s\",\"sourceOctave\":%d,\"engineAlter\":%d,\"grade\":%.6f,\"bounds\":[%d,%d,%d,%d]}",
+                            + "\"clefOverride\":%d,\"sourceStep\":\"%s\",\"sourceOctave\":%d,\"engineAlter\":%d,\"engineAccidental\":%s,\"grade\":%.6f,\"bounds\":[%d,%d,%d,%d]}",
                             head.getId(), system.getId(), staff.getId(), staff.getIndexInPart(),
                             measureNumbers.get(measure.getStack()), measure.getPart().getId(),
                             head.getChord().getVoice() == null ? 0 : head.getChord().getVoice().getId(),
@@ -529,7 +535,7 @@ public final class ExportNotes extends RunClass {
                             // xmlX 以「十分之一行距」为单位：用整数传输，前端再换算成像素。
                             (int) Math.rint((10f * (head.getCenterLeft().x - measureAbscissa(measure, HorizontalSide.LEFT, staff))) / sheet.getInterline()), xmlOccurrences, fifths == null ? "null" : fifths.toString(),
                             sourceFifths == null ? "null" : sourceFifths.toString(), safeAlteration(head, sourceFifths, warnings),
-                            clefOverride, sourceStep, sourceOctave, engineAlter,
+                            clefOverride, sourceStep, sourceOctave, engineAlter, engineAccidental,
                             head.getGrade(), b.x, b.y, b.width, b.height));
                     }
                 }

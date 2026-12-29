@@ -75,6 +75,7 @@ Audiveris 还有一个更难发现的毛病：行中间的小号换谱号整个�
 - 分数不够且模型没有确认时，不拦整页：保留候选和 `clefReview`，给候选之后、到下一个已知谱号之前的音符打 `skipLabel`，C# 不把它们放进校对快照，简谱也不会标注这些音；其余音符照常生成，并写一条带 `skipped=N` 的 `clef-missing` 警告。
 - 成功时写一条 `clef-corrected:measure=...;staff=...;kind=...;score=...;confirmed=...` 警告，前端在校对摘要里列出；工作台同时展示 `clefReview` 的原因与待确认候选，并可点击「选中这段」或直接选中谱号事件核对。
 - 自动补检仍然只是图像证据：谱号被遮挡、字体异常或模板匹配偏位时可能误判；警告不是「已确认正确」，仍需对照原谱。
+- 换谱号时，谱面上的临时/小节升降号按绝对变化值保留（Audiveris `getAlteration` 的语义：双升 F 的 alter 恒为 2，不是调号升 F 再叠 2）；还原号为 0，只有没有临时升降号时才套用目标音名的调号。`ExportNotes` 在 `notes-1.json` 增加 `engineAccidental` 导出该值，`pitchRuleVersion` 升到 2，旧 raw 会在重试时刷新重识别。
 
 ## 边界
 

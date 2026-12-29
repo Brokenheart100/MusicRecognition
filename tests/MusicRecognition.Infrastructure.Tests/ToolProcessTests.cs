@@ -56,12 +56,44 @@ public sealed class ToolProcessTests
                 print('REVIEW=' + os.environ.get('MUSICRECOGNITION_CLEF_REVIEW', '<missing>'))
                 print('SCAN=' + os.environ.get('MUSICRECOGNITION_CLEF_VLM_SCAN', '<missing>'))
                 print('KEY=' + str(bool(os.environ.get('MUSICRECOGNITION_CLEF_REVIEW_API_KEY'))))
+                print('AUX=' + os.environ.get('MUSICRECOGNITION_AUXILIARY_NOTE_SCAN', '<missing>'))
                 """);
             await fixture.Engine.PrepareDocumentAsync(fixture.Id, ".pdf", CancellationToken.None);
             var log = await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(fixture.Job, "prepare-*.log")));
             Assert.Contains("REVIEW=" + review, log);
             Assert.Contains("SCAN=" + scan, log);
             Assert.Contains("KEY=" + hasKey, log);
+            Assert.Contains("AUX=0", log);
+        }
+    }
+
+    // 辅助漏音扫描独立于模型复核：没有模型接口/密钥时也可以打开；关闭时显式传 0。
+    [Fact, Trait("Category", "Integration")]
+    public async Task Stored_auxiliary_note_scan_flag_is_forwarded_independently_of_model_review()
+    {
+        var cases = new[]
+        {
+            (new RecognitionSettings(false, "", "", "", "", false, true), "0", "0", "1"),
+            (new RecognitionSettings(true, "https://example.com/v1", "secret-key", "model", "local", false, true), "1", "0", "1"),
+            (new RecognitionSettings(true, "https://example.com/v1", "secret-key", "model", "local", false, false), "1", "0", "0"),
+        };
+        foreach (var (settings, review, scan, auxiliary) in cases)
+        {
+            using var fixture = new ProcessFixture(new StaticRecognitionSettingsStore(settings));
+            await fixture.Script("document.py", """
+                import json, os, pathlib, sys
+                job = pathlib.Path(sys.argv[sys.argv.index('--job') + 1])
+                (job / 'document').mkdir()
+                (job / 'document' / 'manifest.json').write_text(json.dumps({'pageCount': 1}))
+                print('REVIEW=' + os.environ.get('MUSICRECOGNITION_CLEF_REVIEW', '<missing>'))
+                print('SCAN=' + os.environ.get('MUSICRECOGNITION_CLEF_VLM_SCAN', '<missing>'))
+                print('AUX=' + os.environ.get('MUSICRECOGNITION_AUXILIARY_NOTE_SCAN', '<missing>'))
+                """);
+            await fixture.Engine.PrepareDocumentAsync(fixture.Id, ".pdf", CancellationToken.None);
+            var log = await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(fixture.Job, "prepare-*.log")));
+            Assert.Contains("REVIEW=" + review, log);
+            Assert.Contains("SCAN=" + scan, log);
+            Assert.Contains("AUX=" + auxiliary, log);
         }
     }
 

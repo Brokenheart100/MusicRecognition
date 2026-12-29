@@ -12,7 +12,7 @@ const toast = useToast()
 const store = useWorkspaceStore()
 
 // 表单只在本地保存用户正在编辑的值；保存成功后再用服务端返回值覆盖一遍。
-const form = reactive({ engine: DEFAULT_RECOGNITION_ENGINE, enabled: false, baseUrl: '', model: '', apiKey: '', clearApiKey: false, session: '', scanMissedClefs: false })
+const form = reactive({ engine: DEFAULT_RECOGNITION_ENGINE, enabled: false, baseUrl: '', model: '', apiKey: '', clearApiKey: false, session: '', scanMissedClefs: false, auxiliaryNoteScan: false })
 const loading = ref(false)
 const saving = ref(false)
 const hasKey = ref(false)
@@ -31,6 +31,7 @@ function apply(view: RecognitionSettingsView) {
   form.model = view.model
   form.session = view.session
   form.scanMissedClefs = view.scanMissedClefs
+  form.auxiliaryNoteScan = view.auxiliaryNoteScan
   form.apiKey = ''
   form.clearApiKey = false
   hasKey.value = view.hasApiKey
@@ -62,6 +63,7 @@ async function save() {
       clearApiKey: form.clearApiKey,
       session: form.session,
       scanMissedClefs: form.scanMissedClefs,
+      auxiliaryNoteScan: form.auxiliaryNoteScan,
     }
     const { data } = await updateRecognitionSettings({ body, throwOnError: true })
     store.engine = form.engine
@@ -90,6 +92,16 @@ watch(() => form.apiKey, value => { if (value) form.clearApiKey = false })
         </div>
         <USelect v-model="form.engine" :items="engineItems" :aria-label="$t('settings.engine')"
           class="w-full sm:w-59 sm:flex-none" />
+      </div>
+    </UCard>
+
+    <UCard variant="subtle" class="rounded-xl" :ui="{ body: 'p-0 sm:p-0' }">
+      <div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0">
+          <h3 class="text-[13px] font-semibold text-highlighted">{{ $t('settings.auxiliaryNoteScan') }}</h3>
+          <p class="mt-1 text-xs leading-relaxed text-muted">{{ $t('settings.auxiliaryNoteScanHint') }}</p>
+        </div>
+        <USwitch v-model="form.auxiliaryNoteScan" :aria-label="$t('settings.auxiliaryNoteScan')" />
       </div>
     </UCard>
 

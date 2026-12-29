@@ -2,6 +2,7 @@
 import { onKeyStroke, useActiveElement, useEventListener } from '@vueuse/core'
 import type { RecentScore } from '~~/shared/types/score'
 import type { LocalEngineStatus } from '~~/shared/types/local-engine'
+import { scrollToAuxiliaryCandidates } from '~/utils/auxiliaryCandidates'
 // 工作台主页：负责拼出侧边栏、顶栏、画布和检查器；设置页由 pages/settings.vue 提供。
 // 它集中管理界面开关、显示选项和全页键盘快捷键；乐谱数据与保存逻辑在 store 里。
 // 可以把它当成前台总调度：用户按键或点按钮，它只把请求转给对应组件。
@@ -163,22 +164,29 @@ watch(() => store.selectedId, value => { if (value) inspector.value = true })
 watch(() => store.selectedClefId, value => { if (value) inspector.value = true })
 // 帮助面板第一次打开才挂载，之后保留，关闭动画才完整。
 watch(help, value => { if (value) guideMounted.value = true })
-// Prompt once per recognized page; refetches and draft saves must not repeat it.
-// 每页识别完成后，若存在节奏未定或部分符头未识别的警告，只提醒一次，
-// 并在提示条上提供跳转检查器的按钮，避免反复打扰。
+// Prompt once per recognized revision; refetches and draft saves must not repeat it.
+// 每页识别/重识别完成后，若存在节奏未定、辅助漏音候选或部分符头未识别的警告，只提醒一次；
+// 候选提示会主动打开检查器并滚到候选清单，避免“生成了但用户看不到”。
 watch(
   () => [store.currentJobId, store.pageNumber, store.revision] as const,
   ([jobId, page, revision]) => {
     if (!jobId || !revision) return
-    // 两类警告分别按前缀统计；部分识别优先提示，因为漏掉的音需要人工补录。
+    // 三类提示分别统计；未识别符头优先，其次是辅助漏音候选（有明确补录入口），最后是节奏待定。
     const unresolved = revision.score.warnings.filter(warning => warning.startsWith('unresolved-rhythm:')).length
     const unrecognized = revision.score.warnings.reduce((count, warning) => {
       const prefix = 'unrecognized-head:'
       return warning.startsWith(prefix) ? Math.max(count, Number(warning.slice(prefix.length)) || 0) : count
     }, 0)
-    const key = `${jobId}:${page}`
-    if ((!unresolved && !unrecognized) || promptedPages.has(key)) return
+    // 用 store 的待确认候选数：手工补录/保存后的新修订不会再把已处理的候选当成新提醒。
+    const auxiliary = store.auxiliaryCandidates.length
+    const key = `${jobId}:${page}:${revision.version}`
+    if ((!unresolved && !unrecognized && !auxiliary) || promptedPages.has(key)) return
     promptedPages.add(key)
+    const revealAuxiliary = () => {
+      inspector.value = true
+      if (scoreView.value !== 'original') scoreView.value = 'original'
+      scrollToAuxiliaryCandidates()
+    }
     if (unrecognized) {
       toast.add({
         title: t('inspector.unrecognizedToastTitle', { count: unrecognized }),
@@ -187,6 +195,17 @@ watch(
         icon: 'i-lucide-triangle-alert',
         duration: 10000,
         actions: [{ label: t('inspector.unrecognizedToastAction'), onClick: () => { inspector.value = true } }],
+      })
+      return
+    }
+    if (auxiliary) {
+      toast.add({
+        title: t('inspector.auxiliaryToastTitle', { count: auxiliary }),
+        description: t('inspector.auxiliaryToastHint'),
+        color: 'warning',
+        icon: 'i-lucide-search',
+        duration: 15000,
+        actions: [{ label: t('inspector.auxiliaryToastAction'), onClick: revealAuxiliary }],
       })
       return
     }

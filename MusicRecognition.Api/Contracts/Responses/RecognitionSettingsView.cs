@@ -9,4 +9,5 @@ public sealed record RecognitionSettingsView(
     bool HasApiKey,
     string Session,
     bool LocalOnly,
-    bool ScanMissedClefs);
+    bool ScanMissedClefs,
+    bool AuxiliaryNoteScan);
