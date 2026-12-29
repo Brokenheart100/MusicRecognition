@@ -38,7 +38,7 @@ def layout_candidates(bounds, width, height, interline, staff=None, reach=7, sid
                 yield direction, round(x), round(cy-height/2+dy)
 
 
-# 和弦音越多字号越小：每多一个缩 8%，否则一列数字会挤出谱表。
+# 同一竖列的音越多字号越小：每多一个缩 8%，否则一列数字会挤出谱表。
 def chord_font_scale(count: int) -> float:
     """Relative preferred size for the visible notes in a chord."""
     return 1 / (1 + .08 * (max(1, count)-1))
@@ -70,19 +70,45 @@ def layout(notes: list[dict[str, Any]], mask: Any, interline: float, font_path: 
     sizes = label_sizes or {}
     # 每个音可以单独指定字号；没指定的才用自适应字号。
     requested_sizes = {i: sizes.get(n['interId'], font_size) for i, n in enumerate(notes)}
-    # 同一系统、同一谱表、同一和弦 id 的音属于一组，要竖排在一起。
-    def chord_key(index):
-        note = notes[index]
-        return (note.get('system', 0), note.get('staff', 0), note.get('chordId') or ('single', index))
+    # 同一谱表上同时发声的音要共用一列、从上到下排列：同一和弦 id 的音
+    # 本来是原子组，不同声部或缺少和弦 id 的音若起音位置只差几个像素，
+    # 也合并进同一竖列。否则先放低音声部时它会占近槽/抢到上方，导致
+    # 低音标注排在高音标注上面。
+    column_for: dict[int, tuple[str, int]] = {}
+    # 同一和弦（或单个音）先作为不可拆分的原子组；组内位移的符头由
+    # chordX 保持共同锚点，缺字段的旧数据/手工补录退回平均中心 x。
+    chord_groups: dict[tuple[Any, ...], list[int]] = {}
+    for index, note in enumerate(notes):
+        raw_key = (note.get('system', 0), note.get('staff', 0), note.get('chordId') or ('single', index))
+        chord_groups.setdefault(raw_key, []).append(index)
+    entries = []
+    for members in chord_groups.values():
+        anchors = [float(notes[i]['chordX']) for i in members if notes[i].get('chordX') is not None]
+        anchor = sum(anchors)/len(anchors) if anchors else float(np.mean(centers[members, 0]))
+        first = notes[members[0]]
+        entries.append((first.get('system', 0), first.get('staff', 0), str(first.get('measure', first.get('xmlMeasure', ''))), anchor, members[0], members))
+    # 起音位置容差取 0.2 倍行距（至少 3px）：跨声部同时音通常差 0–2px，
+    # 相邻节奏位置则远大于此，不会被误并成一列。
+    column_tolerance = max(3.0, interline * .2)
+    column_index = -1
+    column_group: tuple[Any, ...] | None = None
+    column_anchor = 0.0
+    for system, staff, measure, anchor, _, members in sorted(entries, key=lambda e: e[:5]):
+        group = (system, staff, measure)
+        if group != column_group or anchor - column_anchor > column_tolerance:
+            column_index += 1
+            column_group, column_anchor = group, anchor
+        for index in members:
+            column_for[index] = ('column', column_index)
     # 取 C# 给的人工标注位置/隐藏设置；没有标注时返回空字典。
     def placement_for(note: dict[str, Any]) -> dict[str, Any]:
         return (labels.get(str(note["interId"]), {}).get("placement") or {}) if labels else {}
-    # Count the displayed chord, including fixed/manual members. Hidden labels
-    # take no stack space. Determine sizes before reserving manual placements.
-    # 统计每个和弦里“要显示”的音数；隐藏的标注不占位置。
-    chord_counts = Counter(chord_key(i) for i, n in enumerate(notes) if not placement_for(n).get('hidden', False))
-    # 和弦越长字号越小，但不会小于最小备选字号。
-    preferred_sizes = {i: max(reserve_sizes[0], round(preferred_size * chord_font_scale(chord_counts[chord_key(i)]))) for i in range(len(notes))}
+    # Count displayed notes per vertical column, including fixed/manual members.
+    # Hidden labels take no stack space. Determine sizes before manual placements.
+    # 统计每个竖列里“要显示”的音数（含人工固定项）；隐藏的标注不占位置。
+    column_counts = Counter(column_for[i] for i, n in enumerate(notes) if not placement_for(n).get('hidden', False))
+    # 竖列越长字号越小，但不会小于最小备选字号。
+    preferred_sizes = {i: max(reserve_sizes[0], round(preferred_size * chord_font_scale(column_counts[column_for[i]]))) for i in range(len(notes))}
     # 显式指定了字号的优先，其余用刚才算的自适应字号。
     chosen_sizes: dict[int, int] = {}
     for i in range(len(notes)):
@@ -242,8 +268,7 @@ def layout(notes: list[dict[str, Any]], mask: Any, interline: float, font_path: 
         elif note.get('anchorStatus') == 'approximate':
             result[index] = entry(index, None, 'anchor-review')
         else:
-            key = chord_key(index)
-            groups.setdefault(key, []).append(index)
+            groups.setdefault(column_for[index], []).append(index)
     # 自动布局按“先系统、再谱表、再从左到右”的顺序处理，结果稳定。
     ordered_groups = sorted(groups.values(), key=lambda members: (notes[members[0]].get('system', 0),
                             notes[members[0]].get('staff', 0), min(centers[i][0] for i in members), min(centers[i][1] for i in members)))

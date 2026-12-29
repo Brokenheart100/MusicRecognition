@@ -248,5 +248,84 @@ class AdaptiveLayoutTests(unittest.TestCase):
         self.assertEqual('hidden', entries[1]['status'])
 
 
+class MultiVoiceColumnLayoutTests(unittest.TestCase):
+    def run_layout(self, notes, mask=None, staves=None, labels=None, font_size=30):
+        if labels is not None:
+            labels = {str(n['interId']): {'noteId': str(n['interId']), **labels.get(str(n['interId']), {})} for n in notes}
+        with patch('render.layout.label_geometry', side_effect=measured_label):
+            return layout(notes, np.zeros((220, 220), dtype=bool) if mask is None else mask,
+                          10, Path('unused-font'), labels=labels, font_size=font_size, staves=staves)
+
+    def test_simultaneous_notes_from_two_voices_share_a_high_to_low_column_below(self):
+        staves = [{'id': 1, 'system': 1, 'left': 10, 'right': 210, 'top': [20, 20], 'bottom': [80, 80]}]
+        high = {**note(1, x=61, y=40, chord=101), 'voice': 1}
+        low = {**note(2, x=60, y=65, chord=102), 'voice': 2}
+        result = self.run_layout([high, low], staves=staves)
+        self.assertEqual(['placed', 'placed'], [n['status'] for n in result])
+        self.assertEqual(['below', 'below'], [n['placementDirection'] for n in result])
+        self.assertEqual(result[0]['labelBounds'][0], result[1]['labelBounds'][0])
+        self.assertGreaterEqual(result[0]['labelBounds'][1], 82)
+        # The higher voice's head (smaller y) must get the upper label, even
+        # though the lower voice's head is a pixel further left.
+        self.assertLessEqual(result[0]['labelBounds'][3], result[1]['labelBounds'][1])
+
+    def test_simultaneous_voices_during_font_growth_keep_one_direction_and_order(self):
+        # Growth must move the whole column together: both voices stay below,
+        # and the higher voice keeps the upper label even though the lower
+        # voice's head is a pixel further left.
+        staves = [{'id': 1, 'system': 1, 'left': 10, 'right': 210, 'top': [80, 80], 'bottom': [140, 140]}]
+        high = {**note(1, x=61, y=100, chord=101), 'voice': 1, 'chordX': 66}
+        low = {**note(2, x=60, y=125, chord=102), 'voice': 2, 'chordX': 65}
+        result = self.run_layout([high, low], staves=staves, font_size=None)
+        self.assertEqual(['placed', 'placed'], [n['status'] for n in result])
+        self.assertEqual(['below', 'below'], [n['placementDirection'] for n in result])
+        self.assertEqual(1, len({n['fontSize'] for n in result}))
+        self.assertGreaterEqual(result[0]['fontSize'], 14)
+        self.assertEqual(result[0]['labelBounds'][0], result[1]['labelBounds'][0])
+        self.assertLessEqual(result[0]['labelBounds'][3], result[1]['labelBounds'][1])
+
+    def test_simultaneous_voices_move_above_together_in_high_to_low_order(self):
+        staves = [{'id': 1, 'system': 1, 'left': 10, 'right': 210, 'top': [80, 80], 'bottom': [140, 140]}]
+        mask = np.zeros((220, 220), dtype=bool)
+        mask[142:, :] = True
+        high = {**note(1, x=61, y=100, chord=101), 'voice': 1}
+        low = {**note(2, x=60, y=125, chord=102), 'voice': 2}
+        result = self.run_layout([high, low], mask=mask, staves=staves)
+        self.assertEqual(['above', 'above'], [n['placementDirection'] for n in result])
+        self.assertEqual(result[0]['labelBounds'][0], result[1]['labelBounds'][0])
+        self.assertLessEqual(result[0]['labelBounds'][3], 80)
+        self.assertLessEqual(result[0]['labelBounds'][3], result[1]['labelBounds'][1])
+
+    def test_manual_notes_without_chord_metadata_stack_by_head_position(self):
+        # Manually added notes (negative ids) carry no chordId/chordX; their
+        # slightly different bounds centers must still form one chord column
+        # ordered from the highest head to the lowest.
+        staves = [{'id': 1, 'system': 1, 'left': 10, 'right': 210, 'top': [20, 20], 'bottom': [100, 100]}]
+        high = {**note(1, x=61, y=50, chord=None), 'voice': 5}
+        middle = {**note(2, x=60, y=65, chord=None), 'voice': 5}
+        low = {**note(3, x=59, y=80, chord=None), 'voice': 5}
+        for n in (high, middle, low):
+            n.pop('chordId', None)
+            n.pop('chordX', None)
+        result = self.run_layout([high, middle, low], staves=staves)
+        self.assertEqual(['placed'] * 3, [n['status'] for n in result])
+        self.assertEqual(['below'] * 3, [n['placementDirection'] for n in result])
+        self.assertEqual(1, len({n['labelBounds'][0] for n in result}))
+        self.assertGreaterEqual(result[0]['labelBounds'][1], 102)
+        self.assertLessEqual(result[0]['labelBounds'][3], result[1]['labelBounds'][1])
+        self.assertLessEqual(result[1]['labelBounds'][3], result[2]['labelBounds'][1])
+
+    def test_distinct_onsets_just_outside_the_tolerance_stay_separate_columns(self):
+        # Anchors 65 and 69 px differ by 4 px, beyond the 3 px tolerance for
+        # interline 10. They must remain two single-note columns (font 21 each),
+        # not shrink as one two-note column (font 19).
+        staves = [{'id': 1, 'system': 1, 'left': 10, 'right': 210, 'top': [20, 20], 'bottom': [80, 80]}]
+        low = {**note(1, x=60, y=65, chord=101), 'voice': 2, 'chordX': 65}
+        high = {**note(2, x=64, y=40, chord=102), 'voice': 1, 'chordX': 69}
+        result = self.run_layout([high, low], staves=staves, font_size=None)
+        self.assertEqual(['placed', 'placed'], [n['status'] for n in result])
+        self.assertEqual([21, 21], [n['fontSize'] for n in result])
+
+
 if __name__ == '__main__':
     unittest.main()
