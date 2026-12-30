@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { recentScoreState } from '../../app/utils/recentStatus'
+import { recentScoreState } from '../../app/utils/workspace/recentStatus'
 import { RecentScoreSchema } from '../../shared/types/score'
 
 const page = (state: string, exportState: string | null) => ({ state, exportState })

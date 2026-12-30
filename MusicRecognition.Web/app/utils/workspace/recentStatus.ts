@@ -1,4 +1,5 @@
-import type { RecentScoreState } from '../../shared/types/score'
+import type { RecentScoreState } from '../../../shared/types/score'
+import { pageLayoutReady } from './pageProgress'
 
 // 侧栏“最近乐谱”的状态投影：识谱完成（Job Ready）不等于标注排版完成（Revision Ready）。
 // 多页取各页当前修订的 exportState；单页取最新修订的 state，不能拿正在查看的历史修订冒充。
@@ -19,7 +20,7 @@ export function recentScoreState(job: RecentJob | null | undefined, revision: Re
     if (pages.some(page => page.exportState === 'Failed')) return 'LayoutFailed'
     if (!pages.length || pages.length !== (job.pageCount ?? pages.length)) return 'Layout'
     // 只要还有一页的当前修订未排版完成，整份乐谱就不算就绪。
-    return pages.every(page => page.state === 'Ready' && page.exportState === 'Ready') ? 'Ready' : 'Layout'
+    return pages.every(pageLayoutReady) ? 'Ready' : 'Layout'
   }
   const latest = job.currentRevision ?? 0
   if (!latest) return 'Layout'

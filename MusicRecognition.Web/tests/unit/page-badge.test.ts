@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { annotationCountText, liveUnannotatedCount, pageAnnotationCount, pageUnannotatedCount } from '../../app/utils/pageBadge'
+import { annotationCountText, liveUnannotatedCount, pageAnnotationCount, pageUnannotatedCount } from '../../app/utils/workspace/pageBadge'
 
 test('inactive pages use the saved note count from the current revision', () => {
   assert.equal(pageAnnotationCount({ noteCount: 207 }), 207)

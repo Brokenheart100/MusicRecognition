@@ -5,7 +5,7 @@
 import { getRecognitionSettings, updateRecognitionSettings } from '~~/shared/api/generated/sdk.gen'
 import type { RecognitionSettingsUpdate, RecognitionSettingsView } from '~~/shared/api/generated/types.gen'
 import { DEFAULT_RECOGNITION_ENGINE, RECOGNITION_ENGINES } from '~~/shared/types/recognition'
-import { describeRequestError as describe } from '~/utils/requestError'
+import { describeRequestError as describe } from '~/utils/workspace/requestError'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -116,10 +116,12 @@ watch(() => form.apiKey, value => { if (value) form.clearApiKey = false })
 
       <div class="flex flex-col gap-3 border-t border-default px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div class="min-w-0">
-          <h3 class="text-[13px] font-semibold" :class="form.enabled ? 'text-highlighted' : 'text-muted'">{{ $t('settings.scanMissedClefs') }}</h3>
+          <h3 class="text-[13px] font-semibold" :class="form.enabled ? 'text-highlighted' : 'text-muted'">
+            {{ $t('settings.scanMissedClefs') }}</h3>
           <p class="mt-1 text-xs leading-relaxed text-muted">{{ $t('settings.scanMissedClefsHint') }}</p>
         </div>
-        <USwitch v-model="form.scanMissedClefs" :disabled="!form.enabled" :aria-label="$t('settings.scanMissedClefs')" />
+        <USwitch v-model="form.scanMissedClefs" :disabled="!form.enabled"
+          :aria-label="$t('settings.scanMissedClefs')" />
       </div>
 
       <UFormField :label="$t('settings.baseUrl')" :help="$t('settings.baseUrlHint')" size="sm"

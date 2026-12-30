@@ -279,65 +279,46 @@
     min-width: 0
 }
 
-/* 阶段名（识别 / 排版）：默认是未开始的次要文字色，下面按阶段状态着色。
+/* 阶段名（识别 / 排版）与右侧百分比：共用状态色与行高；
    所有文字色都按浅色卡片和当前页淡紫底两种背景校验过小字对比度（≥ 4.5:1）。 */
-.page-phase-label {
-    color: var(--ink-soft);
-    font-size: var(--fs-sm);
-    line-height: 1.2;
-    letter-spacing: .2px;
-    white-space: nowrap
-}
-
-.page-phase-label.is-queued {
-    color: #555aad
-}
-
-.page-phase-label.is-processing {
-    color: #4b52bd
-}
-
-.page-phase-label.is-done {
-    color: #2f745b
-}
-
-.page-phase-label.is-failed {
-    color: #995045
-}
-
-.page-phase-label.is-cancelled {
-    color: var(--ink-soft)
-}
-
-/* 百分比数字：等宽数字避免跳动，右对齐；颜色与阶段名保持一致，小字对比度同样 ≥ 4.5:1。 */
+.page-phase-label,
 .page-phase-percent {
     color: var(--ink-soft);
-    font-size: 11px;
     line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: .1px;
-    text-align: right;
     white-space: nowrap
 }
 
+.page-phase-label {
+    font-size: var(--fs-sm);
+    letter-spacing: .2px
+}
+
+/* 百分比数字：等宽数字避免跳动，右对齐。 */
+.page-phase-percent {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .1px;
+    text-align: right
+}
+
+.page-phase-label.is-queued,
 .page-phase-percent.is-queued {
     color: #555aad
 }
 
+.page-phase-label.is-processing,
 .page-phase-percent.is-processing {
     color: #4b52bd
 }
 
+.page-phase-label.is-done,
 .page-phase-percent.is-done {
     color: #2f745b
 }
 
+.page-phase-label.is-failed,
 .page-phase-percent.is-failed {
     color: #995045
-}
-
-.page-phase-percent.is-cancelled {
-    color: var(--ink-soft)
 }
 
 /* 进度轨道和光条由 Nuxt UI 的 UProgress 负责；这里只约束网格列宽，避免长内容把轨道挤出卡片。 */
@@ -350,15 +331,6 @@
     width: min(280px, 100%);
     max-width: 100%;
     margin-top: 11px
-}
-
-.processing-phases .page-phase-label {
-    font-size: var(--fs-sm)
-}
-
-/* UProgress 的 size=sm 是 4px；状态卡里沿用原来略高的 5px，与卡片视觉重量一致。 */
-.processing-phases .page-phase-progress [data-slot="base"] {
-    height: 5px
 }
 
 /* 导出提示和导出错误共用小字样式；错误时文字改成警告色。 */

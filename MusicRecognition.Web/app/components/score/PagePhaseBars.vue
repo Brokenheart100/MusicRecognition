@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 单页的两段进度条：识别和排版。运行中显示后端实际上报的阶段百分比；
 // 进度条使用 Nuxt UI 的 UProgress（内部为 Reka UI），不确定状态复用它的 swing 动画。
-import { pageProgress, percentDisplay, type PagePhaseProgress, type PageProgressSnapshot } from '~/utils/pageProgress'
+import { pageProgress, percentLabel, type PagePhaseProgress, type PageProgressSnapshot } from '~/utils/workspace/pageProgress'
 
 const props = withDefaults(defineProps<{
   page: PageProgressSnapshot
@@ -12,13 +12,6 @@ const { t } = useI18n()
 
 type ProgressColor = 'primary' | 'success' | 'error' | 'neutral'
 
-function percentText(phase: PagePhaseProgress) {
-  const display = percentDisplay(phase)
-  if (display.kind === 'percent') return display.text
-  if (display.kind === 'failed') return t('pageProgress.failed')
-  if (display.kind === 'cancelled') return t('pageProgress.cancelled')
-  return t('pageProgress.pending')
-}
 function phaseText(key: string) { return t(`pageStatus.${key}`) }
 // 阶段色沿用 UProgress 的主题色：进行中主色、完成成功色、失败错误色；未开始/取消不显示填充。
 function progressColor(phase: PagePhaseProgress): ProgressColor {
@@ -35,8 +28,8 @@ function valueText(phase: PagePhaseProgress) {
 const phases = computed(() => {
   const progress = pageProgress(props.page)
   return [
-    { key: 'recognition', label: t('pageProgress.recognition'), phase: progress.recognition, percent: percentText(progress.recognition), color: progressColor(progress.recognition) },
-    { key: 'layout', label: t('pageProgress.layout'), phase: progress.layout, percent: percentText(progress.layout), color: progressColor(progress.layout) },
+    { key: 'recognition', label: t('pageProgress.recognition'), phase: progress.recognition, percent: percentLabel(progress.recognition, key => t(key)), color: progressColor(progress.recognition) },
+    { key: 'layout', label: t('pageProgress.layout'), phase: progress.layout, percent: percentLabel(progress.layout, key => t(key)), color: progressColor(progress.layout) },
   ]
 })
 </script>

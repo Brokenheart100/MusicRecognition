@@ -2,7 +2,7 @@
 // 本机引擎面板：首次使用的三路径向导（自动下载/已有安装/修复）、状态和依赖检查。
 // 所有动作都只发给本机 API；远端部署没有这些接口，设置页会显示接口错误而不能安装。
 import type { LocalEngineOperation, LocalEngineStatus, LocalEngineStorage } from '~~/shared/types/local-engine'
-import { describeRequestError as describe } from '~/utils/requestError'
+import { describeRequestError as describe } from '~/utils/workspace/requestError'
 
 const { t } = useI18n()
 const toast = useToast()

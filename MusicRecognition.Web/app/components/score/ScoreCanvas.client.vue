@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, watch } from 'vue'
 import type { Annotation, Annotations, Note } from '~~/shared/types/score'
-import { previewAddedAnnotation, previewAnnotation, previewNumberedLabel } from '~/utils/annotationPreview'
+import { previewAddedAnnotation, previewAnnotation, previewNumberedLabel } from '~/utils/score/annotationPreview'
 import ClefEventLayer from './ClefEventLayer.vue'
-import { useClefMarkers } from '~/composables/useClefMarkers'
-import { useCanvasInteractions } from '~/composables/useCanvasInteractions'
-import type { AddNoteContext } from '~/composables/useCanvasInteractions'
-import { useScoreCanvasRenderer } from '~/composables/useScoreCanvasRenderer'
+import { useClefMarkers } from '~/composables/canvas/useClefMarkers'
+import { useCanvasInteractions } from '~/composables/canvas/useCanvasInteractions'
+import type { AddNoteContext } from '~/composables/canvas/useCanvasInteractions'
+import { useScoreCanvasRenderer } from '~/composables/canvas/useScoreCanvasRenderer'
 // 乐谱画布：把 PDF 的一页渲染（render）到 canvas 上，再叠一层透明 SVG 画标注。
 // 下层 canvas 是原谱图像，上层 SVG 画简谱数字、选中框、拖拽预览和框选矩形。
 // 用户能在这里点选音符、拖动简谱数字调整标注位置（placement）、框选一批音符，
@@ -177,7 +177,11 @@ defineExpose({ beginPlaceCurrent, beginAddNote, beginAddClef, cancelInteraction,
 <!-- 读取 PDF 或渲染中的遮罩和进度条 -->
       <div v-if="store.source.pdf && !rendered && renderPhase !== 'idle'" class="paper-loading" role="status" aria-live="polite">
         <span><UIcon name="i-lucide-loader-circle" class="spin" /> {{ renderPhase === 'loading' ? $t('canvas.reading') : $t('canvas.rendering') }}</span>
-        <div class="paper-progress" role="progressbar" :aria-label="$t('canvas.renderProgressAria')" :aria-valuetext="$t('canvas.processing')" />
+        <div class="paper-progress">
+          <UProgress :model-value="null" color="primary" size="sm" animation="swing"
+            :ui="{ base: 'h-[3px]' }" :get-value-label="() => t('canvas.renderProgressAria')"
+            :get-value-text="() => t('canvas.processing')" />
+        </div>
       </div>
 <!-- 标注层：透明 SVG 铺在纸上，viewBox 与页面像素一一对应；
      所有点选、拖拽、框选手势都从这一层进入 -->

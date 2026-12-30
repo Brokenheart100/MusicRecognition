@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { IMAGE_EXPORT_DPI, IMAGE_EXPORT_MAX_PIXELS, imageExportScale } from '../../app/utils/imageExport'
+import { IMAGE_EXPORT_DPI, IMAGE_EXPORT_MAX_PIXELS, imageExportScale } from '../../app/utils/media/imageExport'
 
 // A4 在 300 DPI 下约 2480 × 3508 像素，仍低于默认像素上限。
 test('image export keeps 300 DPI for an A4 page', () => {

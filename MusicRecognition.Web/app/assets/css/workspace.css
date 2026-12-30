@@ -395,42 +395,10 @@
     gap: 9px;
 }
 
-/* 进度条：最宽 220px 或 62%，高 3px、两端全圆角。 */
+/* 纸张加载进度条只约束外层宽度；轨道和不确定动画由 Nuxt UI 的 UProgress 负责。 */
 .paper-progress {
     width: min(220px, 62%);
-    height: 3px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: #e8ebf3;
-}
-
-/* 进度条内部滑动的紫色光条：占 38% 宽度，往复扫动。 */
-.paper-progress::after {
-    content: "";
-    display: block;
-    width: 38%;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, #a99af5, #7760e8);
-    animation: score-render-progress 1.2s ease-in-out infinite;
-}
-
-/* 光条从左外侧（-110%）扫到右外侧（280%），表示渲染仍在进行。 */
-@keyframes score-render-progress {
-    from {
-        transform: translateX(-110%);
-    }
-
-    to {
-        transform: translateX(280%);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .paper-progress::after {
-        width: 100%;
-        animation: none;
-    }
+    max-width: 100%;
 }
 
 /* 底部悬浮视图工具条：粘在可视区底部，用负外边距叠在谱纸上。 */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { describeRequestError } from '../../app/utils/requestError'
+import { describeRequestError } from '../../app/utils/workspace/requestError'
 
 test('describeRequestError reads generated SDK and $fetch error shapes', () => {
   assert.equal(describeRequestError({ title: 'Forbidden', detail: '只能在本机修改' }), '只能在本机修改')

@@ -1,4 +1,4 @@
-import type { ClefChange, ClefEvent, ClefReview, ClefStaffTimeline, ClefTimeline } from '../../shared/types/clef'
+import type { ClefChange, ClefEvent, ClefReview, ClefStaffTimeline, ClefTimeline } from '../../../shared/types/clef'
 // 谱号校对（C5）的纯工具函数：状态分类、规范化、人工标记、时间轴校验和修改检测。
 // 这些函数不依赖 Vue / Pinia，供 store、画布、检查器和单元测试共用。
 

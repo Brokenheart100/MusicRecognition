@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ClefEvent, ClefTimeline } from '../../shared/types/clef'
-import { canonicalClefTimeline, clefEventNeedsConfirmation, clefEventStatus, clefTimelinesEqual, confirmClefEvent, isClefEventFlagged, markClefEventManual, normalizeClefTimeline, validateClefTimeline } from '../../app/utils/clef'
-import { clefTimelineChanged, draftFingerprint, normalizeDraft, revisionBaseline, revisionPayload, emptyDraft } from '../../app/utils/draft'
+import { canonicalClefTimeline, clefEventNeedsConfirmation, clefEventStatus, clefTimelinesEqual, confirmClefEvent, isClefEventFlagged, markClefEventManual, normalizeClefTimeline, validateClefTimeline } from '../../app/utils/score/clef'
+import { clefTimelineChanged, draftFingerprint, normalizeDraft, revisionBaseline, revisionPayload, emptyDraft } from '../../app/utils/score/draft'
 
 function event(overrides: Partial<ClefEvent> = {}): ClefEvent {
   return { id: 'e1', x: 100, kind: 'treble', size: 'normal', courtesy: false, active: true, source: 'engine', confidence: 0.9, bbox: [80, 40, 40, 80], measure: null, ...overrides }

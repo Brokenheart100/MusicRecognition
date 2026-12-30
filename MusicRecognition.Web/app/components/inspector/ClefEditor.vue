@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ClefIssue } from '~~/shared/types/clef'
-import { clefEventStatus, clefTimelineSummary, isClefEventFlagged, type ClefValidationIssue } from '~/utils/clef'
+import { clefEventStatus, clefTimelineSummary, isClefEventFlagged, type ClefValidationIssue } from '~/utils/score/clef'
 // 谱号编辑器：复核状态、事件列表、选中事件编辑、校验和保存重算。
 // 只读写 store，新增谱号按钮通过事件交回检查器/画布处理。
 const { t, locale } = useI18n()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { pageProgress, percentDisplay } from '../../app/utils/pageProgress'
+import { pageLayoutReady, pageProgress, percentDisplay, percentLabel } from '../../app/utils/workspace/pageProgress'
 
 const page = (state: string, exportState: string | null = null, recognitionProgress: number | null = null, layoutProgress: number | null = null) =>
   ({ state, exportState, recognitionProgress, layoutProgress })
@@ -61,6 +61,24 @@ test('percentage labels never present failed or cancelled phases as complete', (
   assert.deepEqual(percentDisplay(cancelled.recognition), { kind: 'cancelled' })
   const unknown = pageProgress(page('Processing'))
   assert.deepEqual(percentDisplay(unknown.recognition), { kind: 'pending' })
+})
+
+test('percentLabel is the single mapping from phase state to display or translated short copy', () => {
+  const messages = { 'pageProgress.failed': '失败', 'pageProgress.cancelled': '已取消', 'pageProgress.pending': '…' } as const
+  const translate = (key: keyof typeof messages) => messages[key]
+  assert.equal(percentLabel(pageProgress(page('Processing', null, 42)).recognition, translate), '42%')
+  assert.equal(percentLabel(pageProgress(page('Ready', 'Ready')).layout, translate), '100%')
+  assert.equal(percentLabel(pageProgress(page('Failed')).recognition, translate), '失败')
+  assert.equal(percentLabel(pageProgress(page('Ready', 'Failed')).layout, translate), '失败')
+  assert.equal(percentLabel(pageProgress(page('Cancelled')).recognition, translate), '已取消')
+  assert.equal(percentLabel(pageProgress(page('Processing')).recognition, translate), '…')
+})
+
+test('pageLayoutReady is the shared completion rule for cards and recent-score status', () => {
+  assert.equal(pageLayoutReady({ state: 'Ready', exportState: 'Ready' }), true)
+  assert.equal(pageLayoutReady({ state: 'Ready', exportState: 'Processing' }), false)
+  assert.equal(pageLayoutReady({ state: 'Ready', exportState: null }), false)
+  assert.equal(pageLayoutReady({ state: 'Processing', exportState: 'Ready' }), false)
 })
 
 test('failed and cancelled phases are terminal and never look complete', () => {

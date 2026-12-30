@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Pitch } from '~~/shared/types/score'
-import { alterationOptions, PITCH_STEPS } from '~/utils/pitchOptions'
+import { alterationOptions, PITCH_STEPS } from '~/utils/score/pitchOptions'
 const { t } = useI18n()
 const emit = defineEmits<{ place: [] }>()
 const store = useWorkspaceStore()

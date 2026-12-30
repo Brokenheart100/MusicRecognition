@@ -1,7 +1,7 @@
 import { useRefHistory } from '@vueuse/core'
 import type { Ref } from 'vue'
-import { defaultAnnotationStyle, DraftSchema, type AnnotationStyle, type Draft, type Numbering, type Placement } from '../../shared/types/score'
-import type { ClefTimeline } from '../../shared/types/clef'
+import { defaultAnnotationStyle, DraftSchema, type AnnotationStyle, type Draft, type Numbering, type Placement } from '../../../shared/types/score'
+import type { ClefTimeline } from '../../../shared/types/clef'
 import { CLEF_OPERATOR, canonicalClefTimeline, clefTimelinesEqual, normalizeClefTimeline } from './clef'
 // 本机草稿（draft）工具集：管理"用户在当前浏览器里还没提交的修改"。
 // 包括：新建空草稿、读旧缓存时补齐字段、比较草稿是否变化、生成提交给后端的修订数据。

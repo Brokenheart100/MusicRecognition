@@ -2,7 +2,7 @@
 import { onKeyStroke, useActiveElement, useEventListener } from '@vueuse/core'
 import type { RecentScore } from '~~/shared/types/score'
 import type { LocalEngineStatus } from '~~/shared/types/local-engine'
-import { scrollToAuxiliaryCandidates } from '~/utils/auxiliaryCandidates'
+import { scrollToAuxiliaryCandidates } from '~/utils/score/auxiliaryCandidates'
 // 工作台主页：负责拼出侧边栏、顶栏、画布和检查器；设置页由 pages/settings.vue 提供。
 // 它集中管理界面开关、显示选项和全页键盘快捷键；乐谱数据与保存逻辑在 store 里。
 // 可以把它当成前台总调度：用户按键或点按钮，它只把请求转给对应组件。

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterAuxiliaryCandidates, parseAuxiliaryCandidate, pitchText } from '../../app/utils/auxiliaryCandidates'
+import { filterAuxiliaryCandidates, parseAuxiliaryCandidate, pitchText } from '../../app/utils/score/auxiliaryCandidates'
 
 const warning = 'auxiliary-note:id=aux-2;x=806.7;y=2665.9;w=22.2;h=19.2;staff=8;staffInPart=1;system=4;measure=13;part=1;voice=5;step=C;alter=1;octave=4'
 

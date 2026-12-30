@@ -1,26 +1,18 @@
-import { acceptHMRUpdate, defineStore, skipHydrate } from 'pinia'
-import { StorageSerializers, useSessionStorage, useStorage as useVueUseStorage } from '@vueuse/core'
-import { defaultAnnotationStyle, RecentScoreSchema, type Annotations, type AnnotationStyle, type Draft, type Note, type NoteAddition, type Numbering, type Pitch, type RecentScore, type Revision } from '~~/shared/types/score'
+import { acceptHMRUpdate, defineStore } from 'pinia'
+import { defaultAnnotationStyle, type Annotations, type Draft, type Note, type NoteAddition, type Pitch, type RecentScore, type Revision } from '~~/shared/types/score'
 import type { ClefTimeline } from '~~/shared/types/clef'
-import type { MusicFontFamily } from '~~/shared/api/generated/types.gen'
-import { DEFAULT_RECOGNITION_ENGINE, parseRecognitionEngine, type RecognitionEngineKind } from '~~/shared/types/recognition'
-import { previewNumberedLabel } from '~/utils/annotationPreview'
-import { filterAuxiliaryCandidates } from '~/utils/auxiliaryCandidates'
-import { recentScoreState } from '~/utils/recentStatus'
-import { renderAnnotatedPageToPng } from '~/utils/imageExport'
-import { applyDraftEdit, clefTimelineChanged, draftFingerprint, emptyDraft, normalizeDraft, parseStoredDraft, revisionBaseline, revisionPayload, snapshotPlacements, snapshotStyles, useDraftHistory } from '~/utils/draft'
-import { findClefEvent, scoreClefTimeline } from '~/utils/clef'
+import { previewNumberedLabel } from '~/utils/score/annotationPreview'
+import { filterAuxiliaryCandidates } from '~/utils/score/auxiliaryCandidates'
+import { recentScoreState } from '~/utils/workspace/recentStatus'
+import { clefTimelineChanged, draftFingerprint, emptyDraft, normalizeDraft, revisionBaseline, revisionPayload, snapshotPlacements, snapshotStyles, useDraftHistory } from '~/utils/score/draft'
+import { findClefEvent, scoreClefTimeline } from '~/utils/score/clef'
+import { cloneValue } from '~/utils/workspace/cloneValue'
 import { useConfirmStore } from './confirm'
 // 前端工作台的大脑（Pinia store）：保存当前打开哪份乐谱、第几页、选中哪些音符、
 // 本地草稿改了什么、能否撤销，以及最近打开的乐谱列表。
 // 界面组件都从这里读状态、调动作；网络请求交给 useScoreServer，草稿写进浏览器存储。
 // 关键概念：draft（草稿）是还没保存的修改；revision（修订）是服务器上已保存的快照。
 // 页面刷新后草稿不会丢，重新打开同一任务的同一修订时会自动恢复。
-
-// 深拷贝：草稿对象要和旧快照彻底分开，避免改一处连带改掉历史记录。
-const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
-// 浏览器里保存最近打开的乐谱列表所用的存储键；v1 表示数据格式版本。
-const storageKey = 'pujian:scores:v1'
 
 // 用组合式写法定义 store，下面按本地状态、派生状态、动作的顺序排列。
 export const useWorkspaceStore = defineStore('workspace', () => {
@@ -29,46 +21,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const confirmation = useConfirmStore()
   // 全局错误文案：上传、保存、下载等动作失败时写在这里，页面顶部统一提示。
   const error = ref('')
-  // 浏览器存储（localStorage、sessionStorage）的通用设置：组件挂载后再初始化，
-  // 同步写入，不监听其他标签页的改动，写入失败时转成可读错误。
-  const storageOptions = {
-    initOnMounted: true, writeDefaults: false, flush: 'sync' as const, listenToStorageChanges: false,
-    onError: () => { error.value = t('store.storageError') },
-  }
-  // Server state must never overwrite browser-owned records during Pinia hydration.
-  // skipHydrate 让服务端渲染阶段不读本地存储，避免客户端和服务器画面不一致。
-  // 自定义读写：逐条校验格式（坏数据直接丢掉），最多保留 40 条最近记录。
-  const recent = skipHydrate(useVueUseStorage<RecentScore[]>(storageKey, [], undefined, {
-    ...storageOptions,
-    serializer: {
-      read: (raw) => {
-        try {
-          const values: unknown = JSON.parse(raw)
-          return Array.isArray(values) ? values.flatMap(value => {
-            const parsed = RecentScoreSchema.safeParse(value)
-            return parsed.success ? [parsed.data] : []
-          }).slice(0, 40) : []
-        } catch { return [] }
-      },
-      write: JSON.stringify,
-    },
-  }))
-  // 记住上次打开的是哪份乐谱，刷新页面后自动恢复。
-  const activeId = useVueUseStorage<string | null>('pujian:active', null, undefined, { ...storageOptions, serializer: StorageSerializers.string })
-  // 进行中的上传：文件身份、访问令牌（token）和幂等键（Idempotency-Key）。
-  // 存在 sessionStorage 里，同一标签页刷新后重试上传可以复用，不会重复建任务。
-  const pendingUpload = useSessionStorage<{ identity: string; token: string; key: string } | null>('pujian:upload', null, {
-    ...storageOptions,
-    serializer: {
-      read: (raw) => {
-        try {
-          const value = JSON.parse(raw)
-          return typeof value?.identity === 'string' && /^[a-f0-9]{64}$/.test(value?.token) && typeof value?.key === 'string' ? value : null
-        } catch { return null }
-      },
-      write: JSON.stringify,
-    },
-  })
+  // 浏览器持久化状态集中到 useWorkspaceStorage：最近乐谱、当前文档、上传凭证、草稿和偏好。
+  const { recent, activeId, pendingUpload, storedDraftKey, storedDraft, musicFamily, engine } = useWorkspaceStorage(error)
   // 当前文档、当前页码，以及要查看的历史修订号（0 表示跟随最新）。
   const active = ref<RecentScore | null>(null)
   const pageNumber = ref(1)
@@ -85,31 +39,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const history = useDraftHistory(draft)
   // 撤销和重做是否可用由历史记录决定，界面上用来禁用按钮。
   const { canUndo, canRedo } = history
-  // The key changes only after a revision has loaded, before restoring its draft.
-  // 当前草稿对应的存储键；切换任务或修订后才更新，避免写到错误位置。
-  const storedDraftKey = ref('pujian:draft:inactive')
-  // 按任务 id 加修订号持久化的草稿，刷新页面后恢复未保存的修改。
-  const storedDraft = useVueUseStorage<Draft | null>(storedDraftKey, null, undefined, {
-    ...storageOptions,
-    serializer: {
-      read: parseStoredDraft,
-      write: JSON.stringify,
-    },
-  })
   // 上传、增强扫描、保存等动作的开关和选项，用来禁用按钮、显示加载动画。
   const uploading = ref(false)
   // 是否对图片扫描件做自适应增强（Adaptive）；对拍照质量差的谱子有帮助。
   const enhanceScan = ref(false)
-  // 谱面音乐字体：Auto 由识别运行时按图像判断 Bravura/Leland/Primus，也可在上传前手动指定。
-  const musicFamily = ref<MusicFontFamily>('Auto')
-  // 识别引擎：默认 Audiveris；设置页切换后保存到浏览器，并用于之后上传的新乐谱。
-  const engine = useVueUseStorage<RecognitionEngineKind>('pujian:engine', DEFAULT_RECOGNITION_ENGINE, undefined, {
-    ...storageOptions,
-    serializer: {
-      read: parseRecognitionEngine,
-      write: value => value,
-    },
-  })
   const saving = ref(false)
   // 图片导出期间显示加载状态，避免重复点击生成多张画布。
   const imageExporting = ref(false)
@@ -182,6 +115,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   })
   // 只有有修订、不是历史版本、不在保存或导出中，才允许编辑。
   const editable = computed(() => !!revision.value && !historical.value && !saving.value && !exporting.value)
+  // 草稿编辑动作集中到独立 composable；store 继续暴露同名动作，撤销历史与选择状态通过参数注入。
+  const { change, pitch, placement, correct, position, positionMany, hide, hideMany, automatic, numbering, annotationStyle, styleTargets, styleOf, styleOverridden, setStyle, resetStyle, undo, redo } = useWorkspaceDraftEditing({
+    draft, notes, revision, editable, selection, selectedId, history, select,
+  })
   // 谱号编辑状态和动作集中到独立 composable，store 继续暴露同名状态。
   const clefState = useWorkspaceClefEditing({
     draft, revision, notes, currentJobId, editable, change,
@@ -233,6 +170,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (statusCode && statusCode >= 500) return t('store.serviceUnavailable')
     return value.data?.detail || value.detail || value.message || (cause instanceof Error ? cause.message : '') || t('store.connectionLost')
   }
+  // 导出动作集中到独立 composable：下载、PNG 导出、分组导出和整份合并。
+  const { download, exportImage, exportPageGroups, exportDocument, downloadDocument } = useWorkspaceExports({
+    active, currentJobId, revision, dirty, multiPage, pages, documentJob, documentExport, imageExporting, groupExporting, groupExportProgress, error, server, problem,
+  })
   // 更新最近乐谱里的一条状态；值没变时不替换数组，避免轮询反复触发本地存储写入。
   function remember(id: string, patch: Partial<RecentScore>) {
     const index = recent.value.findIndex(item => item.id === id)
@@ -382,100 +323,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     try { const blob = await $fetch<Blob>('/samples/minuet.pdf', { responseType: 'blob' }); await upload(new File([blob], t('store.exampleFile'), { type: 'application/pdf', lastModified: 1 })) }
     catch (cause) { error.value = problem(cause) }
   }
-  // 所有草稿编辑的统一入口：不可编辑时忽略；applyDraftEdit 返回新草稿，没变化则为空。
-  function change(edit: (value: Draft) => void) {
-    if (!editable.value) return
-    const next = applyDraftEdit(draft.value, edit)
-    if (next) draft.value = next
-  }
-  // 读取音符当前音高：草稿里的修正优先，否则用服务器识别结果。
-  function pitch(id: string) { return draft.value.pitches[id] ?? notes.value.find(n => n.id === id)?.pitch }
-  // 读取标注位置：草稿优先，其次服务器排版给的标注位置；都没有返回 null。
-  function placement(id: string) { return draft.value.placements[id] ?? notes.value.find(n => n.id === id)?.placement ?? null }
-  // 修正音高：写入草稿的音高表，不直接改服务器数据。
-  function correct(id: string, value: Pitch) { change(d => { d.pitches[id] = clone(value) }) }
-  // 单个标注定位：坐标四舍五入成整数像素，再走批量逻辑。
-  function position(id: string, x: number, y: number) {
-    positionMany([{ id, x: Math.round(x), y: Math.round(y) }])
-  }
-  // 批量定位（拖拽一组数字时用）：过滤非法坐标，把位置限制在纸面内并取消隐藏。
-  function positionMany(values: { id: string; x: number; y: number }[]) {
-    if (!values.length || values.some(value => !Number.isFinite(value.x) || !Number.isFinite(value.y))) return
-    const ids = new Set(notes.value.map(note => note.id))
-    change(d => {
-      for (const value of values) {
-        if (!ids.has(value.id)) continue
-        d.placements[value.id] = {
-          hidden: false,
-          // 2 和 3 是贴边余量：至少留 2 像素，最多到纸宽高减 3，避免数字压到纸外。
-          x: Math.max(2, Math.min((revision.value?.score.width ?? 3) - 3, value.x)),
-          y: Math.max(2, Math.min((revision.value?.score.height ?? 3) - 3, value.y))
-        }
-      }
-    })
-  }
-  // 隐藏或显示单个简谱数字：不删除标注，只是不画出来，导出时也不画。
-  function hide(id: string) { change(d => { d.placements[id] = { ...(placement(id) ?? { x: null, y: null }), hidden: !placement(id)?.hidden } }) }
-  // 批量隐藏或显示：只要有一个目标当前是显示的，就全部隐藏；否则全部显示。
-  function hideMany(ids: string[]) {
-    const known = new Set(notes.value.map(note => note.id))
-    const targets = [...new Set(ids)].filter(id => known.has(id))
-    if (!targets.length) return
-    // 用当前状态决定这次是隐藏还是显示，让同一个按钮可以来回切换。
-    const hidden = !targets.every(id => placement(id)?.hidden)
-    change(d => {
-      for (const id of targets) d.placements[id] = { ...(placement(id) ?? { x: null, y: null }), hidden }
-    })
-  }
-  // 恢复自动位置：清掉手动坐标并取消隐藏，让服务端排版重新决定数字位置。
-  function automatic(id: string) { change(d => { d.placements[id] = { hidden: false, x: null, y: null } }) }
-  // 修改简谱换算设置（模式加转调记录），整页数字会按新设置重算。
-  function numbering(value: Numbering) { change(d => { d.numbering = clone(value) }) }
-  // 修改整页默认标注样式（字号、颜色）。
-  function annotationStyle(value: AnnotationStyle) { change(d => { d.annotationStyle = clone(value) }) }
-  // Editing targets the marquee/shift selection, else the primary note, else the whole page.
-  const styleTargets = computed(() => selection.value.length ? selection.value : selectedId.value ? [selectedId.value] : [])
-  // Drafts restored from an older local copy can lack the styles map, so every read falls back to the page style.
-  // 某个音符最终生效的样式：草稿里的单独设置优先，否则用整页默认样式。
-  function styleOf(id: string): AnnotationStyle {
-    const value = draft.value.styles?.[id]
-    return value ? { fontSizePoints: value.fontSizePoints, color: value.color } : { fontSizePoints: draft.value.annotationStyle.fontSizePoints, color: draft.value.annotationStyle.color }
-  }
-  // 这个音符的样式是否被单独改过，检查器据此显示恢复默认按钮。
-  function styleOverridden(id: string) { return !!draft.value.styles?.[id] }
-  // 给当前目标批量设置样式；和整页默认值相同的项会从单独设置里删掉，保持数据干净。
-  function setStyle(patch: { fontSizePoints?: number | null; color?: string }) {
-    const targets = styleTargets.value
-    if (!targets.length) return
-    change(d => {
-      d.styles ??= {}
-      for (const id of targets) {
-        const base = d.styles[id] ?? d.annotationStyle
-        const next = { fontSizePoints: patch.fontSizePoints !== undefined ? patch.fontSizePoints : base.fontSizePoints, color: (patch.color ?? base.color).toUpperCase() }
-        // 逐项和整页默认值比较，相同就把这项覆盖移除。
-        if (next.fontSizePoints === d.annotationStyle.fontSizePoints && next.color === d.annotationStyle.color.toUpperCase())
-          d.styles = Object.fromEntries(Object.entries(d.styles).filter(([key]) => key !== id))
-        else d.styles[id] = next
-      }
-    })
-  }
-  // 清除选中音符的单独样式，恢复成整页默认。
-  function resetStyle() {
-    const targets = styleTargets.value
-    if (!targets.length) return
-    change(d => { d.styles = Object.fromEntries(Object.entries(d.styles ?? {}).filter(([key]) => !targets.includes(key))) })
-  }
-  // 撤销和重做只改本地草稿，不访问服务器；历史记录由 useDraftHistory 维护。
-  function undo() {
-    if (!editable.value) return
-    history.undo()
-    select(selection.value)
-  }
-  function redo() {
-    if (!editable.value) return
-    history.redo()
-    select(selection.value)
-  }
   // 保存草稿：把相对服务器修订的差异提交成新修订，成功后跟随到新版本。
   // expectedRevision 是乐观锁：服务器已有更新版本时保存会被拒绝，而不是覆盖。
   async function save(recalculate = false) {
@@ -521,7 +368,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const y = round(Math.max(0, Math.min(score.height - size, input.y - size / 2)))
     const addition: NoteAddition = {
       id: crypto.randomUUID(), measure: input.measure, part: input.part, staff: input.staff, voice: input.voice, system: input.system,
-      pitch: clone(input.pitch),
+      pitch: cloneValue(input.pitch),
       bounds: { x, y, width: size, height: size },
       placement: null,
       style: null,
@@ -552,86 +399,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (dirty.value && !await confirmation.ask({ title: t('store.confirmVersionTitle'), description: t('store.confirmVersion'), confirmLabel: t('common.continue') })) return
     // 重置恢复标记和选择，让修订到达后按新版本重新恢复草稿。
     restoredRevision = ''; selectedId.value = null; clearSelection(); selectedVersion.value = version
-  }
-  // 用临时 URL 触发浏览器下载，1 秒后释放 URL，给下载留出启动时间。
-  function downloadBlob(blob: Blob, name: string) {
-    const url = URL.createObjectURL(blob); const link = document.createElement('a')
-    link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
-  // 下载当前页的标注 PDF：要求修订已排版完成且没有未保存改动。
-  async function download() {
-    if (!active.value || !currentJobId.value || !revision.value || revision.value.state !== 'Ready' || dirty.value) return
-    try {
-      const blob = await server.artifact(currentJobId.value, revision.value.version)
-      downloadBlob(blob, t('store.annotatedFile', { name: active.value.name.replace(/\.[^.]+$/, ''), version: revision.value.version }))
-    } catch (cause) { error.value = problem(cause) }
-  }
-  // 导出当前页为 PNG：把该修订已经排版好的标注 PDF 交给 PDF.js，以 300 DPI 光栅化。
-  async function exportImage() {
-    if (imageExporting.value || !active.value || !currentJobId.value || !revision.value || revision.value.state !== 'Ready' || dirty.value) return
-    const id = currentJobId.value
-    const version = revision.value.version
-    const name = active.value.name.replace(/\.[^.]+$/, '')
-    imageExporting.value = true
-    try {
-      const blob = await server.artifact(id, version)
-      const image = await renderAnnotatedPageToPng(blob)
-      downloadBlob(image, t('store.annotatedImage', { name, version }))
-    } catch (cause) {
-      error.value = cause instanceof Error && cause.message === 'image-export-failed' ? t('store.imageExportFailed') : problem(cause)
-    } finally { imageExporting.value = false }
-  }
-  // 分组导出：按页面拆成若干组，每组逐页生成 PNG；一组下载完再处理下一组。
-  async function exportPageGroups(groups: number[][]) {
-    if (groupExporting.value || !active.value || !multiPage.value || dirty.value || !groups.length) return false
-    const pageMap = new Map(pages.value.map(page => [page.number, page]))
-    const pageNumbers = groups.flat()
-    if (!pageNumbers.length || pageNumbers.some(number => {
-      const page = pageMap.get(number)
-      return !page || page.state !== 'Ready' || page.exportState !== 'Ready'
-    })) return false
-    // 先固定乐谱名，下载过程中切换页面也不会影响这一批文件的名字。
-    const name = active.value.name.replace(/\.[^.]+$/, '')
-    const total = pageNumbers.length
-    groupExportProgress.value = { done: 0, total }
-    groupExporting.value = true
-    try {
-      let groupNumber = 0
-      for (const group of groups) {
-        groupNumber += 1
-        for (const number of group) {
-          const page = pageMap.get(number)
-          if (!page) continue
-          const blob = await server.artifact(page.id, page.currentRevision)
-          const image = await renderAnnotatedPageToPng(blob)
-          downloadBlob(image, t('store.groupAnnotatedImage', { name, group: groupNumber, page: page.number, version: page.currentRevision }))
-          groupExportProgress.value = { done: groupExportProgress.value.done + 1, total }
-          // 一次点击触发多个下载时浏览器可能要求授权，留出间隔让每个下载开始。
-          await new Promise(resolve => setTimeout(resolve, 300))
-        }
-      }
-      return true
-    } catch (cause) {
-      error.value = cause instanceof Error && cause.message === 'image-export-failed' ? t('store.imageExportFailed') : problem(cause)
-      return false
-    } finally {
-      groupExporting.value = false
-    }
-  }
-  // 请求把多页标注合并成一份 PDF。
-  async function exportDocument() {
-    // 所有页都识别和排版完成且没有未保存改动，才允许开始合并。
-    if (server.exportMutation.isPending.value || !active.value || !multiPage.value || pages.value.length !== documentJob.value?.pageCount || pages.value.some(p => p.state !== 'Ready' || p.exportState !== 'Ready') || dirty.value) return
-    try { await server.exportMutation.mutateAsync(); await server.refresh() }
-    catch (cause) { error.value = problem(cause) }
-  }
-  // 下载已经合并好的整份标注 PDF。
-  async function downloadDocument() {
-    if (!active.value || documentExport.value?.state !== 'Ready') return
-    try {
-      const blob = await server.artifact(active.value.id, documentExport.value.version)
-      downloadBlob(blob, t('store.fullAnnotatedFile', { name: active.value.name.replace(/\.[^.]+$/, ''), version: documentExport.value.version }))
-    } catch (cause) { error.value = problem(cause) }
   }
   // 对任务发命令（取消或重试），成功后刷新状态；失败返回 false 供调用方判断。
   async function command(action: 'cancel' | 'retry', id = active.value?.id, region?: { x: number; y: number; width: number; height: number }) {

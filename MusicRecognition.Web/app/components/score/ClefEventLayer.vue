@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ClefMarker } from '~/composables/useClefMarkers'
+import type { ClefMarker } from '~/composables/canvas/useClefMarkers'
 
 // 谱号事件覆盖层：只负责谱号框、选中环和可选的框内文字标注，不处理 PDF 或音符。
 // 框始终保留并响应点选；showLabels 默认由页面关闭。
@@ -17,13 +17,14 @@ const emit = defineEmits<{ select: [id: string]; press: [event: PointerEvent, id
       <title>{{ marker.ariaLabel }}</title>
       <rect class="clef-box" :x="marker.left" :y="marker.top" :width="marker.width" :height="marker.height"
         :rx="Math.min(8, marker.width * 0.18)" vector-effect="non-scaling-stroke" />
-      <rect v-if="props.selectedId === marker.id" class="clef-ring"
-        :x="marker.left - marker.ringPad" :y="marker.top - marker.ringPad"
-        :width="marker.width + marker.ringPad * 2" :height="marker.height + marker.ringPad * 2"
-        :rx="Math.min(10, marker.width * 0.22)" vector-effect="non-scaling-stroke" aria-hidden="true" />
+      <rect v-if="props.selectedId === marker.id" class="clef-ring" :x="marker.left - marker.ringPad"
+        :y="marker.top - marker.ringPad" :width="marker.width + marker.ringPad * 2"
+        :height="marker.height + marker.ringPad * 2" :rx="Math.min(10, marker.width * 0.22)"
+        vector-effect="non-scaling-stroke" aria-hidden="true" />
       <!-- 谱号框始终保留；只有打开“谱号标注”开关时才写框内文字和待确认标记。 -->
-      <text v-if="props.showLabels" class="clef-label" :x="marker.centerX" :y="marker.centerY" :font-size="marker.fontSize"
-        text-anchor="middle" dominant-baseline="central" aria-hidden="true">{{ marker.label }}</text>
+      <text v-if="props.showLabels" class="clef-label" :x="marker.centerX" :y="marker.centerY"
+        :font-size="marker.fontSize" text-anchor="middle" dominant-baseline="central"
+        aria-hidden="true">{{ marker.label }}</text>
     </g>
   </g>
 </template>

@@ -1,8 +1,8 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 import type { Draft, Note, Revision } from '~~/shared/types/score'
 import type { ClefEvent, ClefStaffTimeline, ClefTimeline } from '~~/shared/types/clef'
-import { clefTimelineChanged } from '~/utils/draft'
-import { confirmClefEvent, emptyClefTimeline, findClefEvent, isSupportedClefKind, markClefEventManual, normalizeClefTimeline, scoreClefChange, scoreClefReview, scoreClefTimeline, validateClefTimeline } from '~/utils/clef'
+import { clefTimelineChanged } from '~/utils/score/draft'
+import { confirmClefEvent, emptyClefTimeline, findClefEvent, isSupportedClefKind, markClefEventManual, normalizeClefTimeline, scoreClefChange, scoreClefReview, scoreClefTimeline, validateClefTimeline } from '~/utils/score/clef'
 
 export interface WorkspaceClefEditingOptions {
   draft: Ref<Draft>

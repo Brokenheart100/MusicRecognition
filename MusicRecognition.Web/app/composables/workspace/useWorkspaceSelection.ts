@@ -1,7 +1,7 @@
 import { computed, ref, watch, type ComputedRef } from 'vue'
 import type { Note, Revision } from '~~/shared/types/score'
 import type { ClefTimeline } from '~~/shared/types/clef'
-import { findClefEvent } from '~/utils/clef'
+import { findClefEvent } from '~/utils/score/clef'
 
 export interface WorkspaceSelectionOptions {
   notes: ComputedRef<Note[]>

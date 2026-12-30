@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { previewAnnotation, previewNumberedLabel } from '../../app/utils/annotationPreview'
-import type { Annotation, Numbering } from '../../shared/types/score'
+import { previewAnnotation, previewNumberedLabel } from '../../app/utils/score/annotationPreview'
+import type { Annotation, Numbering, Pitch } from '../../shared/types/score'
+
+type GoldenCase = {
+  name: string
+  pitch: Pitch
+  measure: number
+  numbering: Numbering
+  expected: { degree: number; alteration: number; octaveDots: number }
+}
 
 test('draft numbering preserves fixed-C spelling above and below middle C', () => {
   const fixed: Numbering = { mode: 'FixedC', keys: [] }
@@ -11,6 +20,16 @@ test('draft numbering preserves fixed-C spelling above and below middle C', () =
     { degree: 2, alteration: 1, octaveDots: 1 })
   assert.deepEqual(previewNumberedLabel({ step: 'E', alter: -1, octave: 5 }, 1, fixed),
     { degree: 3, alteration: -1, octaveDots: 1 })
+})
+
+// 同一份黄金用例也由 tests/MusicRecognition.Domain.Tests/NumberingGoldenFixtureTests.cs 读取；
+// 任何一端改了换算规则，另一端会立刻失败，防止草稿预览与后端保存的简谱悄悄分叉。
+test('draft numbering preview matches the shared domain golden cases', () => {
+  const fixture = JSON.parse(readFileSync(new URL('../../../tests/fixtures/numbering-golden.json', import.meta.url), 'utf8')) as { cases: GoldenCase[] }
+  assert.ok(fixture.cases.length >= 12)
+  for (const item of fixture.cases) {
+    assert.deepEqual(previewNumberedLabel(item.pitch, item.measure, item.numbering), item.expected, item.name)
+  }
 })
 
 test('draft numbering uses the latest key at the note and the relative major in minor keys', () => {

@@ -78,7 +78,8 @@ function goBack() {
 
 <template>
   <div class="flex min-h-screen flex-col bg-default text-default lg:flex-row">
-    <aside class="flex w-full flex-none items-center gap-2.5 overflow-x-auto border-b border-default bg-elevated px-3 py-2.5 lg:sticky lg:top-0 lg:h-screen lg:w-[236px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-3 lg:pb-3.5 lg:pt-5">
+    <aside
+      class="flex w-full flex-none items-center gap-2.5 overflow-x-auto border-b border-default bg-elevated px-3 py-2.5 lg:sticky lg:top-0 lg:h-screen lg:w-[236px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-3 lg:pb-3.5 lg:pt-5">
       <div class="flex flex-none items-center gap-2.5 px-2 lg:pb-[18px] lg:pt-0.5">
         <span class="inline-flex size-8 flex-none items-center justify-center rounded-lg bg-primary text-inverted">
           <UIcon name="i-lucide-settings" class="size-4" />
@@ -89,9 +90,12 @@ function goBack() {
         </div>
       </div>
 
-      <nav class="flex min-w-0 flex-1 flex-row items-center gap-1 overflow-x-auto lg:flex-col lg:items-stretch lg:gap-0.5" :aria-label="$t('settings.navigation')">
+      <nav
+        class="flex min-w-0 flex-1 flex-row items-center gap-1 overflow-x-auto lg:flex-col lg:items-stretch lg:gap-0.5"
+        :aria-label="$t('settings.navigation')">
         <template v-for="group in groupedSections" :key="group.label">
-          <p class="mx-2.5 mb-1.5 mt-3.5 hidden text-[11px] font-semibold tracking-wide text-dimmed lg:block">{{ group.label }}</p>
+          <p class="mx-2.5 mb-1.5 mt-3.5 hidden text-[11px] font-semibold tracking-wide text-dimmed lg:block">
+            {{ group.label }}</p>
           <button v-for="section in group.items" :key="section.id" type="button"
             class="flex w-auto flex-none items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px] leading-tight transition-colors lg:w-full lg:px-2.5 lg:py-2"
             :class="activeSection?.id === section.id ? 'bg-primary/10 font-semibold text-primary' : 'text-muted hover:bg-accented hover:text-default'"
@@ -110,7 +114,8 @@ function goBack() {
     </aside>
 
     <div class="flex min-w-0 flex-1 flex-col lg:h-screen lg:overflow-hidden">
-      <header class="flex flex-none flex-wrap items-center justify-between gap-4 border-b border-default bg-default px-3.5 py-3 lg:px-7 lg:py-3.5">
+      <header
+        class="flex flex-none flex-wrap items-center justify-between gap-4 border-b border-default bg-default px-3.5 py-3 lg:px-7 lg:py-3.5">
         <div class="flex min-w-0 items-center gap-2 text-xs text-muted">
           <UButton class="lg:hidden" icon="i-lucide-arrow-left" color="neutral" variant="ghost"
             :aria-label="$t('settings.back')" @click="goBack" />
@@ -128,7 +133,8 @@ function goBack() {
       <div class="flex-1 px-3.5 pb-10 pt-[18px] lg:overflow-y-auto lg:px-7 lg:pb-14 lg:pt-6">
         <div v-if="activeSection" class="mx-auto flex max-w-[980px] flex-col gap-5">
           <header class="flex items-start gap-3">
-            <span class="inline-flex size-[34px] flex-none items-center justify-center rounded-[10px] bg-primary/10 text-primary">
+            <span
+              class="inline-flex size-[34px] flex-none items-center justify-center rounded-[10px] bg-primary/10 text-primary">
               <UIcon :name="activeSection.icon" class="size-4" />
             </span>
             <div>

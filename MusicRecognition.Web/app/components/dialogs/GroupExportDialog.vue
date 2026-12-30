@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 分组导出：把多页按固定页数拆组，逐页生成 PNG；页面状态不齐时只显示原因，不发起下载。
 import type { PageJob } from '~~/shared/types/score'
-import { groupPageNumbers } from '~/utils/pageGroups'
+import { groupPageNumbers } from '~/utils/workspace/pageGroups'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{

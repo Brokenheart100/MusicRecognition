@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import { clefEventStatus, isClefEventFlagged } from '~/utils/clef'
+import { clefEventStatus, isClefEventFlagged } from '~/utils/score/clef'
 
 export interface ClefMarker {
   id: string; status: ReturnType<typeof clefEventStatus>; flagged: boolean; label: string; ariaLabel: string

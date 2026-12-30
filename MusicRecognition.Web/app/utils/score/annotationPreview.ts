@@ -1,4 +1,4 @@
-import type { Annotation, Annotations, Note, NumberedLabel, Numbering, Pitch } from '../../shared/types/score'
+import type { Annotation, Annotations, Note, NumberedLabel, Numbering, Pitch } from '../../../shared/types/score'
 
 const steps = 'CDEFGAB'
 const majorOffsets = [0, 2, 4, 5, 7, 9, 11] as const

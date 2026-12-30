@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Numbering } from '~~/shared/types/score'
-import { alterationOptions, PITCH_STEPS } from '~/utils/pitchOptions'
+import { alterationOptions, PITCH_STEPS } from '~/utils/score/pitchOptions'
 const { t } = useI18n()
 const store = useWorkspaceStore()
 // 七个音名（白键）和五种升降记号：-2 重降、-1 降、0 还原、+1 升、+2 重升。
@@ -15,22 +15,24 @@ function mode(value: string) {
   store.numbering({ mode: value as Numbering['mode'], keys: value === 'MovableDo' ? (store.draft.numbering.keys.length ? store.draft.numbering.keys : [{ startMeasure: 1, tonic: { step: 'C', alter: 0, octave: 4 }, scale: 'Major' }]) : [] })
 }
 // 修改第 index 条调号记录：起始小节、主音音名、升降、八度或大小调。
-// 先深拷贝一份再改，保证撤销历史拿到的是完整的新草稿。
-function key(index: number, field: string, value: string | number) {
-  const numbering = JSON.parse(JSON.stringify(store.draft.numbering)) as Numbering
+// 用不可变更新生成新的编号设置；整个草稿的深拷贝交给 store.numbering → applyDraftEdit，避免这里再克隆两次。
+function key(index: number, field: 'startMeasure' | 'scale' | 'step' | 'alter' | 'octave', value: string | number) {
+  const current = store.draft.numbering
   // 找不到这一条记录就忽略，避免数组越界改错数据。
-  const change = numbering.keys[index]; if (!change) return
-  if (field === 'startMeasure') change.startMeasure = Number(value)
-  else if (field === 'scale') change.scale = value as 'Major' | 'NaturalMinor'
-  else change.tonic = { ...change.tonic, [field]: value }
-  store.numbering(numbering)
+  const change = current.keys[index]; if (!change) return
+  const next = { ...change }
+  if (field === 'startMeasure') next.startMeasure = Number(value)
+  else if (field === 'scale') next.scale = value as 'Major' | 'NaturalMinor'
+  else if (field === 'step') next.tonic = { ...change.tonic, step: value as typeof change.tonic.step }
+  else if (field === 'alter') next.tonic = { ...change.tonic, alter: Number(value) }
+  else next.tonic = { ...change.tonic, octave: Number(value) }
+  store.numbering({ ...current, keys: current.keys.map((item, i) => i === index ? next : item) })
 }
-// 追加一条转调记录：默认从上一段的下一小节开始，主音是 G 大调。
+// 追加一条转调记录：默认从上一段的下一小节开始，主音是 G 大调；克隆统一由 store 处理。
 function addKey() {
-  const numbering = JSON.parse(JSON.stringify(store.draft.numbering)) as Numbering
+  const current = store.draft.numbering
   // 新记录的起始小节取上一条的下一个小节，避免两段调号重叠。
-  numbering.keys.push({ startMeasure: (numbering.keys.at(-1)?.startMeasure ?? 1) + 1, tonic: { step: 'G', alter: 0, octave: 4 }, scale: 'Major' })
-  store.numbering(numbering)
+  store.numbering({ ...current, keys: [...current.keys, { startMeasure: (current.keys.at(-1)?.startMeasure ?? 1) + 1, tonic: { step: 'G', alter: 0, octave: 4 }, scale: 'Major' }] })
 }
 // 删除第 index 条转调记录，其余记录保持原顺序。
 function removeKey(index: number) { store.numbering({ ...store.draft.numbering, keys: store.draft.numbering.keys.filter((_, i) => i !== index) }) }

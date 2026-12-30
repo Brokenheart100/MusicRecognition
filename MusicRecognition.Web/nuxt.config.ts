@@ -7,6 +7,8 @@ export default defineNuxtConfig({
 // 启用的模块：UI 组件库、状态管理、工具函数、代码检查、开发提示、深色模式、多语言。
   modules: ['@nuxt/ui', '@pinia/nuxt', '@vueuse/nuxt', '@nuxt/eslint', '@nuxt/hints', '@nuxtjs/color-mode', '@nuxtjs/i18n'],
 // 全局样式入口：main.css 放变量和基础样式，dark.css 放深色主题。
+  components: [{ path: '~/components', pathPrefix: false }],
+  imports: { dirs: ['composables/canvas', 'composables/workspace', 'utils/score', 'utils/workspace', 'utils/media'] },
   css: ['~/assets/css/main.css', '~/assets/css/dark.css'],
 // 关闭组件库自带的字体下载，少请求一份字体文件。
   ui: { fonts: false },

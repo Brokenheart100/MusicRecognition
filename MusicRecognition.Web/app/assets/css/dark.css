@@ -425,9 +425,7 @@ html.dark .paper-loading {
   background: #12151ee8;
 }
 
-html.dark .paper-progress {
-  background: #2a3142;
-}
+/* 纸张加载进度条沿用 UProgress 的深色轨道 token，不再单独覆盖背景。 */
 
 /* 底部悬浮视图工具条加深投影。 */
 html.dark .view-dock {
@@ -694,52 +692,33 @@ html.dark .page-navigation-item.active .page-navigation-unannotated.is-pending {
   color: #b9bfe0;
 }
 
-/* 每页进度条：深色轨道配提亮的阶段文字、进行中光条和完成/失败填充，保证深底可读。 */
-html.dark .page-phase-label {
-  color: #8792aa;
-}
-
-html.dark .page-phase-label.is-queued {
-  color: #a7abe8;
-}
-
-html.dark .page-phase-label.is-processing {
-  color: #b7bbff;
-}
-
-html.dark .page-phase-label.is-done {
-  color: #8ec8ad;
-}
-
-html.dark .page-phase-label.is-failed {
-  color: #d99a9a;
-}
-
-html.dark .page-phase-label.is-cancelled {
-  color: #a3abc4;
-}
-
-/* 百分比数字沿用阶段名的提亮色，深色底上保持与标签相同的小字对比度。 */
+/* 每页进度条：深色底上提亮阶段文字和百分比；标签与数字共用同一组状态色。 */
+html.dark .page-phase-label,
 html.dark .page-phase-percent {
   color: #8792aa;
 }
 
+html.dark .page-phase-label.is-queued,
 html.dark .page-phase-percent.is-queued {
   color: #a7abe8;
 }
 
+html.dark .page-phase-label.is-processing,
 html.dark .page-phase-percent.is-processing {
   color: #b7bbff;
 }
 
+html.dark .page-phase-label.is-done,
 html.dark .page-phase-percent.is-done {
   color: #8ec8ad;
 }
 
+html.dark .page-phase-label.is-failed,
 html.dark .page-phase-percent.is-failed {
   color: #d99a9a;
 }
 
+html.dark .page-phase-label.is-cancelled,
 html.dark .page-phase-percent.is-cancelled {
   color: #a3abc4;
 }

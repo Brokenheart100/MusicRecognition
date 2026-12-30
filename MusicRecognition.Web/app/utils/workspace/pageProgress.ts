@@ -55,6 +55,23 @@ export function percentDisplay(phase: PagePhaseProgress): PagePercentDisplay {
   return { kind: 'percent', text: `${phase.value}%` }
 }
 
+// 失败/取消/未知用 i18n 短文案替代百分比；数字和短文案的翻译键统一在这里映射，
+// 页面卡片、处理卡和读屏名称共用，避免组件各自维护一份相同的分支。
+export type PagePercentMessageKey = 'pageProgress.failed' | 'pageProgress.cancelled' | 'pageProgress.pending'
+export type PagePercentTranslate = (key: PagePercentMessageKey) => string
+
+export function percentLabel(phase: PagePhaseProgress, translate: PagePercentTranslate): string {
+  const display = percentDisplay(phase)
+  return display.kind === 'percent' ? display.text : translate(`pageProgress.${display.kind}`)
+}
+
+// 单页是否已经完成当前修订的排版：多页顶部统计、最近乐谱状态和阶段投影共用同一判定。
+export type PageLayoutState = { state: string; exportState?: string | null }
+
+export function pageLayoutReady(page: PageLayoutState): boolean {
+  return page.state === 'Ready' && page.exportState === 'Ready'
+}
+
 function recognitionPhase(state: string, progress?: number | null): PagePhaseProgress {
   switch (state) {
     case 'Queued': return { state: 'queued', value: 0, ariaKey: 'queued' }

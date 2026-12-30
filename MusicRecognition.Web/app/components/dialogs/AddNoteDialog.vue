@@ -2,7 +2,7 @@
 // 手工补录漏掉的音符：选择音名、八度和升降号，确认后加入草稿。
 // 位置、小节和谱表由画布点击决定，这里只负责音高。
 import type { Pitch, Step } from '~~/shared/types/score'
-import { alterationOptions, PITCH_STEPS } from '~/utils/pitchOptions'
+import { alterationOptions, PITCH_STEPS } from '~/utils/score/pitchOptions'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{ initialPitch?: Pitch | null; position?: string }>()

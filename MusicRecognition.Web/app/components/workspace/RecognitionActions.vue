@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ScoreView } from '~/composables/useScoreViewOptions'
+import type { ScoreView } from '~/composables/workspace/useScoreViewOptions'
 
 // 识别操作条：重新识别当前页/选区、跳到未标注音符、手工补录和保存谱号改动。
 const store = useWorkspaceStore()

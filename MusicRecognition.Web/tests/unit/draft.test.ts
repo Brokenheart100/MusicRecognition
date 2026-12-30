@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ref } from 'vue'
 import type { AnnotationStyle, Draft, NoteAddition, Numbering, Placement } from '../../shared/types/score'
-import { applyDraftEdit, draftFingerprint, emptyDraft, normalizeDraft, parseStoredDraft, revisionBaseline, revisionPayload, useDraftHistory } from '../../app/utils/draft'
+import { applyDraftEdit, draftFingerprint, emptyDraft, normalizeDraft, parseStoredDraft, revisionBaseline, revisionPayload, useDraftHistory } from '../../app/utils/score/draft'
 
 const numbering: Numbering = { mode: 'FixedC', keys: [] }
 const placement: Placement = { x: 10, y: 20, hidden: false }

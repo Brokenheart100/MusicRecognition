@@ -1,0 +1,363 @@
+/* 疑似漏音候选清单（ReviewSummary 的辅助候选子组件）样式；选择器由 .review-summary > details.auxiliary-notes 命名空间限定，原为组件 scoped CSS。 */
+/* 疑似漏音校对卡片。浅色主题的局部颜色变量都在这里；暗色由 clef-workbench.css 覆盖同一组变量。 */
+.review-summary > details.auxiliary-notes {
+  --aux-panel-bg: linear-gradient(180deg, #fffdf8 0%, #ffffff 46%, #fbfcfe 100%);
+  --aux-panel-border: #ece6da;
+  --aux-panel-shadow: 0 1px 2px #3038540a, 0 10px 24px -18px #3038542b;
+  --aux-title: #262b3a;
+  --aux-text: #586379;
+  --aux-muted: #6d778c;
+  --aux-amber: #a8640c;
+  --aux-amber-soft: #fff3dd;
+  --aux-amber-border: #efd19a;
+  --aux-amber-solid: #b6700e;
+  --aux-amber-on-solid: #fffaf2;
+  --aux-chip-bg: #ffffff;
+  --aux-chip-border: #e7eaf1;
+  --aux-chip-text: #556076;
+  --aux-chip-count-bg: #eef1f6;
+  --aux-chip-count-text: #5f6a81;
+  --aux-chip-hover-border: #cfd6e4;
+  --aux-scroll-bg: #f5f6fa;
+  --aux-scroll-border: #e6e9f1;
+  --aux-card-bg: #ffffff;
+  --aux-card-border: #e9ecf3;
+  --aux-card-shadow: 0 1px 2px #26304d0a;
+  --aux-card-hover-border: #d4dbea;
+  --aux-pitch-bg: #f0f2f7;
+  --aux-pitch-text: #2c3348;
+  --aux-pitch-border: #e3e7f0;
+  --aux-btn-bg: #ffffff;
+  --aux-btn-border: #e0e5ee;
+  --aux-btn-text: #4b566e;
+  --aux-btn-hover-bg: #f5f7fb;
+  --aux-primary-bg: #eef0ff;
+  --aux-primary-border: #cfd4ff;
+  --aux-primary-text: #4b53c4;
+  --aux-primary-hover-bg: #e3e7ff;
+  --aux-quiet-text: #677288;
+  --aux-quiet-hover-bg: #eef1f6;
+  --aux-quiet-hover-text: #414b62;
+  --aux-scrollbar: #c5cad7;
+  --aux-focus: #5961ce;
+  margin-top: 14px;
+  padding: 10px;
+  border: 1px solid var(--aux-panel-border);
+  border-radius: 14px;
+  background: var(--aux-panel-bg);
+  box-shadow: var(--aux-panel-shadow);
+}
+/* 标题行：琥珀色扫描图标 + 标题/数量 + 素材来源；右侧自绘折叠箭头，不用浏览器默认三角。 */
+.review-summary > details.auxiliary-notes > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  color: var(--aux-title);
+  border-radius: 9px;
+}
+.review-summary > details.auxiliary-notes > summary::-webkit-details-marker { display: none; }
+.review-summary > details.auxiliary-notes > summary:focus-visible {
+  outline: 2px solid var(--aux-focus);
+  outline-offset: 3px;
+}
+.review-summary > details.auxiliary-notes .auxiliary-heading-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--aux-amber-border);
+  border-radius: 9px;
+  background: var(--aux-amber-soft);
+  color: var(--aux-amber);
+  font-size: 15px;
+}
+.review-summary > details.auxiliary-notes .auxiliary-heading-text {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.review-summary > details.auxiliary-notes .auxiliary-heading-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--aux-title);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: .01em;
+}
+.review-summary > details.auxiliary-notes .auxiliary-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 17px;
+  padding: 0 6px;
+  border: 1px solid var(--aux-amber-border);
+  border-radius: 999px;
+  background: var(--aux-amber-soft);
+  color: var(--aux-amber);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.review-summary > details.auxiliary-notes .auxiliary-heading-sub {
+  overflow: hidden;
+  color: var(--aux-muted);
+  font-size: 9.5px;
+  line-height: 1.35;
+  letter-spacing: .025em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-summary > details.auxiliary-notes .auxiliary-chevron {
+  flex: none;
+  color: var(--aux-muted);
+  font-size: 14px;
+  transition: transform .18s ease;
+}
+.review-summary > details.auxiliary-notes:not([open]) .auxiliary-chevron { transform: rotate(-90deg); }
+.review-summary > details.auxiliary-notes .auxiliary-hint {
+  margin: 7px 0 9px;
+  color: var(--aux-text);
+  font-size: 10.5px;
+  line-height: 1.65;
+}
+/* 按小节筛选：小标题 + 两列等宽胶囊；选中项用琥珀色，数量做成小徽标。 */
+.review-summary > details.auxiliary-notes .auxiliary-filter { margin: 0 0 8px; }
+.review-summary > details.auxiliary-notes .auxiliary-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 0 1px;
+  color: var(--aux-muted);
+  font-size: 9.5px;
+  line-height: 1.35;
+  letter-spacing: .03em;
+}
+.review-summary > details.auxiliary-notes .auxiliary-measures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.review-summary > details.auxiliary-notes .auxiliary-measure-chip {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0 5px 0 8px;
+  border: 1px solid var(--aux-chip-border);
+  border-radius: 7px;
+  background: var(--aux-chip-bg);
+  color: var(--aux-chip-text);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.review-summary > details.auxiliary-notes .auxiliary-measure-chip:hover {
+  border-color: var(--aux-chip-hover-border);
+  color: var(--aux-title);
+}
+.review-summary > details.auxiliary-notes .auxiliary-measure-chip:focus-visible {
+  outline: 2px solid var(--aux-focus);
+  outline-offset: 1px;
+}
+.review-summary > details.auxiliary-notes .auxiliary-measure-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-summary > details.auxiliary-notes .auxiliary-measure-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--aux-chip-count-bg);
+  color: var(--aux-chip-count-text);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.review-summary > details.auxiliary-notes .auxiliary-measure-chip.is-active {
+  border-color: var(--aux-amber-border);
+  background: var(--aux-amber-soft);
+  color: var(--aux-amber);
+  font-weight: 600;
+}
+.review-summary > details.auxiliary-notes .auxiliary-measure-chip.is-active .auxiliary-measure-count {
+  background: var(--aux-amber-solid);
+  color: var(--aux-amber-on-solid);
+}
+/* 候选滚动区：内凹的浅槽 + 一张张独立小卡片；滚动条、上下渐隐遮罩都收在槽内。 */
+.review-summary > details.auxiliary-notes .auxiliary-candidate-scroll {
+  border: 1px solid var(--aux-scroll-border);
+  border-radius: 12px;
+  background: var(--aux-scroll-bg);
+}
+.review-summary > details.auxiliary-notes .auxiliary-candidate-scroll-area {
+  max-height: min(21rem, 46dvh);
+  border-radius: inherit;
+  scrollbar-width: thin;
+  scrollbar-color: var(--aux-scrollbar) transparent;
+}
+.review-summary > details.auxiliary-notes .auxiliary-candidate-scroll-area:focus-visible {
+  outline: 2px solid var(--aux-focus);
+  outline-offset: 1px;
+}
+.review-summary > details.auxiliary-notes .auxiliary-note-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 5px 6px;
+}
+.review-summary > details.auxiliary-notes .auxiliary-note-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--aux-card-border);
+  border-radius: 9px;
+  background: var(--aux-card-bg);
+  box-shadow: var(--aux-card-shadow);
+  color: var(--aux-text);
+  transition: border-color .15s ease;
+}
+.review-summary > details.auxiliary-notes .auxiliary-note-row:hover { border-color: var(--aux-card-hover-border); }
+.review-summary > details.auxiliary-notes .auxiliary-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.review-summary > details.auxiliary-notes .auxiliary-note-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--aux-muted);
+  font-size: 10px;
+  line-height: 1.4;
+  letter-spacing: .01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-summary > details.auxiliary-notes .auxiliary-note-pitch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--aux-pitch-border);
+  border-radius: 6px;
+  background: var(--aux-pitch-bg);
+  color: var(--aux-pitch-text);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+}
+/* 每张卡片一行操作：选中/忽略按内容宽度，确认补录占满剩余宽度，窄面板和英文也不会截断。 */
+.review-summary > details.auxiliary-notes .auxiliary-note-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.review-summary > details.auxiliary-notes .auxiliary-btn {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 25px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--aux-btn-border);
+  border-radius: 8px;
+  background: var(--aux-btn-bg);
+  color: var(--aux-btn-text);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.review-summary > details.auxiliary-notes .auxiliary-btn > span { flex: none; }
+.review-summary > details.auxiliary-notes .auxiliary-btn:hover:not(:disabled) {
+  border-color: var(--aux-chip-hover-border);
+  background: var(--aux-btn-hover-bg);
+  color: var(--aux-title);
+}
+.review-summary > details.auxiliary-notes .auxiliary-btn:focus-visible {
+  outline: 2px solid var(--aux-focus);
+  outline-offset: 1px;
+}
+.review-summary > details.auxiliary-notes .auxiliary-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.review-summary > details.auxiliary-notes .auxiliary-btn-primary {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-color: var(--aux-primary-border);
+  background: var(--aux-primary-bg);
+  color: var(--aux-primary-text);
+  font-weight: 600;
+}
+.review-summary > details.auxiliary-notes .auxiliary-btn-primary:hover:not(:disabled) {
+  border-color: var(--aux-primary-border);
+  background: var(--aux-primary-hover-bg);
+  color: var(--aux-primary-text);
+}
+.review-summary > details.auxiliary-notes .auxiliary-btn-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--aux-quiet-text);
+}
+.review-summary > details.auxiliary-notes .auxiliary-btn-quiet:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--aux-quiet-hover-bg);
+  color: var(--aux-quiet-hover-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .review-summary > details.auxiliary-notes .auxiliary-chevron,
+  .review-summary > details.auxiliary-notes .auxiliary-measure-chip,
+  .review-summary > details.auxiliary-notes .auxiliary-note-row,
+  .review-summary > details.auxiliary-notes .auxiliary-btn { transition: none; }
+}
