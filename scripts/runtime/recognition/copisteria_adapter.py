@@ -801,8 +801,17 @@ def _write_binary_mask(attempt):
         pass
 
 
-def recognize_page(args, attempt, source, started):
+def recognize_page(args, attempt, source, started, on_progress=None):
+    def emit_progress(percent, stage):
+        if on_progress is None:
+            return
+        try:
+            on_progress(max(0, min(100, int(round(percent)))), stage)
+        except Exception:
+            pass
+
     attempt = Path(attempt)
+    emit_progress(0, "copisteria-load")
     root = resolve_root(getattr(args, "root", None))
     detector = detector_name()
     device = device_name()
@@ -810,25 +819,31 @@ def recognize_page(args, attempt, source, started):
     _require_available(root, detector)
     modules = _import_copisteria(root)
     evidence, detector_path = resolve_model_paths(root, detector)
+    emit_progress(4, "copisteria-model")
     model = load_copisteria_model(modules["load_model"], evidence, detector_path, device, models_root=root / "models", detector_key=detector)
+    emit_progress(14, "copisteria-model")
     image_path = attempt / "engine-input.png"
     if not image_path.is_file():
         raise PipelineError("copisteria-unavailable", "Copisteria input image engine-input.png is missing")
     with Image.open(image_path) as source_image:
         image = source_image.convert("L")
+    emit_progress(18, "copisteria-detect")
     try:
         dets, cands, feats = modules["inputs"](image_path, model)
+        emit_progress(36, "copisteria-read")
         reading = modules["read_revised"](dets, image.width, image.height, model, device=device, image=image, cands=cands, feats=feats)
     except PipelineError:
         raise
     except Exception as error:
         raise PipelineError("copisteria-inference-failed", "Copisteria page recognition failed: " + str(error)) from error
+    emit_progress(72, "copisteria-write")
     try:
         musicxml, captured = write_with_event_capture(modules["write_module"], reading, image)
     except PipelineError:
         raise
     except Exception as error:
         raise PipelineError("copisteria-inference-failed", "Copisteria MusicXML writing failed: " + str(error)) from error
+    emit_progress(86, "copisteria-write")
     if isinstance(musicxml, bytes):
         try:
             musicxml = musicxml.decode("utf-8")
@@ -843,6 +858,7 @@ def recognize_page(args, attempt, source, started):
     (attempt / "notes-1.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     pack_mxl(musicxml, attempt / "score.mxl")
     _write_binary_mask(attempt)
+    emit_progress(97, "copisteria-package")
     manifest = {
         "sourceSha256": hashlib.sha256(Path(source).read_bytes()).hexdigest(),
         "engine": ENGINE_NAME,
@@ -855,3 +871,4 @@ def recognize_page(args, attempt, source, started):
     }
     (attempt / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     print(f"copisteria: detector={detector} device={device} notes={len(data['notes'])}", flush=True)
+    emit_progress(100, "copisteria-done")

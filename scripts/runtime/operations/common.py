@@ -25,9 +25,34 @@ class PipelineError(Exception):
 
 # 执行一条外部命令，非 0 退出码直接抛异常。
 # 超时和取消由 .NET 侧控制，这里只保证子进程失败能被看见。
-def run(command):
+def run(command, on_line=None):
     # .NET owns timeout/cancellation and kills only this process tree.
-    subprocess.run([str(c) for c in command], check=True)
+    argv = [str(c) for c in command]
+    if on_line is None:
+        subprocess.run(argv, check=True)
+        return
+    # 需要读取中间步骤（例如 Audiveris 的 StepMonitoring 进度）时流式转发标准输出；
+    # 标准错误继续继承给 Worker，保持原有失败诊断的末尾摘要不变。
+    process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=None, text=True, encoding="utf-8", errors="replace")
+    try:
+        if process.stdout is not None:
+            while True:
+                line = process.stdout.readline()
+                if not line:
+                    break
+                text = line.rstrip("\r\n")
+                try:
+                    on_line(text)
+                except Exception:
+                    # 进度展示不能影响识谱本身。
+                    pass
+                print(text, flush=True)
+    finally:
+        if process.stdout is not None:
+            process.stdout.close()
+        code = process.wait()
+    if code != 0:
+        raise subprocess.CalledProcessError(code, argv)
 
 # 校验一次识别的产物是否可信：结构完整、音高自洽、坐标尺寸没被改。
 # raw 是放 notes-1.json、score.mxl、recognition.png 的目录。

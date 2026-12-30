@@ -217,17 +217,27 @@ def warning_line(candidate):
     return line
 
 
-def scan(notes_data, attempt, source, root):
+def scan(notes_data, attempt, source, root, on_progress=None):
     """在同一识别 attempt 上运行 Copisteria，返回候选 artifact 载荷；临时副本用完即删。
 
     调用方负责捕获异常并降级：辅助扫描失败不能影响 Audiveris 主结果发布。
+    on_progress 可选，接收本阶段内 0–100 的完成比例与阶段名。
     """
+    def emit_progress(fraction, stage):
+        if on_progress is None:
+            return
+        try:
+            on_progress(max(0, min(100, int(round(fraction)))), stage)
+        except Exception:
+            pass
+
     attempt = Path(attempt)
     auxiliary_dir = attempt / "auxiliary-copisteria"
     if auxiliary_dir.exists():
         shutil.rmtree(auxiliary_dir)
     auxiliary_dir.mkdir(parents=True)
     local_started = time.monotonic()
+    emit_progress(2, "auxiliary-prepare")
     try:
         for name in ("engine-input.png", "recognition.png"):
             source_image = attempt / name
@@ -237,9 +247,13 @@ def scan(notes_data, attempt, source, root):
         from recognition.copisteria_adapter import COPISTERIA_VERSION, detector_name, recognize_page
         # recognize_page 只看 root/preprocess；engine-input.png 已按本次预处理生成，不再重复处理。
         auxiliary_args = SimpleNamespace(root=root, preprocess="none")
-        recognize_page(auxiliary_args, auxiliary_dir, source, local_started)
+        # 模型加载/推理占本阶段 2%–90%，随 Copisteria 内部阶段推进；候选对账占最后 10%。
+        recognize_page(auxiliary_args, auxiliary_dir, source, local_started,
+                       on_progress=lambda fraction, stage: emit_progress(2 + 0.88 * fraction, stage))
+        emit_progress(92, "auxiliary-candidates")
         copisteria = json.loads((auxiliary_dir / "notes-1.json").read_text(encoding="utf-8"))
         candidates, diagnostics = build_candidates(notes_data, copisteria.get("notes") or [])
+        emit_progress(100, "auxiliary-done")
         return {
             "schemaVersion": 1, "scan": "copisteria-auxiliary", "version": VERSION,
             "engine": copisteria.get("engine") or f"Copisteria {COPISTERIA_VERSION}",

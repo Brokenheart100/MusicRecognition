@@ -719,37 +719,32 @@ html.dark .page-phase-label.is-cancelled {
   color: #a3abc4;
 }
 
-html.dark .page-phase-track {
-  background: #2a3142;
+/* 百分比数字沿用阶段名的提亮色，深色底上保持与标签相同的小字对比度。 */
+html.dark .page-phase-percent {
+  color: #8792aa;
 }
 
-html.dark .page-phase-track.is-queued {
-  background: #2a2e4c;
+html.dark .page-phase-percent.is-queued {
+  color: #a7abe8;
 }
 
-html.dark .page-phase-track.is-processing {
-  background: #2d3254;
+html.dark .page-phase-percent.is-processing {
+  color: #b7bbff;
 }
 
-html.dark .page-phase-track.is-done {
-  background: #254036;
+html.dark .page-phase-percent.is-done {
+  color: #8ec8ad;
 }
 
-html.dark .page-phase-track.is-failed {
-  background: #4a2f2c;
+html.dark .page-phase-percent.is-failed {
+  color: #d99a9a;
 }
 
-html.dark .page-phase-track.is-done .page-phase-fill {
-  background: linear-gradient(90deg, #6fb598, #4a9376);
+html.dark .page-phase-percent.is-cancelled {
+  color: #a3abc4;
 }
 
-html.dark .page-phase-track.is-failed .page-phase-fill {
-  background: #c98585;
-}
-
-html.dark .page-phase-fill.is-indeterminate {
-  background: linear-gradient(90deg, #b6a8ff, #8a72f0);
-}
+/* 进度轨道与填充由 UProgress 的主题色和深色变量接管，这里不再覆写轨道颜色。 */
 
 /* 导出提示和导出错误文字用中灰。 */
 html.dark .page-export-hint,

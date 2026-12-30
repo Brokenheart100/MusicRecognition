@@ -30,8 +30,19 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files, IReco
     {
         // 下面先算出"还有页在跑"，再按取消、就绪、部分就绪的优先级归并出一个整体状态。
         var view = View(job);
-        if (job.PageCount <= 1) return view;
-        var pages = await WithUnannotatedCountsAsync(await db.PageViewsAsync(job.Id, ct), ct);
+        if (job.PageCount <= 1)
+        {
+            // 单页任务没有 Pages 列表，运行中的进度直接挂在顶层视图上；
+            // 识别/排版还没开始时返回 null，由前端按状态显示 0% 或 100%。
+            var recognition = job.State is "Processing" or "Cancelling"
+                ? await ReadRunningProgressAsync(job.Id, JobProgressFiles.Recognition, ct)
+                : null;
+            var layout = job.CurrentRevision > 0
+                ? await ReadRunningProgressAsync(job.Id, JobProgressFiles.Layout(job.CurrentRevision), ct)
+                : null;
+            return view with { RecognitionProgress = recognition, LayoutProgress = layout };
+        }
+        var pages = await WithPageDetailsAsync(await db.PageViewsAsync(job.Id, ct), ct);
         // running 表示还有页没结束；状态优先级：取消中 > 取消 > 处理中 > 全就绪 > 部分就绪 > 失败。
         var running = pages.Any(p => p.State is "Queued" or "Processing" or "Cancelling");
         var state = job.CancelRequested ? running ? "Cancelling" : "Cancelled" : running ? "Processing" :
@@ -39,17 +50,42 @@ public sealed class ScoreService(IScoreRepository db, IScoreStorage files, IReco
         // 只有部分页就绪时标记 Partial 并给统一错误码，前端可先让用户校对已完成的页。
         return view with { Pages = pages, State = state, ErrorCode = state is "Partial" or "Failed" ? "page-recognition-failed" : null };
     }
-    // 给已排版的页补上“未标识”数量：未识别/跳过的符头 + 自动排版没找到位置、待人工放置的标注。
-    // 口径与画布的“处理未标注”和校对提醒一致；隐藏标注是用户主动隐藏的，不计入。
-    // 数据来自该修订的 metrics.json（只读几 KB），不解析体积很大的 annotations.json。
-    private async Task<PageJobView[]> WithUnannotatedCountsAsync(PageJobView[] pages, CancellationToken ct)
+    // 补齐每页的派生展示数据：已排版页的“未标识”数量，以及运行中识别/排版的阶段进度。
+    // 未标识口径与画布的“处理未标注”和校对提醒一致；隐藏标注是用户主动隐藏的，不计入。
+    // 未标识数据来自 metrics.json；进度来自 ToolEngine 写出的进度文件，缺文件/坏文件按未知处理。
+    private async Task<PageJobView[]> WithPageDetailsAsync(PageJobView[] pages, CancellationToken ct)
     {
         if (pages.Length == 0) return pages;
         return await Task.WhenAll(pages.Select(async page =>
         {
             var count = page.ExportState == "Ready" ? await ReadUnannotatedCountAsync(page, ct) : null;
-            return page with { UnannotatedCount = count };
+            var recognition = page.State is "Processing" or "Cancelling"
+                ? await ReadRunningProgressAsync(page.Id, JobProgressFiles.Recognition, ct)
+                : null;
+            var layout = page.ExportState == "Processing" && page.CurrentRevision > 0
+                ? await ReadRunningProgressAsync(page.Id, JobProgressFiles.Layout(page.CurrentRevision), ct)
+                : null;
+            return page with { UnannotatedCount = count, RecognitionProgress = recognition, LayoutProgress = layout };
         }));
+    }
+    // 读取运行中的阶段进度；运行期间封顶 99，100 只由真正的 Ready 状态表达。
+    private async Task<int?> ReadRunningProgressAsync(Guid pageId, string fileName, CancellationToken ct)
+    {
+        var path = Path.Combine(files.JobDirectory(pageId), fileName);
+        try
+        {
+            if (!File.Exists(path)) return null;
+            await using var stream = File.OpenRead(path);
+            using var report = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var root = report.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("percent", out var element) || !element.TryGetInt32(out var value)) return null;
+            return Math.Clamp(value, 0, 99);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // 进度只是辅助展示，不能拖垮任务轮询；读不到时界面退回不确定进度。
+            return null;
+        }
     }
     // 计算单页未标识数量；排版尚未完成、页还没有修订或体检报告不可读时返回 null，界面显示占位符而不是 0。
     private async Task<int?> ReadUnannotatedCountAsync(PageJobView page, CancellationToken ct)

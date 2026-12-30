@@ -2,7 +2,7 @@
 // 多页缩略导航：每页一个卡片，显示页码、标注总数角标、整体阶段、未标识数量，以及识别和排版进度条。
 import type { PageJob } from '~~/shared/types/score'
 import { annotationCountText, liveUnannotatedCount, pageAnnotationCount, pageUnannotatedCount } from '~/utils/pageBadge'
-import { pageProgress } from '~/utils/pageProgress'
+import { pageProgress, percentDisplay, type PagePhaseProgress } from '~/utils/pageProgress'
 
 const store = useWorkspaceStore()
 const { t } = useI18n()
@@ -13,6 +13,14 @@ const totalCount = computed(() => store.documentJob?.pageCount ?? store.pages.le
 
 function pageStatus(page: PageJob) {
   return t(`pageStatus.${pageProgress(page).statusKey}`)
+}
+// 百分比短文案与卡片右侧的视觉数字保持一致；失败/取消/未知用状态文案，不能把红色满条读成 100%。
+function percentLabel(phase: PagePhaseProgress) {
+  const display = percentDisplay(phase)
+  if (display.kind === 'percent') return display.text
+  if (display.kind === 'failed') return t('pageProgress.failed')
+  if (display.kind === 'cancelled') return t('pageProgress.cancelled')
+  return t('pageProgress.pending')
 }
 // 角标计数：默认取该页当前修订保存的标注总数；当前页正在看最新修订且已有界面预览时，
 // 跟随页头的实时数量（包含未保存的补录/删除），避免同一页出现两个不同的数字。
@@ -34,8 +42,18 @@ function pageUnannotated(page: PageJob) {
 // 每张卡片一次算好文案和状态，避免模板里重复遍历音符。
 const cards = computed(() => store.pages.map(page => {
   const status = pageStatus(page)
+  const progress = pageProgress(page)
   const count = pageCount(page)
   const unannotated = pageUnannotated(page)
+  const baseAria = count === null
+    ? t('score.pageAriaPending', { page: page.number, status })
+    : unannotated === null
+      ? t('score.pageAriaUnannotatedPending', { page: page.number, count, status })
+      : t('score.pageAria', { page: page.number, count, unannotated, status })
+  const progressAria = t('score.pageAriaProgress', {
+    recognition: percentLabel(progress.recognition),
+    layout: percentLabel(progress.layout),
+  })
   return {
     page,
     status,
@@ -47,12 +65,8 @@ const cards = computed(() => store.pages.map(page => {
     unannotatedTitle: unannotated === null
       ? t('score.pageUnannotatedPendingTitle')
       : unannotated > 0 ? t('score.pageUnannotatedTitle', { count: unannotated }) : t('score.pageUnannotatedZeroTitle'),
-    // 整页按钮的无障碍名称：页码、标注数、未标识数量和整体阶段，一次读清。
-    ariaLabel: count === null
-      ? t('score.pageAriaPending', { page: page.number, status })
-      : unannotated === null
-        ? t('score.pageAriaUnannotatedPending', { page: page.number, count, status })
-        : t('score.pageAria', { page: page.number, count, unannotated, status }),
+    // 整页按钮的无障碍名称：页码、标注数、未标识数量、整体阶段和两段百分比，一次读清。
+    ariaLabel: `${baseAria}${progressAria}`,
     failed: page.state === 'Failed' || page.exportState === 'Failed',
   }
 }))

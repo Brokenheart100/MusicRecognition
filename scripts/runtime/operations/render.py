@@ -4,6 +4,7 @@ import sys
 import uuid
 
 from operations.common import PipelineError, prepare_request, run, validate
+from job_progress import report as report_progress
 
 
 def render(args):
@@ -14,9 +15,13 @@ def render(args):
         raise PipelineError("invalid-render-request", "Version, labels and font are required")
     # 先确认原始识别结果仍完整，避免在坏数据上叠标注。
     validate(raw)
+    report_progress(2, "validate")
     # 每个修订号一个目录；已存在说明渲染过，直接跳过。
     target = args.job / "revisions" / str(args.version)
-    if not target.exists():
+    if target.exists():
+        report_progress(99, "reuse")
+        return
+    else:
         target.parent.mkdir(exist_ok=True)
         # 先渲染到临时目录，成功后再改名为正式修订目录。
         attempt = args.job / ("render-" + uuid.uuid4().hex)
@@ -36,9 +41,13 @@ def render(args):
             geometry = json.loads((raw / "pdf-geometry.json").read_text())
             command += ["--pdf-source",source,"--dpi",str(geometry["rasterDpi"])]
         # 真正执行标注脚本；失败会抛异常并写 error.json。
+        # annotate.py 会先输出 5%–95% 的细阶段进度，这里补上发布收尾。
+        report_progress(4, "layout")
         run(command)
+        report_progress(97, "publish")
         # P0 preview assumes fixed C. P1 exposes only neutral JSON/PDF artifacts via API.
         # P1 不把 P0 诊断预览当正式产物，删掉以免误导前端。
         (attempt / "preview.html").unlink(missing_ok=True)
         # 成功后才发布为 revisions/<修订号> 目录。
         attempt.rename(target)
+        report_progress(99, "complete")

@@ -2760,7 +2760,9 @@
           "pageCount",
           "pages",
           "engine",
-          "musicFamily"
+          "musicFamily",
+          "recognitionProgress",
+          "layoutProgress"
         ],
         "type": "object",
         "properties": {
@@ -2839,6 +2841,24 @@
           },
           "musicFamily": {
             "$ref": "#/components/schemas/MusicFontFamily"
+          },
+          "recognitionProgress": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "layoutProgress": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -3097,7 +3117,9 @@
           "errorCode",
           "exportState",
           "noteCount",
-          "unannotatedCount"
+          "unannotatedCount",
+          "recognitionProgress",
+          "layoutProgress"
         ],
         "type": "object",
         "properties": {
@@ -3154,6 +3176,24 @@
             "format": "int32"
           },
           "unannotatedCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "recognitionProgress": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "layoutProgress": {
+            "maximum": 100,
+            "minimum": 0,
             "type": [
               "null",
               "integer"

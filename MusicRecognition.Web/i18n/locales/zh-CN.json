@@ -266,7 +266,10 @@
   },
   "pageProgress": {
     "recognition": "识别",
-    "layout": "排版"
+    "layout": "排版",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "pending": "…"
   },
   "score": {
     "noteCount": "{count} 个音符",
@@ -308,6 +311,7 @@
     "pageAria": "第 {page} 页，{count} 个标注，未标识 {unannotated} 处，{status}",
     "pageAriaPending": "第 {page} 页，标注数待识别，{status}",
     "pageAriaUnannotatedPending": "第 {page} 页，{count} 个标注，未标识数量待统计，{status}",
+    "pageAriaProgress": "，识别 {recognition}，排版 {layout}",
     "exportFailed": "整份 PDF 合并失败（{code}）。逐页修订仍保留，可再次发起导出。",
     "exportHint": "整份导出按原页序合并；全部页面识别并排版完成后即可生成。",
     "cancelledNote": "原文件和记录仍然保留，可以随时重新识别。",

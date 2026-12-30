@@ -1,7 +1,12 @@
 // 每页两段进度：识别（JobState）与排版（当前修订的 ExportState）。
-// 后端目前只给出阶段状态，没有百分比；这里只把已知里程碑投影成进度条，
-// 运行中的阶段返回 null 让界面显示不确定动画，绝不按耗时编造百分比。
-export type PageProgressSnapshot = { state: string; exportState: string | null }
+// 后端在运行中上报真实阶段进度（0–99）；这里把它映射成确定百分比。
+// 后端缺失/损坏进度时退回不确定动画，绝不按耗时编造数字；100 只在阶段真正完成时出现。
+export type PageProgressSnapshot = {
+  state: string
+  exportState: string | null
+  recognitionProgress?: number | null
+  layoutProgress?: number | null
+}
 
 // waiting 未开始、queued 已入队、processing 运行中、done 已完成、failed 失败、cancelled 已取消。
 export type PagePhaseState = 'waiting' | 'queued' | 'processing' | 'done' | 'failed' | 'cancelled'
@@ -13,7 +18,7 @@ export type PageStatusKey =
 
 export type PagePhaseProgress = {
   state: PagePhaseState
-  // 0 或 100 表示确定进度；null 表示进行中但无法知道具体比例。
+  // 0–99 表示进行中的阶段进度；100 表示完成；null 表示旧后端/暂无真实进度。
   value: number | null
   // 读屏用的阶段文案。
   ariaKey: PageStatusKey
@@ -26,20 +31,36 @@ export type PageProgress = {
   layout: PagePhaseProgress
 }
 
+// 进度右侧的展示：运行中/排队/完成为数字百分比；失败、取消、旧后端暂无进度用短文案，避免误导。
+export type PagePercentDisplay = { kind: 'percent'; text: string } | { kind: 'failed' | 'cancelled' | 'pending' }
+
 export function pageProgress(page: PageProgressSnapshot): PageProgress {
   return {
     statusKey: statusKey(page),
-    recognition: recognitionPhase(page.state),
-    layout: layoutPhase(page.exportState),
+    recognition: recognitionPhase(page.state, page.recognitionProgress),
+    layout: layoutPhase(page.exportState, page.layoutProgress),
   }
 }
 
-function recognitionPhase(state: string): PagePhaseProgress {
+// 运行中进度只接受后端的有限数字，四舍五入并限制在 0–99；非法值按未知处理。
+function runningProgress(value: number | null | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  return Math.min(99, Math.max(0, Math.round(value)))
+}
+
+export function percentDisplay(phase: PagePhaseProgress): PagePercentDisplay {
+  if (phase.state === 'failed') return { kind: 'failed' }
+  if (phase.state === 'cancelled') return { kind: 'cancelled' }
+  if (phase.value === null) return { kind: 'pending' }
+  return { kind: 'percent', text: `${phase.value}%` }
+}
+
+function recognitionPhase(state: string, progress?: number | null): PagePhaseProgress {
   switch (state) {
     case 'Queued': return { state: 'queued', value: 0, ariaKey: 'queued' }
-    case 'Processing': return { state: 'processing', value: null, ariaKey: 'processing' }
-    // 仍在停止过程中；进度条继续显示运行态，直到后端落成 Cancelled。
-    case 'Cancelling': return { state: 'processing', value: null, ariaKey: 'cancelling' }
+    case 'Processing': return { state: 'processing', value: runningProgress(progress), ariaKey: 'processing' }
+    // 仍在停止过程中；保留最后上报的阶段进度，直到后端落成 Cancelled。
+    case 'Cancelling': return { state: 'processing', value: runningProgress(progress), ariaKey: 'cancelling' }
     case 'Ready': return { state: 'done', value: 100, ariaKey: 'ready' }
     case 'Failed': return { state: 'failed', value: 100, ariaKey: 'failed' }
     case 'Cancelled': return { state: 'cancelled', value: 0, ariaKey: 'cancelled' }
@@ -47,10 +68,10 @@ function recognitionPhase(state: string): PagePhaseProgress {
   }
 }
 
-function layoutPhase(exportState: string | null): PagePhaseProgress {
+function layoutPhase(exportState: string | null, progress?: number | null): PagePhaseProgress {
   switch (exportState) {
     case 'Queued': return { state: 'queued', value: 0, ariaKey: 'layoutQueued' }
-    case 'Processing': return { state: 'processing', value: null, ariaKey: 'layout' }
+    case 'Processing': return { state: 'processing', value: runningProgress(progress), ariaKey: 'layout' }
     case 'Ready': return { state: 'done', value: 100, ariaKey: 'ready' }
     case 'Failed': return { state: 'failed', value: 100, ariaKey: 'layoutFailed' }
     case 'Cancelled': return { state: 'cancelled', value: 0, ariaKey: 'cancelled' }

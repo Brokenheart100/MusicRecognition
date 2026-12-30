@@ -13,6 +13,9 @@ public static partial class ScoreJobMappings
 {
     // 单页/父任务视图不携带子页列表；多页汇总由 ScoreService.WithPages 在映射后补齐。
     [MapperIgnoreTarget(nameof(JobView.Pages))]
+    // 进度来自任务目录里的运行中进度文件，由 ScoreService 读取后补齐，不是实体列。
+    [MapperIgnoreTarget(nameof(JobView.RecognitionProgress))]
+    [MapperIgnoreTarget(nameof(JobView.LayoutProgress))]
     [MapperIgnoreSource(nameof(ScoreJob.TokenHash))]
     [MapperIgnoreSource(nameof(ScoreJob.RequestHash))]
     [MapperIgnoreSource(nameof(ScoreJob.FileHash))]

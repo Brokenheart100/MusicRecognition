@@ -130,7 +130,12 @@ const failureDescription = computed(() => {
 // 识别与排版分别读取各自的状态，卡片里也能看到两段进度（单页没有页码导航）。
 const activePageProgress = computed(() => {
   if (store.multiPage) return store.pages.find(page => page.number === store.pageNumber) ?? null
-  return store.job ? { state: store.job.state, exportState: store.revision?.state ?? null } : null
+  return store.job ? {
+    state: store.job.state,
+    exportState: store.revision?.state ?? null,
+    recognitionProgress: store.job.recognitionProgress,
+    layoutProgress: store.job.layoutProgress,
+  } : null
 })
 </script>
 

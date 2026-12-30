@@ -63,6 +63,8 @@ public sealed class ContractSchemaTransformer : IOpenApiSchemaTransformer
             foreach (var name in new[] { "version", "expectedRevision", "pageCount", "number", "startMeasure" }) Range(name, 1, null);
             // 尝试次数和当前修订从 0 开始，所以最小值是 0。
             foreach (var name in new[] { "attempts", "currentRevision" }) Range(name, 0, null);
+            // 识别/排版阶段进度是运行中上报的 0–100 整数；未运行或暂无数据时为 null。
+            foreach (var name in new[] { "recognitionProgress", "layoutProgress" }) Range(name, 0, 100);
             // 局部小工具：按字段名设置最小值/最大值，字段不存在就跳过。
             void Range(string name, int min, int? max) { if (props.TryGetValue(name, out var p) && p is OpenApiSchema value) { value.Minimum = min.ToString(); value.Maximum = max?.ToString(); } }
             // 局部小工具：按字段名写枚举；字段允许 null 时把 null 也加进去。

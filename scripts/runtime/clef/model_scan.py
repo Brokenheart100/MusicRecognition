@@ -541,7 +541,7 @@ def _dedupe_candidates(items, interline, tolerance=0.8):
 
 
 def scan(data, image, existing=None, ask_scan=None, ask_confirm=None, diagnostics=None,
-         stats=None, model=None, local_peaks=None):
+         stats=None, model=None, local_peaks=None, on_progress=None):
     """扫描一页识别图，返回模型单独发现的漏认候选；existing 中被确认的候选原地补充证据。
 
     existing: 传入模板/字体候选列表时会原地补充 confirmed/confidence 或强制复核标记；
@@ -551,6 +551,14 @@ def scan(data, image, existing=None, ask_scan=None, ask_confirm=None, diagnostic
     stats = stats if stats is not None else {}
     for key in ("scanCalls", "confirmCalls", "proposals", "newCandidates", "confirmedExisting"):
         stats.setdefault(key, 0)
+    # 向调用方的阶段进度回调报告本阶段内 0–100 的完成比例；回调失败不影响识谱。
+    def emit_progress(fraction, stage):
+        if on_progress is None:
+            return
+        try:
+            on_progress(max(0, min(100, int(round(fraction)))), stage)
+        except Exception:
+            pass
     diagnostics = diagnostics if diagnostics is not None else []
     existing = existing if existing is not None else []
     interline = _number(data.get("interline"), 20.0) or 20.0
@@ -584,7 +592,8 @@ def scan(data, image, existing=None, ask_scan=None, ask_confirm=None, diagnostic
     confirm_deadline = started + SCAN_BUDGET_SECONDS + CONFIRM_BUDGET_SECONDS
     try:
         proposals = []
-        for tile in regions[:MAX_SCAN_CALLS]:
+        scan_tiles = regions[:MAX_SCAN_CALLS]
+        for index, tile in enumerate(scan_tiles):
             if time.monotonic() >= scan_deadline:
                 print("clef-model-scan skipped: scan time budget exhausted", file=sys.stderr)
                 stats["budgetExhausted"] = True
@@ -597,6 +606,8 @@ def scan(data, image, existing=None, ask_scan=None, ask_confirm=None, diagnostic
                 print(f"clef-model-scan skipped: {error}", file=sys.stderr)
                 stats["failed"] = True
                 break
+            # 瓦片初检占本阶段前 55%：每完成一个瓦片就推进一次，长扫描期间进度条不会停住。
+            emit_progress(55 * (index + 1) / max(1, len(scan_tiles)), "clef-scan")
             if not isinstance(raw_detections, list):
                 continue
             for raw in raw_detections:
@@ -631,6 +642,10 @@ def scan(data, image, existing=None, ask_scan=None, ask_confirm=None, diagnostic
             unique.append(proposal)
         stats["proposals"] = len(unique)
         new_candidates = []
+        # 紧图确认占后 45%；按本轮最多会确认的提案数计，实际提前用完/跳过时由收尾补齐。
+        expected_confirms = max(1, min(len(unique), MAX_CONFIRM_CALLS))
+        def confirm_progress():
+            emit_progress(55 + 45 * min(stats["confirmCalls"], expected_confirms) / expected_confirms, "clef-confirm")
         for proposal in unique:
             band = proposal["band"]
             kind, confidence = proposal["kind"], proposal["confidence"]
@@ -654,6 +669,7 @@ def scan(data, image, existing=None, ask_scan=None, ask_confirm=None, diagnostic
                     diagnostics.append(_diagnostic(band, kind, confidence, x, y, w, h, "crop_failed", "tile"))
                     continue
                 stats["confirmCalls"] += 1
+                confirm_progress()
                 try:
                     reply = ask_confirm(_tile_png(image, box))
                 except Exception as error:
@@ -691,6 +707,7 @@ def scan(data, image, existing=None, ask_scan=None, ask_confirm=None, diagnostic
                 diagnostics.append(_diagnostic(band, kind, confidence, x, y, w, h, "crop_failed", "tile"))
                 continue
             stats["confirmCalls"] += 1
+            confirm_progress()
             try:
                 reply = ask_confirm(_tile_png(image, box))
             except Exception as error:
@@ -735,6 +752,7 @@ def scan(data, image, existing=None, ask_scan=None, ask_confirm=None, diagnostic
                 new_candidates.append(candidate)
         kept = _dedupe_candidates(new_candidates, interline)
         stats["newCandidates"] = len(kept)
+        emit_progress(100, "clef-done")
         return kept
     finally:
         if client is not None:
@@ -745,14 +763,15 @@ def scan(data, image, existing=None, ask_scan=None, ask_confirm=None, diagnostic
 
 
 def scan_file(data, path, existing=None, ask_scan=None, ask_confirm=None, diagnostics=None,
-              stats=None, model=None, local_peaks=None):
+              stats=None, model=None, local_peaks=None, on_progress=None):
     """pipeline 入口：从识别图读图并扫描；未启用或读图失败时返回空列表。"""
     if ask_scan is None and _scan_settings() is None:
         return []
     try:
         with Image.open(path) as image:
             return scan(data, image, existing=existing, ask_scan=ask_scan, ask_confirm=ask_confirm,
-                        diagnostics=diagnostics, stats=stats, model=model, local_peaks=local_peaks)
+                        diagnostics=diagnostics, stats=stats, model=model, local_peaks=local_peaks,
+                        on_progress=on_progress)
     except Exception as error:
         print(f"clef-model-scan skipped: {error}", file=sys.stderr)
         return []

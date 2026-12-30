@@ -113,8 +113,8 @@
     align-items: stretch;
     justify-content: center;
     gap: 5px;
-    min-width: 100px;
-    max-width: 168px;
+    min-width: 118px;
+    max-width: 180px;
     padding: 8px 10px 9px;
     border: 1px solid #e5e8f0;
     border-radius: 10px;
@@ -270,10 +270,10 @@
     color: #5f5bb5
 }
 
-/* 每页两段进度：标签在左、轨道在右；用网格让两种语言的标签各自对齐。 */
+/* 每页两段进度：标签在左、轨道居中、百分比在右；用网格让两种语言的标签和数字各自对齐。 */
 .page-phase-bars {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
     align-items: center;
     gap: 5px 6px;
     min-width: 0
@@ -309,73 +309,40 @@
     color: var(--ink-soft)
 }
 
-/* 进度轨道：4px 高、全圆角；默认空心，排队时轻微染紫，完成和失败由填充色区分。 */
-.page-phase-track {
-    display: block;
-    min-width: 0;
-    height: 4px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: #e4e8f1
+/* 百分比数字：等宽数字避免跳动，右对齐；颜色与阶段名保持一致，小字对比度同样 ≥ 4.5:1。 */
+.page-phase-percent {
+    color: var(--ink-soft);
+    font-size: 11px;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .1px;
+    text-align: right;
+    white-space: nowrap
 }
 
-.page-phase-track.is-queued {
-    background: #e4e6fa
+.page-phase-percent.is-queued {
+    color: #555aad
 }
 
-.page-phase-track.is-processing {
-    background: #e7e9fa
+.page-phase-percent.is-processing {
+    color: #4b52bd
 }
 
-.page-phase-track.is-done {
-    background: #e1f0e9
+.page-phase-percent.is-done {
+    color: #2f745b
 }
 
-.page-phase-track.is-failed {
-    background: #f8e5e0
+.page-phase-percent.is-failed {
+    color: #995045
 }
 
-/* 确定进度用实心填充；完成绿色、失败砖红。 */
-.page-phase-fill {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    transition: width .25s ease, background-color .25s ease
+.page-phase-percent.is-cancelled {
+    color: var(--ink-soft)
 }
 
-.page-phase-track.is-done .page-phase-fill {
-    background: linear-gradient(90deg, #7fc4a4, #4e9b7a)
-}
-
-.page-phase-track.is-failed .page-phase-fill {
-    background: #c47a6d
-}
-
-/* 进行中：紫色光条在轨道内往复滑动，只表示"仍在运行"，不冒充具体百分比。 */
-.page-phase-fill.is-indeterminate {
-    width: 42%;
-    background: linear-gradient(90deg, #a99af5, #7760e8);
-    animation: page-phase-sweep 1.3s ease-in-out infinite
-}
-
-/* 光条从左侧露出一半，滑到右侧仍留一半；全程不会整条消失在轨道外。 */
-@keyframes page-phase-sweep {
-    from {
-        transform: translateX(-50%)
-    }
-
-    to {
-        transform: translateX(190%)
-    }
-}
-
-/* 用户要求减少动态效果时，光条改为静态半透明的整条亮带，仍能看出处于运行阶段。 */
-@media (prefers-reduced-motion: reduce) {
-    .page-phase-fill.is-indeterminate {
-        width: 100%;
-        animation: none;
-        opacity: .55
-    }
+/* 进度轨道和光条由 Nuxt UI 的 UProgress 负责；这里只约束网格列宽，避免长内容把轨道挤出卡片。 */
+.page-phase-progress {
+    min-width: 0
 }
 
 /* 识别状态卡里的两段进度：比页码卡片略大，单页任务也靠它显示进度。 */
@@ -389,7 +356,8 @@
     font-size: var(--fs-sm)
 }
 
-.processing-phases .page-phase-track {
+/* UProgress 的 size=sm 是 4px；状态卡里沿用原来略高的 5px，与卡片视觉重量一致。 */
+.processing-phases .page-phase-progress [data-slot="base"] {
     height: 5px
 }
 

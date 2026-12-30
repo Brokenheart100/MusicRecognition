@@ -81,6 +81,9 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
         // 标准输出和标准错误来自两个回调线程，用信号量串行写文件；lines 统计总行数。
         using var logGate = new SemaphoreSlim(1); long lines = 0;
         var stderrTail = new Queue<string>();
+        // 识别/排版的阶段进度写进任务目录；其他动作没有进度文件。
+        var operationProgress = OperationProgressWriter.TryCreate(operation, args, dir);
+        if (operationProgress is not null) await operationProgress.ResetAsync();
         // 单行超过 4000 字符就截断，防止某一行异常输出撑爆日志。
         async Task WriteLine(string line, bool isError = false)
         {
@@ -92,6 +95,16 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
             await logGate.WaitAsync();
             try { await log.WriteLineAsync(bounded); } finally { logGate.Release(); }
         }
+        // 进度标记行交给进度文件，不混进工具日志；其余标准输出保持原样落日志。
+        async Task HandleStdout(string line)
+        {
+            if (operationProgress is not null && OperationProgressWriter.TryParse(line, out var percent, out var stage))
+            {
+                await operationProgress.ReportAsync(percent, stage);
+                return;
+            }
+            await WriteLine(line);
+        }
         // 启动 Python 并把三个工具路径通过环境变量传给脚本，脚本不必自己猜位置。
         // 谱号模型设置优先读本机设置文件；没有文件时才回退到 Worker 的环境变量，兼容旧部署。
         var stored = await settingsStore.ReadAsync(ct);
@@ -101,7 +114,9 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
             .WithEnvironmentVariables(env =>
             {
                 env.Set("PYTHONIOENCODING", "utf-8")
-                    .Set("MUSICRECOGNITION_PDFTOPPM", options.PdftoppmPath);
+                    .Set("MUSICRECOGNITION_PDFTOPPM", options.PdftoppmPath)
+                    // 只在 Worker 明确需要进度文件时开启；手动运行脚本不会多出标记行。
+                    .Set("MUSICRECOGNITION_PROGRESS", operationProgress is null ? "0" : "1");
                 if (stored is null)
                 {
                     // 旧部署路径：把 Worker 上显式配置的抽查参数转给 Python；没有配置时保持关闭。
@@ -127,7 +142,7 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
                         .Set("MUSICRECOGNITION_AUXILIARY_NOTE_SCAN", auxiliaryNoteScan);
                 }
             })
-            .WithStandardOutputPipe(PipeTarget.ToDelegate(line => WriteLine(line), Encoding.UTF8))
+            .WithStandardOutputPipe(PipeTarget.ToDelegate(line => HandleStdout(line), Encoding.UTF8))
             .WithStandardErrorPipe(PipeTarget.ToDelegate(line => WriteLine(line, isError: true), Encoding.UTF8))
             // Nonzero exits are translated below using the protected diagnostic report.
             .WithValidation(CommandResultValidation.None);
@@ -241,6 +256,7 @@ public sealed class ToolEngine(RecognitionOptions options, IScoreStorage files, 
             }
             logger.LogInformation("⏹️ {ScoreName}：{OperationName}完成，用时 {ElapsedMs} 毫秒，CPU {CpuSeconds} 秒，内存峰值 {PeakMemoryMiB} MiB，退出码 {ExitCode}，输出 {OutputLines} 行（任务 {ScoreId}，操作 {Operation}）",
                 name, operationName, stopwatch.ElapsedMilliseconds, cpuSeconds, peakMemoryBytes / 1024 / 1024, result.ExitCode, Interlocked.Read(ref lines), id, operation);
+            if (operationProgress is not null) await operationProgress.CompleteAsync();
             outcome = "success";
         }
         // 只有“超时”才走这里（外部主动取消不算）；记日志并抛可展示的超时错误。

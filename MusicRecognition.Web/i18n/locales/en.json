@@ -266,7 +266,10 @@
   },
   "pageProgress": {
     "recognition": "Read",
-    "layout": "Layout"
+    "layout": "Layout",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+    "pending": "…"
   },
   "score": {
     "noteCount": "{count} notes",
@@ -308,6 +311,7 @@
     "pageAria": "Page {page}, {count} annotations, {unannotated} unannotated, {status}",
     "pageAriaPending": "Page {page}, annotation count pending, {status}",
     "pageAriaUnannotatedPending": "Page {page}, {count} annotations, unannotated count pending, {status}",
+    "pageAriaProgress": ", read {recognition}, layout {layout}",
     "exportFailed": "Merging the full PDF failed ({code}). Per-page revisions are kept; you can export again.",
     "exportHint": "The full export merges pages in their original order and becomes available when every page is recognized and laid out.",
     "cancelledNote": "The original file and record are kept; you can recognize it again anytime.",

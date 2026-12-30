@@ -191,7 +191,9 @@ export const zPageJobView = z.object({
         'Failed'
     ]).nullable(),
     noteCount: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
-    unannotatedCount: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable()
+    unannotatedCount: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    recognitionProgress: z.int().gte(0).lte(100).nullable(),
+    layoutProgress: z.int().gte(0).lte(100).nullable()
 });
 
 export const zPdfGeometryView = z.object({
@@ -254,7 +256,9 @@ export const zJobView = z.object({
     pageCount: z.int().gte(1).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).default(1),
     pages: z.array(zPageJobView).nullable(),
     engine: zRecognitionEngineKind,
-    musicFamily: zMusicFontFamily
+    musicFamily: zMusicFontFamily,
+    recognitionProgress: z.int().gte(0).lte(100).nullable(),
+    layoutProgress: z.int().gte(0).lte(100).nullable()
 });
 
 export const zRecognitionRegion = z.object({

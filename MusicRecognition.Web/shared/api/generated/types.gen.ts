@@ -183,6 +183,8 @@ export type JobView = {
     pages: null | Array<PageJobView>;
     engine: RecognitionEngineKind;
     musicFamily: MusicFontFamily;
+    recognitionProgress: null | number;
+    layoutProgress: null | number;
 };
 
 export type KeyChange = {
@@ -247,6 +249,8 @@ export type PageJobView = {
     exportState: 'Queued' | 'Processing' | 'Ready' | 'Failed' | null;
     noteCount: null | number;
     unannotatedCount: null | number;
+    recognitionProgress: null | number;
+    layoutProgress: null | number;
 };
 
 export type PdfGeometryView = {

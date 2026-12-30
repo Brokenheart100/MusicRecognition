@@ -24,6 +24,7 @@ _runtime_root = Path(__file__).resolve().parent.parent
 if str(_runtime_root) not in sys.path:
     sys.path.insert(0, str(_runtime_root))
 
+from job_progress import report as report_progress
 from recognition.pdf_geometry import geometry_for
 from recognition.pitch_validation import musicxml_pitches, validate_pitches
 from recognition.recognition_validation import blocking_unsupported, drop_heads, record_unrecognized
@@ -85,6 +86,7 @@ def main():
     # 300 是识别图默认 DPI，与 pdf_geometry 的默认值保持一致。
     parser.add_argument("--dpi", type=float, default=300)
     args = parser.parse_args()
+    report_progress(5, "prepare")
     # 这个入口只接受单页 JPG/PNG；多页 PDF 由上层先拆页。
     if args.image.suffix.lower() not in (".jpg", ".jpeg", ".png"):
         raise ValueError("P0 input is restricted to single-page JPG / PNG scans")
@@ -166,7 +168,9 @@ def main():
     # 每个音单独的字号覆盖也要换算成像素。
     label_sizes = label_sizes_from(labels, factor)
     # 真正执行布局，得到每个音的位置、字号和状态。
+    report_progress(25, "layout")
     annotations = cast(list[dict[str, Any]], layout(notes, mask, data["interline"], args.font, labels, font_size, label_sizes, style["color"], data.get('staves'), factor))
+    report_progress(55, "layout-done")
     # PDF 输入还要算 PDF 坐标：符头锚点和文字基线，供导出后自检。
     if geometry:
         for note in annotations:
@@ -178,6 +182,7 @@ def main():
                 note["pdfTextBaseline"] = geometry.image_to_pdf(lx+bx,ly+by)
                 # 坐标 JSON 是给前端和测试的权威结果，含布局方式、颜色和字体轮廓。
     save_json(args.output / "annotations.json", {"mode": "CSharp-domain" if labels is not None else "fixed-C", "reference": None if labels is not None else "C4", "color":style["color"], "coordinateSpace": "upright-CropBox-top-left-pixels" if geometry else "source-image-top-left-pixels", "width": image.width, "height": image.height, "pdfGeometry":geometry.as_dict() if geometry else None, "glyphs":web_glyphs(args.font,annotations), "annotations": annotations})
+    report_progress(60, "draw")
     # PDF 输入：直接复制原 PDF 当底图，绝不重新栅格化。
     if geometry:
         # 可见宽高取裁剪框的物理尺寸。
@@ -206,6 +211,7 @@ def main():
     overlay.showPage()
     overlay.save()
     # 把底图和贴纸合成：底图页在前，贴纸页按裁剪框偏移叠上去。
+    report_progress(72, "compose")
     original_reader = PdfReader(args.output / "original.pdf")
     writer = PdfWriter()
     writer.add_page(original_reader.pages[0])
@@ -242,6 +248,7 @@ def main():
     # 导出后的页面几何必须和原来完全一致。
     if geometry:
         assert geometry_for(args.output / "annotated.pdf",image.size,args.dpi) == geometry, "PDF page geometry changed"
+    report_progress(88, "verify")
     # 生成浏览器预览 HTML。
     (args.output / "preview.html").write_text(svg_preview(args.image, args.font, annotations, image.width, image.height,style["color"]), encoding="utf-8")
     # Helpful local inspection of anchor registration; not an accuracy score.
@@ -287,7 +294,9 @@ def main():
                "limitations": ["PDF supports single page, orthogonal metadata rotation, contained CropBox and UserUnit=1 only", "No human full-page ground truth", "OMR grade is not a correctness probability", "Octave recovery requires recognized numerals and dashed-line evidence", "Unresolved rhythm heads retain engine pitch and require human review"]}
     # 有预处理记录就原样附进 metrics，便于解释图片差异。
     metrics["preprocessing"] = json.loads(args.preprocessing.read_text(encoding="utf-8")) if args.preprocessing else {"mode": "none", "geometryChanged": False}
+    report_progress(94, "metrics")
     save_json(args.output / "metrics.json", metrics)
+    report_progress(95, "metrics-done")
     # 打到标准输出的 JSON 会被 C# 侧解析，用来更新任务状态。
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
 

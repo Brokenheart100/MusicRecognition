@@ -243,11 +243,19 @@ def _warning(clef, reply):
     return PREFIX + ";".join(fields)
 
 
-def review(data, image, ask=None):
+def review(data, image, ask=None, on_progress=None):
     """对候选谱号逐个抽查。image 是已打开的 PIL 图像，ask 可注入（测试用）。"""
     spots = candidates(data)
     if not spots:
         return []
+    # 向调用方报告本阶段内 0–100 的完成比例；可选抽查的进度不能影响主流程。
+    def emit_progress(completed):
+        if on_progress is None:
+            return
+        try:
+            on_progress(min(100, int(round(100 * completed / max(1, len(spots))))), "clef-review")
+        except Exception:
+            pass
     client = None
     if ask is None:
         settings = _settings()
@@ -273,8 +281,10 @@ def review(data, image, ask=None):
             try:
                 reply = ask(buffer.getvalue())
             except Exception as error:  # 网络/网关错误只跳过，不拖垮识别。
+                emit_progress(calls)
                 print(f"clef-review skipped: {error}", file=sys.stderr)
                 continue
+            emit_progress(calls)
             warning = _warning(clef, reply) if reply else None
             if warning:
                 warnings.append(warning)
@@ -286,7 +296,7 @@ def review(data, image, ask=None):
     return warnings
 
 
-def review_file(data, path, ask=None):
+def review_file(data, path, ask=None, on_progress=None):
     """pipeline 的入口：从识别图读图，返回要追加的警告。"""
     if not candidates(data):
         return []
@@ -294,7 +304,7 @@ def review_file(data, path, ask=None):
         return []
     try:
         with Image.open(path) as image:
-            return review(data, image, ask)
+            return review(data, image, ask, on_progress=on_progress)
     except Exception as error:  # 抽查是可选功能，读图失败也不能影响识别。
         print(f"clef-review skipped: {error}", file=sys.stderr)
         return []

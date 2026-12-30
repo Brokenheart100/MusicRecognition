@@ -35,7 +35,7 @@ for (const removed of ['/api/scores/{id}/revisions', '/api/scores/{id}/layout', 
 assert.equal(zPitch.safeParse({ step: 'C', alter: 3, octave: 4 }).success, false)
 assert.equal(zPitch.safeParse({ step: 'C', alter: 0, octave: '4' }).success, false)
 assert.equal(zJobView.safeParse({ state: 'invented' }).success, false)
-const pageView = { number: 2, id: '00000000-0000-4000-8000-000000000002', state: 'Ready', currentRevision: 1, errorCode: null, exportState: 'Ready', noteCount: 128, unannotatedCount: 7 }
+const pageView = { number: 2, id: '00000000-0000-4000-8000-000000000002', state: 'Ready', currentRevision: 1, errorCode: null, exportState: 'Ready', noteCount: 128, unannotatedCount: 7, recognitionProgress: null, layoutProgress: null }
 assert.equal(zPageJobView.safeParse(pageView).success, true)
 assert.equal(zPageJobView.safeParse({ ...pageView, noteCount: null, unannotatedCount: null }).success, true)
 assert.equal(zPageJobView.safeParse({ ...pageView, noteCount: 0, unannotatedCount: 0 }).success, true)
@@ -44,6 +44,12 @@ assert.equal(zPageJobView.safeParse({ ...pageView, unannotatedCount: '7' }).succ
 assert.equal(zPageJobView.safeParse({ ...pageView, noteCount: undefined }).success, false)
 assert.equal(zPageJobView.safeParse({ ...pageView, unannotatedCount: undefined }).success, false)
 assert.equal(zPageJobView.safeParse({ ...pageView, unannotatedCount: -1 }).success, true)
+// 运行中百分比：只允许 0–100 的整数或 null；缺失和越界都拒绝。
+assert.equal(zPageJobView.safeParse({ ...pageView, state: 'Processing', recognitionProgress: 42, layoutProgress: 0 }).success, true)
+assert.equal(zPageJobView.safeParse({ ...pageView, recognitionProgress: 101 }).success, false)
+assert.equal(zPageJobView.safeParse({ ...pageView, layoutProgress: -1 }).success, false)
+assert.equal(zPageJobView.safeParse({ ...pageView, recognitionProgress: '42' }).success, false)
+assert.equal(zPageJobView.safeParse({ ...pageView, recognitionProgress: undefined }).success, false)
 assert.equal(zRecognitionEngineKind.parse(undefined), 'Audiveris')
 assert.equal(zRecognitionEngineKind.parse('Audiveris'), 'Audiveris')
 assert.equal(zRecognitionEngineKind.safeParse('invented').success, false)
